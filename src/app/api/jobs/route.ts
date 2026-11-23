@@ -207,7 +207,7 @@ export async function POST(request: NextRequest) {
         jobNumber, orderId: order.id, name, description: t(b.description, 2000) || null,
         status: "ARTWORK_RECEIVED", priority: b.priority || "NORMAL", quantity,
         dueDate: b.dueDate ? new Date(b.dueDate) : null,
-        productType: b.productType === "COMMERCIAL_PRINT" ? "COMMERCIAL_PRINT" : "FOLDING_CARTON",
+        productType: ["COMMERCIAL_PRINT", "FLEXIBLE_PACKAGING"].includes(b.productType) ? b.productType : "FOLDING_CARTON",   // flexible: pouches and labels, e.g. paid website orders (11/23/26)
         estimatedHours: b.estimatedHours ? parseFloat(b.estimatedHours) || null : null,
         estimateNumber: t(b.estimateNumber, 60) || null, customerPO: t(b.customerPO, 60) || null,
         quotedPrice: Number(b.quotedPrice) > 0 ? Math.round(Number(b.quotedPrice) * 100) / 100 : null,
@@ -255,6 +255,10 @@ export async function POST(request: NextRequest) {
 
     // Close the sales handoff it came from.
     if (b.handoffId) await (prisma as any).jobHandoff.update({ where: { id: String(b.handoffId) }, data: { status: "entered", jobId: job.id, handledByName: session.name, companyId } }).catch(() => {});
+
+    // A paid website order: attach its already-paid invoice to this job first, so the step below finds an
+    // invoice on the job and does not draft a deposit invoice on top of it (Benjy 11/23/26).
+    if (b.handoffId && !testing) try { const { linkWebOrderInvoice } = await import("@/lib/flex-web-order"); await linkWebOrderInvoice(prisma, String(b.handoffId), { id: job.id, orderId: (job as any).orderId }, companyId); } catch (e) { console.error("web order invoice link failed", e); }
 
     // Carrie's step 5 without anyone forwarding anything: draft the deposit invoice for accounting.
     let depositInvoice: string | null = null;

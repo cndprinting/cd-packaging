@@ -183,7 +183,7 @@ ${line}` : line }));
               <label className="block"><span className="text-gray-600">Customer PO #</span><Input value={f.customerPO} onChange={(e) => set("customerPO", e.target.value)} autoComplete="off" /></label>
               <label className="block"><span className="text-gray-600">Quantity</span><Input value={f.quantity} onChange={(e) => set("quantity", e.target.value)} inputMode="numeric" /></label>
               <label className="block"><span className="text-gray-600">Accepted price (total)</span><Input value={f.quotedPrice} onChange={(e) => set("quotedPrice", e.target.value)} inputMode="decimal" placeholder="0.00" /></label>
-              <label className="block"><span className="text-gray-600">Product</span><select value={f.productType} onChange={(e) => set("productType", e.target.value)} className={inputCls}><option value="FOLDING_CARTON">Folding carton</option><option value="COMMERCIAL_PRINT">Commercial print</option></select></label>
+              <label className="block"><span className="text-gray-600">Product</span><select value={f.productType} onChange={(e) => set("productType", e.target.value)} className={inputCls}><option value="FOLDING_CARTON">Folding carton</option><option value="COMMERCIAL_PRINT">Commercial print</option><option value="FLEXIBLE_PACKAGING">Flexible packaging and labels</option></select></label>
               <label className="block"><span className="text-gray-600">Due date</span><Input type="date" value={f.dueDate} onChange={(e) => set("dueDate", e.target.value)} /></label>
               {protos.length > 0 && (
                 <div className="col-span-2 rounded-md border border-emerald-200 bg-emerald-50 p-2 text-xs text-emerald-900">

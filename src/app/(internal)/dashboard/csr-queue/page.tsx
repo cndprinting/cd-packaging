@@ -107,6 +107,7 @@ function Queue() {
                       <span className="font-medium text-gray-900">{h.customerName}</span>
                       {h.newCustomer && <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] text-amber-800">new customer</span>}
                       {h.source === "email" && <span className="ml-1 rounded bg-sky-100 px-1 text-[10px] text-sky-800">forwarded estimate</span>}
+                      {h.source === "website" && <span className="ml-1 rounded bg-emerald-100 px-1 text-[10px] text-emerald-800">paid online</span>}
                       <span className="text-gray-600"> · {h.jobName}{h.quantity ? ` · ${h.quantity.toLocaleString()}` : ""}{h.quotedPrice ? ` at ${money(h.quotedPrice)}` : ""}</span>
                     </div>
                     <div className="text-xs text-gray-400">From {h.submittedByName} · {ago(h.createdAt)}{h.estimateNumber ? ` · estimate ${h.estimateNumber}` : ""}{h.paymentTerms ? ` · rep says ${label(TERMS, h.paymentTerms)}` : ""}</div>
