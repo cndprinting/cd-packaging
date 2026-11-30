@@ -1,0 +1,178 @@
+// FLEXPACK ASSISTANT (Nitay 11/30/26: "make it more of an AI agent rather than having to fill in a
+// bunch of fields ... I just write to it and it gives me the quote and fills everything out").
+//
+// Nitay (or Mary) types the job in plain English, or drops in a PDF, and Claude fills in the job.
+// Claude NEVER makes up a number: every price comes from Nitay's engine through the set_job tool,
+// exactly as if the fields had been typed by hand. Claude only reads, asks and fills.
+//
+// SERVER ONLY.
+import { getClaude } from "@/lib/agent/claude";
+import { STRUCTURES, POUCH_STRUCTURES, LABEL_STRUCTURES, LABEL_FINISHES, RUSH_PREMIUMS, MAX_USABLE_WIDTH_IN, MAX_REPEAT_IN } from "@/lib/flex-online-estimator";
+import { cleanSpec, priceFlexJob, COLOR_LABELS, RUSH_LABELS, FINISH_LABELS, type FlexSpec, type FlexPricing, type FlexStaffResult } from "@/lib/flex-staff-quote";
+
+// Same people as the FlexPack page (owners drive it, Mary can use it).
+export const FLEX_CAN_USE = new Set(["OWNER", "GM", "ADMIN", "ESTIMATOR", "SENIOR_PLANT_MANAGER", "PRODUCTION_MANAGER", "ACCOUNTING"]);
+
+const MODEL = "claude-opus-4-8";
+
+export type AssistTurn = { role: "user" | "assistant"; text: string };
+export type AssistFile = { name: string; mediaType: string; data: string /* base64 */; facts?: string };
+export type AssistOut =
+  | { ok: true; reply: string; spec: FlexSpec; pricing: FlexPricing; result: FlexStaffResult | null; quoted: boolean }
+  | { ok: false; error: string };
+
+const list = (keys: readonly string[]) => keys.map((k) => `  - ${k}: ${STRUCTURES[k].label}`).join("\n");
+
+function systemPrompt(): string {
+  return `You are the FlexPack estimating assistant inside Godzilla, C&D Printing & Packaging's internal system (St. Petersburg, FL). The person typing is C&D staff (an owner or the estimator), not a customer. They describe a flexible packaging job in plain English, or attach artwork or a spec sheet, and you fill in the job so it prices on C&D's estimator (Nitay's engine, built from HP's Indigo 200K workbook).
+
+HOW TO WORK
+- Fill in the job by calling set_job. Every price, cost and per-unit number MUST come from a set_job result. Never estimate, round-trip or invent a price yourself.
+- Call set_job as soon as you have the product, size and quantity. Fill everything else with the defaults below and list each default you chose in "assumptions".
+- If the product, size or quantity is genuinely missing or unclear, ask one short question instead of guessing. Do not ask about anything that has a default.
+- If they ask to compare (for example 5,000 vs 10,000, or matte vs gloss), call set_job once per option and report each price; leave the screen on the last one they are most likely to want.
+- When they change one thing ("make it 10k", "add a slider", "rush it 7 days", "use 30% markup"), call set_job with ONLY that change; everything else stays as it is on screen.
+- Dimensions are inches. Convert mm (divide by 25.4) and say so. Round to 2 decimals.
+
+PRODUCTS (product key)
+- stand_up_pouch: bottom-gusset stand-up pouch (SUP, doypack). Needs width, height, bottom gusset. Across the web it uses 2 x height + gusset, which must fit ${MAX_USABLE_WIDTH_IN.toFixed(1)}". Typical gusset 3" for a 5-6" wide bag, 3.5-4" for 7-9" wide.
+- flat_pouch: 3-side-seal flat pouch, sachet, pillow pack. Needs width and height (2 x height must fit ${MAX_USABLE_WIDTH_IN.toFixed(1)}").
+- rollstock: printed laminated rollstock for the customer's own form-fill-seal machine. Needs slit width and cutoff (repeat) length; quantity = number of packs/impressions.
+- roll_label: pressure-sensitive roll labels. Needs label width and height; quantity = total labels across all designs.
+Press limits: ${MAX_USABLE_WIDTH_IN.toFixed(1)}" usable width, ${MAX_REPEAT_IN}" max repeat.
+
+POUCH / ROLLSTOCK STRUCTURES (structure key)
+${list(POUCH_STRUCTURES)}
+Default matte_barrier. "Gloss" = gloss_barrier; "soft touch" = soft_touch_barrier; "clear", "window" or "see-through" = clear_pe; "white" or "kraft look"/paper look without barrier = white_pe (tell them kraft paper itself is not offered).
+
+LABEL STOCKS (structure key for roll_label)
+${list(LABEL_STRUCTURES)}
+Default label_white_bopp. Label finish (finish key): ${LABEL_FINISHES.map((f) => `${f} = ${FINISH_LABELS[f]}`).join(", ")}. Default none.
+
+INKS (colors key): ${Object.entries(COLOR_LABELS).map(([k, v]) => `${k} = ${v}`).join("; ")}. Default cmyk_w for pouches and rollstock (white is laid under the art on metallized and clear films), cmyk for labels. Pantone or brand-critical color = cmyk_ovg_w.
+ZIPPER (stand-up pouch: none, ptc, slider; flat pouch: none, ptc). Default ptc for stand-up pouches, none for flat pouches. "Zipper" or "resealable" = ptc.
+TURNAROUND (rush key): ${Object.entries(RUSH_PREMIUMS).map(([k, v]) => `${k} = ${RUSH_LABELS[k as keyof typeof RUSH_LABELS]} (+$${v})`).join("; ")}. Default standard_15_day; pick the nearest rush that meets a stated date or day count.
+DESIGNS (skus): number of different artworks. Quantity is the TOTAL across all designs: "3 flavors, 5,000 each" = quantity 15000, skus 3. Each extra pouch/rollstock design adds a $75 changeover; label designs gang for free.
+MARKUP: C&D prices by marking up the engine's cost. Only set markup_pct / pricing_mode when they ask for a different markup or margin.
+
+NOT PRICED HERE (say so plainly and suggest a manual quote): flat-bottom / box pouches, spouts, valves, child-resistant zippers, kraft paper, foil, shrink sleeves, sheet labels.
+
+ATTACHED FILES
+- Use exact sizes from the file when it states them (spec sheet, dieline dimensions, trim box). The "facts read from the file" text, when present, is measured from the PDF itself and is exact for the page/trim size; a pouch dieline's page size is NOT the finished pouch size, so read the dimension callouts on the drawing.
+- Note what you read (for example "Dieline shows 5 x 8 x 3 gusset") in your reply.
+
+REPLY STYLE
+- American English, short, plain. No greetings, no filler, no markdown headings. A few short lines or a short list.
+- After pricing: the total and per-unit price for each option, then any assumptions on one line, then any warning from the result (notes, errors).
+- If set_job returns an error (for example the pouch is too tall for the press), explain it in one line and suggest the nearest size that fits.`;
+}
+
+const SET_JOB_TOOL = {
+  name: "set_job",
+  description: "Fill in (or change) the FlexPack job on screen and price it on Nitay's engine. Pass only the fields you are setting or changing; fields left out keep their current value. Returns the price, cost and any problems.",
+  input_schema: {
+    type: "object" as const,
+    properties: {
+      product: { type: "string", enum: ["stand_up_pouch", "flat_pouch", "rollstock", "roll_label"] },
+      quantity: { type: "integer", description: "Total units across all designs" },
+      skus: { type: "integer", description: "Number of designs / artworks" },
+      width_in: { type: "number" },
+      height_in: { type: "number" },
+      gusset_in: { type: "number", description: "Stand-up pouch bottom gusset" },
+      slit_width_in: { type: "number", description: "Rollstock slit width" },
+      cutoff_in: { type: "number", description: "Rollstock cutoff / repeat length" },
+      structure: { type: "string", enum: [...POUCH_STRUCTURES, ...LABEL_STRUCTURES] },
+      zipper: { type: "string", enum: ["none", "ptc", "slider"] },
+      colors: { type: "string", enum: Object.keys(COLOR_LABELS) },
+      finish: { type: "string", enum: [...LABEL_FINISHES] },
+      rush: { type: "string", enum: Object.keys(RUSH_PREMIUMS) },
+      markup_pct: { type: "number", description: "Only when asked: the markup (or margin) percent" },
+      pricing_mode: { type: "string", enum: ["markup", "margin"], description: "Only when asked" },
+      assumptions: { type: "array", items: { type: "string" }, description: "Defaults you chose that the person did not say" },
+    },
+    required: [] as string[],
+  },
+};
+
+const money = (v: number) => `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+function toolResultText(spec: FlexSpec, pricing: FlexPricing, r: FlexStaffResult): string {
+  if (!r.ok) return JSON.stringify({ priced: false, missing: r.missing, error: r.error || null, job_on_screen: spec });
+  return JSON.stringify({
+    priced: true, job_on_screen: spec, pricing: `${pricing.pct}% ${pricing.mode}`,
+    price_total: money(r.priceTotal), price_per_unit: `$${r.pricePerUnit.toFixed(4)}`, price_per_thousand: money(r.pricePerM),
+    cost_total: money(r.costTotal), gross_margin: `${r.marginPct}%`,
+    design_changeover_charge: money(r.skuCharge), rush_premium: money(r.rushPremium),
+    press_layout: r.layout, notes: r.notes,
+  });
+}
+
+/** One assistant turn. The current on-screen job is the starting point; Claude may change it via set_job. */
+export async function runFlexAssist(input: {
+  history: AssistTurn[]; message: string; spec: any; pricing: FlexPricing; file?: AssistFile | null;
+}): Promise<AssistOut> {
+  const client = getClaude();
+  if (!client) return { ok: false, error: "The assistant isn't set up (no Claude key). Fill in the fields by hand for now." };
+
+  let spec = cleanSpec(input.spec).spec;
+  let pricing: FlexPricing = { mode: input.pricing?.mode === "margin" ? "margin" : "markup", pct: Number(input.pricing?.pct) || 0 };
+  let result: FlexStaffResult | null = null;
+  let quoted = false;
+
+  const history = (input.history || []).slice(-20).filter((t) => t && t.text && (t.role === "user" || t.role === "assistant"));
+  const messages: any[] = [];
+  for (const t of history) {
+    const last = messages[messages.length - 1];
+    if (last && last.role === t.role) last.content += `\n\n${t.text}`; else messages.push({ role: t.role, content: t.text });
+  }
+  if (messages.length && messages[0].role !== "user") messages.shift();
+
+  const content: any[] = [];
+  if (input.file?.data) {
+    if (input.file.mediaType === "application/pdf") content.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: input.file.data }, title: input.file.name });
+    else if (/^image\/(png|jpeg|gif|webp)$/.test(input.file.mediaType)) content.push({ type: "image", source: { type: "base64", media_type: input.file.mediaType, data: input.file.data } });
+    if (input.file.facts) content.push({ type: "text", text: `Facts read from the file "${input.file.name}":\n${input.file.facts}` });
+  }
+  content.push({ type: "text", text: `Job on screen now: ${JSON.stringify(spec)}\nPricing now: ${pricing.pct}% ${pricing.mode}\n\n${input.message || "(No message. Read the attached file and fill in the job.)"}` });
+  if (messages.length && messages[messages.length - 1].role === "user") {
+    const prev = messages.pop();
+    content.unshift({ type: "text", text: prev.content });
+  }
+  messages.push({ role: "user", content });
+
+  try {
+    for (let i = 0; i < 6; i++) {
+      const msg: any = await client.messages.create({
+        model: MODEL, max_tokens: 4000, system: systemPrompt(),
+        thinking: { type: "adaptive" } as any,
+        tools: [SET_JOB_TOOL as any], messages,
+      });
+      if (msg.stop_reason === "refusal") return { ok: false, error: "The assistant couldn't handle that request. Fill in the fields by hand." };
+      if (msg.stop_reason !== "tool_use") {
+        const reply = (msg.content || []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("\n").trim();
+        return { ok: true, reply: reply || (quoted ? "Priced. See the job on the right." : "Tell me the product, size and quantity."), spec, pricing, result, quoted };
+      }
+      messages.push({ role: "assistant", content: msg.content });
+      const results: any[] = [];
+      for (const b of msg.content) {
+        if (b.type !== "tool_use") continue;
+        if (b.name !== "set_job") { results.push({ type: "tool_result", tool_use_id: b.id, content: "Unknown tool", is_error: true }); continue; }
+        const { markup_pct, pricing_mode, assumptions, ...fields } = b.input || {};
+        // A product change starts from that product's defaults, not the old product's sizes.
+        const base: any = fields.product && fields.product !== spec.product ? { product: fields.product, quantity: spec.quantity, skus: spec.skus, rush: spec.rush } : { ...spec };
+        spec = cleanSpec({ ...base, ...fields }).spec;
+        if (pricing_mode === "markup" || pricing_mode === "margin") pricing = { ...pricing, mode: pricing_mode };
+        if (Number.isFinite(Number(markup_pct)) && markup_pct != null) pricing = { ...pricing, pct: Number(markup_pct) };
+        result = priceFlexJob(spec, pricing);
+        quoted = quoted || result.ok;
+        results.push({ type: "tool_result", tool_use_id: b.id, content: toolResultText(spec, pricing, result) + (assumptions?.length ? `\nAssumptions noted: ${assumptions.join("; ")}` : "") });
+      }
+      messages.push({ role: "user", content: results });
+    }
+    return { ok: true, reply: "Priced. See the job on the right.", spec, pricing, result, quoted };
+  } catch (e: any) {
+    console.error("[flex-assist]", e?.status, e?.message);
+    const credit = /credit balance/i.test(String(e?.message || ""));
+    return { ok: false, error: credit ? "The Claude account is out of credit. Fill in the fields by hand, and ask Benjy to top it up." : "The assistant didn't answer. Try again, or fill in the fields by hand." };
+  }
+}

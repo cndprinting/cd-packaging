@@ -1,26 +1,26 @@
 "use client";
 
-// FLEXPACK — flexible packaging estimator.
-// Ported from HP's Indigo Wide Web Job Estimator v2.9.7.8, on C&D's own
-// machine economics. Laid out in the same order as HP's sheet (job specs →
-// production → cost → price) so anyone trained on that workbook recognises it.
+// FLEXPACK — flexible packaging estimator on Nitay's engine (Benjy 11/30/26).
 //
-// Deliberately NOT the amber E&M/DOS skin: this is a new discipline with its
-// own tool, and Mary's muscle memory shouldn't be invoked here.
+// Left: talk to it. Type the job in plain English or drop in a PDF ("5,000 stand-up pouches 5x8x3,
+// matte, zipper, 3 flavors") and the assistant fills in the job. Right: the same job as fields,
+// editable by hand, priced live. Every number comes from Nitay's engine (the one behind the website),
+// plus C&D's markup. The old HP-workbook calculator lives at /dashboard/flexpack/hp.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import {
-  defaultFlexPackForm, computeFlexPack,
-  type FlexPackForm, type PricingMode,
-} from "@/lib/flexpack-estimate";
 
 type Any = Record<string, any>;
-const money = (v: number) => `$${(Number.isFinite(v) ? v : 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const n1 = (v: number) => (Number.isFinite(v) ? v : 0).toLocaleString("en-US", { maximumFractionDigits: 1 });
+type Opt = { key: string; label: string; premium?: number };
+type Options = { products: Opt[]; pouchStructures: Opt[]; labelStructures: Opt[]; colors: Opt[]; zippers: Opt[]; finishes: Opt[]; rushes: Opt[]; press: { maxWidthIn: number; maxRepeatIn: number } };
+type Pricing = { mode: "markup" | "margin"; pct: number };
+type Msg = { role: "user" | "assistant"; text: string; file?: string; error?: boolean };
 
+const money = (v: number) => `$${(Number.isFinite(v) ? v : 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const inp = "w-full rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-sm text-gray-900 focus:border-teal-600 focus:outline-none focus:ring-1 focus:ring-teal-600";
 const lbl = "text-xs font-medium uppercase tracking-wide text-gray-500";
+const PRESETS = [20, 30, 40];
+const DIRECT_LIMIT = 3 * 1024 * 1024; // smaller files go straight in the request; bigger ones via storage
 
 function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
   return (
@@ -31,107 +31,53 @@ function Field({ label, children, hint }: { label: string; children: React.React
     </label>
   );
 }
-function Card({ title, sub, children }: { title: string; sub?: string; children: React.ReactNode }) {
-  return (
-    <section className="rounded-lg border border-gray-200 bg-white">
-      <header className="border-b border-gray-100 px-4 py-2.5">
-        <h2 className="text-sm font-semibold text-gray-900">{title}</h2>
-        {sub && <p className="mt-0.5 text-xs text-gray-500">{sub}</p>}
-      </header>
-      <div className="p-4">{children}</div>
-    </section>
-  );
-}
 function Line({ k, v, strong, accent }: { k: string; v: string; strong?: boolean; accent?: boolean }) {
   return (
-    <div className={`flex items-baseline justify-between gap-4 py-1 ${strong ? "border-t border-gray-200 pt-2 mt-1" : ""}`}>
+    <div className={`flex items-baseline justify-between gap-4 py-1 ${strong ? "mt-1 border-t border-gray-200 pt-2" : ""}`}>
       <span className={`text-sm ${strong ? "font-semibold text-gray-900" : "text-gray-600"}`}>{k}</span>
       <span className={`font-mono text-sm tabular-nums ${accent ? "font-semibold text-teal-700" : strong ? "font-semibold text-gray-900" : "text-gray-800"}`}>{v}</span>
     </div>
   );
 }
+const numIn = (v: string) => (v === "" ? NaN : Number(v));
+const shown = (v: any) => (Number.isFinite(v) ? String(v) : "");
+
+const toBase64 = (file: File) => new Promise<string>((resolve, reject) => {
+  const r = new FileReader();
+  r.onload = () => resolve(String(r.result).split(",")[1] || "");
+  r.onerror = () => reject(r.error);
+  r.readAsDataURL(file);
+});
 
 export default function FlexPackPage() {
-  const [form, setForm] = useState<FlexPackForm>(() => defaultFlexPackForm());
-  const [ref, setRef] = useState<{ materials: Any[]; structures: Any[]; machines: Any[]; formats: Any[]; settings: Any | null; quotes: Any[] }>(
-    { materials: [], structures: [], machines: [], formats: [], settings: null, quotes: [] });
+  const [options, setOptions] = useState<Options | null>(null);
+  const [spec, setSpec] = useState<Any | null>(null);
+  const [pricing, setPricing] = useState<Pricing>({ mode: "markup", pct: 40 });
+  const [result, setResult] = useState<Any | null>(null);
+  const [customerName, setCustomerName] = useState("");
+  const [jobTitle, setJobTitle] = useState("");
+  const [notes, setNotes] = useState("");
+  const [companies, setCompanies] = useState<{ id: string; name: string }[]>([]);
   const [draftQuoteId, setDraftQuoteId] = useState<string | null>(null);
-  const [quoteNumber, setQuoteNumber] = useState<string>("");
+  const [quoteNumber, setQuoteNumber] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
-  // Artwork facts (Benjy 10/14): exact reads from the customer's PDF with Accept buttons.
-  const [art, setArt] = useState<{ facts: any; summary: string; flex: Record<string, number> } | null>(null);
-  const [artBusy, setArtBusy] = useState<string | null>(null);
-  const onArtwork = async (file: File | null) => {
-    if (!file) return;
-    setArtBusy("Uploading…");
-    try {
-      const { uploadFile } = await import("@/lib/upload-client");
-      const up = await uploadFile(file);
-      if (!up.ok || !up.data.url) { setMsg(up.data.message || up.data.error || "Upload failed"); return; }
-      setArtBusy("Reading the file…");
-      const r = await fetch("/api/estimator-artwork", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: up.data.url, name: file.name }) });
-      const d = await r.json();
-      if (!r.ok) { setMsg(d.error || "Could not read the file"); return; }
-      setArt(d);
-    } catch { setMsg("Could not upload or read that file"); }
-    finally { setArtBusy(null); }
-  };
-  // Same customer source as the classic and wizard estimators, so FlexPack
-  // ties to the real Godzilla customer list. Free-typed names still work.
-  const [companies, setCompanies] = useState<{ id: string; name: string }[]>([]);
+  // Assistant
+  const [chat, setChat] = useState<Msg[]>([]);
+  const [text, setText] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [thinking, setThinking] = useState<string | null>(null);
+  const chatEnd = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
-    fetch("/api/companies").then((r) => r.json())
-      .then((d) => setCompanies(d.companies || [])).catch(() => {});
+    fetch("/api/flexpack/price").then((r) => r.json()).then((d) => {
+      if (d.options) setOptions(d.options);
+      setSpec((s: Any | null) => s || d.defaultSpec);
+    }).catch(() => setMsg("Could not load FlexPack."));
+    fetch("/api/companies").then((r) => r.json()).then((d) => setCompanies(d.companies || [])).catch(() => {});
   }, []);
 
-  const set = useCallback(<K extends keyof FlexPackForm>(k: K, v: FlexPackForm[K]) =>
-    setForm((f) => ({ ...f, [k]: v })), []);
-
-  // Load reference data and adopt C&D's real machine rates.
-  useEffect(() => {
-    fetch("/api/flexpack").then((r) => r.json()).then((d) => {
-      setRef(d);
-      setForm((f) => {
-        const next = { ...f };
-        const by = (role: string) => (d.machines || []).find((m: Any) => m.role === role);
-        const rate = (m: Any) => (m?.costPerHourOverride > 0 ? m.costPerHourOverride : 0);
-        const press = by("press");
-        if (press) {
-          next.pressCostPerHour = rate(press) || next.pressCostPerHour;
-          next.pressSetupMinutes = press.mrMinutes ?? next.pressSetupMinutes;
-          next.pressSetupLinFt = press.mrLinFt ?? next.pressSetupLinFt;
-          next.pressSetupLinFtPerSku = press.mrLinFtPerSku ?? next.pressSetupLinFtPerSku;
-        }
-        for (const [role, key] of [["lamination","lamination"],["slitRewind","slitRewind"],["seaming","seaming"],
-                                   ["cutting","cutting"],["inspection","inspection"],["bagMaking","bagMaking"]] as const) {
-          const m = by(role);
-          if (!m) continue;
-          (next as Any)[key] = {
-            ...(next as Any)[key],
-            costPerHour: rate(m) || (next as Any)[key].costPerHour,
-            setupMinutes: m.mrMinutes ?? (next as Any)[key].setupMinutes,
-            setupMinutesPerSku: m.mrMinutesPerSku ?? (next as Any)[key].setupMinutesPerSku,
-            setupLinFt: m.mrLinFt ?? (next as Any)[key].setupLinFt,
-            speedFpm: m.speedFpm ?? (next as Any)[key].speedFpm,
-          };
-        }
-        const s = d.settings;
-        if (s) {
-          next.clickRates = { cmyovg: s.clickCmyovg, k: s.clickK, white: s.clickWhite,
-                              premiumWhite: s.clickPremiumWhite, spot: s.clickSpot };
-          next.prepressRatePerHour = s.prepressRatePerHour;
-          next.prepressMinutesFirstSku = s.prepressMinsFirst;
-          next.prepressMinutesPerSku = s.prepressMinsPerSku;
-          next.runningWastePct = s.runningWastePct;
-          next.substrateWidthIn = s.substrateWidthIn;
-        }
-        return next;
-      });
-    }).catch(() => setMsg("Could not load the reference tables."));
-  }, []);
-
-  // Reopen a saved FlexPack quote (Resume from Quotes & Estimates).
+  // Reopen a saved FlexPack quote (Resume / Edit from Quotes & Estimates).
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("draftId");
     if (!id) return;
@@ -139,64 +85,111 @@ export default function FlexPackPage() {
       const q = d.quote || (Array.isArray(d.quotes) ? d.quotes[0] : null);
       if (!q?.specs) return;
       try {
-        const parsed = JSON.parse(q.specs);
-        if (parsed.method !== "flexpack" || !parsed.flexForm) return;
-        setForm({ ...defaultFlexPackForm(), ...parsed.flexForm });
-        setDraftQuoteId(q.id);
-        setQuoteNumber(q.quoteNumber);
+        const p = JSON.parse(q.specs);
+        if (p.method !== "flexpack") return;
+        if (p.flexForm && !p.spec) { window.location.href = `/dashboard/flexpack/hp?draftId=${id}`; return; }
+        if (p.spec) setSpec(p.spec);
+        if (p.pricing) setPricing(p.pricing);
+        if (Array.isArray(p.chat)) setChat(p.chat);
+        setCustomerName(q.customerName || ""); setJobTitle(q.productName || ""); setNotes(q.notes || "");
+        setDraftQuoteId(q.id); setQuoteNumber(q.quoteNumber);
       } catch { /* not ours */ }
     }).catch(() => {});
   }, []);
 
-  const calc = useMemo(() => computeFlexPack(form), [form]);
+  // Live price whenever the job or the markup changes.
+  useEffect(() => {
+    if (!spec) return;
+    const t = setTimeout(() => {
+      fetch("/api/flexpack/price", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ spec, pricing }) })
+        .then((r) => r.json()).then((d) => setResult(d.result || null)).catch(() => {});
+    }, 250);
+    return () => clearTimeout(t);
+  }, [spec, pricing]);
 
-  const pickStructure = (name: string) => {
-    const st = (ref.structures || []).find((x: Any) => x.name === name);
-    if (!st) { set("structureName", name); return; }
-    let names: string[] = [];
-    try { names = JSON.parse(st.layers || "[]"); } catch { names = []; }
-    const layers = names.map((ln) => {
-      const m = (ref.materials || []).find((x: Any) => x.name === ln);
-      return { name: ln, costPerMsi: m?.costPerMsi ?? 0, yieldIn2PerLb: m?.yieldIn2PerLb ?? undefined };
-    });
-    setForm((f) => ({ ...f, structureName: name, primerCostMsi: st.primerCostMsi, primerCostPerMsi: st.primerCostMsi ?? 0.015, layers } as FlexPackForm));
+  useEffect(() => { chatEnd.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, [chat, thinking]);
+
+  const set = useCallback((k: string, v: any) => setSpec((s: Any | null) => ({ ...(s || {}), [k]: v })), []);
+  const setProduct = (p: string) => setSpec((s: Any | null) => {
+    const base: Any = { ...(s || {}), product: p };
+    if (p === "roll_label") { base.structure = "label_white_bopp"; base.colors = "cmyk"; base.finish = base.finish || "none"; }
+    else if (!options?.pouchStructures.some((o) => o.key === base.structure)) { base.structure = "matte_barrier"; base.colors = "cmyk_w"; }
+    if (p === "stand_up_pouch" && !base.zipper) base.zipper = "ptc";
+    if (p === "flat_pouch" && (base.zipper === "slider" || !base.zipper)) base.zipper = base.zipper === "slider" ? "ptc" : "none";
+    if (p !== "stand_up_pouch" && p !== "flat_pouch") delete base.zipper;
+    if (p !== "roll_label") delete base.finish;
+    if (p !== "stand_up_pouch") delete base.gusset_in;
+    return base;
+  });
+
+  const send = async () => {
+    const message = text.trim();
+    if ((!message && !file) || thinking || !spec) return;
+    const history = chat.filter((m) => !m.error).map((m) => ({ role: m.role, text: m.text }));
+    setChat((c) => [...c, { role: "user", text: message || "(file attached)", file: file?.name }]);
+    setText("");
+    const f = file; setFile(null);
+    try {
+      let filePayload: Any | undefined;
+      if (f) {
+        if (f.size <= DIRECT_LIMIT) {
+          setThinking("Reading the file…");
+          filePayload = { name: f.name, data: await toBase64(f) };
+        } else {
+          setThinking("Uploading the file…");
+          const { uploadFile } = await import("@/lib/upload-client");
+          const up = await uploadFile(f);
+          if (!up.ok || !up.data.url) throw new Error(up.data.message || up.data.error || "Upload failed");
+          filePayload = { name: f.name, url: up.data.url };
+        }
+      }
+      setThinking("Working it out…");
+      const r = await fetch("/api/flexpack/assist", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ history, message, spec, pricing, file: filePayload }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || "The assistant didn't answer.");
+      if (d.spec) setSpec(d.spec);
+      if (d.pricing) setPricing(d.pricing);
+      if (d.result) setResult(d.result);
+      setChat((c) => [...c, { role: "assistant", text: d.reply }]);
+    } catch (e: any) {
+      setChat((c) => [...c, { role: "assistant", text: e?.message || "Something went wrong.", error: true }]);
+    } finally { setThinking(null); }
+  };
+
+  const label = (list: Opt[] | undefined, key: string) => list?.find((o) => o.key === key)?.label || key;
+  const describe = () => {
+    if (!spec || !options) return "";
+    const size = spec.product === "rollstock" ? `${spec.slit_width_in}" slit x ${spec.cutoff_in}" cutoff`
+      : `${spec.width_in} x ${spec.height_in}${spec.product === "stand_up_pouch" ? ` x ${spec.gusset_in}` : ""}"`;
+    const structures = [...options.pouchStructures, ...options.labelStructures];
+    const bits = [label(options.products, spec.product), size, label(structures, spec.structure), label(options.colors, spec.colors)];
+    if ((spec.product === "stand_up_pouch" || spec.product === "flat_pouch") && spec.zipper && spec.zipper !== "none") bits.push(label(options.zippers, spec.zipper));
+    if (spec.product === "roll_label" && spec.finish && spec.finish !== "none") bits.push(label(options.finishes, spec.finish));
+    bits.push(`${spec.skus} design${spec.skus === 1 ? "" : "s"}`);
+    if (spec.rush !== "standard_15_day") bits.push(label(options.rushes, spec.rush));
+    return bits.join(" · ");
   };
 
   const save = async () => {
-    if (!form.customerName.trim() || !form.jobTitle.trim()) { setMsg("Customer and job title are required."); return; }
-    // /api/quotes rejects a quote with no quantity, so catch it here with a
-    // useful message rather than a bare 400.
-    if (!form.quantity || form.quantity <= 0) { setMsg("Enter a quantity before saving."); return; }
+    if (!customerName.trim() || !jobTitle.trim()) { setMsg("Customer and job title are required."); return; }
+    if (!result?.ok) { setMsg("Finish the job so it prices before saving."); return; }
     setBusy(true); setMsg("");
     try {
-      // Save into the MAIN quote table, the same way the classic estimator
-      // does (specs.method tags which estimator made it). That way a FlexPack
-      // quote shows up in Quotes & Estimates with every existing action —
-      // send, print, archive, convert to job — instead of living in a silo.
-      const payload = {
-        customerName: form.customerName,
-        productType: "FLEXIBLE_PACKAGING",
-        productName: form.jobTitle,
-        description: [
-          form.structureName,
-          form.bagWidthIn && form.bagLengthIn ? `${form.bagWidthIn}x${form.bagLengthIn}${form.gussetIn ? `x${form.gussetIn}` : ""} pouch` : "",
-          `${form.skus} SKU${form.skus === 1 ? "" : "s"}`,
-        ].filter(Boolean).join(" — "),
-        quantity: form.quantity,
-        unitPrice: calc.pricePerUnit,
-        notes: "",
-        specs: { method: "flexpack", flexForm: form },
-      };
+      // Saved into the main quote table tagged specs.method = "flexpack", like before, so it has every
+      // Quotes & Estimates action (send, print, archive, convert to job).
+      const specs = JSON.stringify({ method: "flexpack", engine: "nitay", spec, pricing, chat: chat.filter((m) => !m.error).slice(-30) });
+      const payload = { customerName, productType: "FLEXIBLE_PACKAGING", productName: jobTitle, description: describe(), quantity: spec!.quantity, unitPrice: result.pricePerUnit, notes, specs };
       const res = draftQuoteId
-        ? await fetch("/api/quotes", { method: "PUT", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ id: draftQuoteId, ...payload, specs: JSON.stringify(payload.specs) }) })
-        : await fetch("/api/quotes", { method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ ...payload, specs: JSON.stringify(payload.specs) }) });
+        ? await fetch("/api/quotes", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: draftQuoteId, ...payload }) })
+        : await fetch("/api/quotes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || "Save failed");
       const q = d.quote || d;
       setDraftQuoteId(q.id); setQuoteNumber(q.quoteNumber);
-      setMsg(`Saved as ${q.quoteNumber} — it's now in Quotes & Estimates.`);
+      setMsg(`Saved as ${q.quoteNumber}. It's in Quotes & Estimates.`);
     } catch (e: any) { setMsg(e.message || "Save failed."); }
     finally { setBusy(false); }
   };
@@ -205,36 +198,18 @@ export default function FlexPackPage() {
     if (!draftQuoteId) { setMsg("Save the quote first."); return; }
     setBusy(true); setMsg("");
     try {
-      // Same endpoint a carton quote uses, so a pouch job lands in the normal
-      // production queue with every downstream step attached.
-      const res = await fetch("/api/quotes", {
-        method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: draftQuoteId, status: "ACCEPTED" }),
-      });
+      const res = await fetch("/api/quotes", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: draftQuoteId, status: "ACCEPTED" }) });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || "Could not convert");
-      setMsg(d.job?.jobNumber
-        ? `Job ticket ${d.job.jobNumber} created — it's in Jobs & Job Tickets.`
-        : "Quote accepted. Open it in Quotes & Estimates to create the job ticket.");
+      setMsg(d.job?.jobNumber ? `Job ticket ${d.job.jobNumber} created. It's in Jobs & Job Tickets.` : "Quote accepted. Open it in Quotes & Estimates to create the job ticket.");
     } catch (e: any) { setMsg(e.message || "Could not convert."); }
     finally { setBusy(false); }
   };
 
-  const procRow = (key: "lamination" | "slitRewind" | "seaming" | "cutting" | "inspection" | "bagMaking", label: string) => {
-    const p = (form as Any)[key];
-    return (
-      <label key={key} className="flex items-center justify-between gap-3 border-b border-gray-100 py-1.5 last:border-0">
-        <span className="flex items-center gap-2 text-sm text-gray-700">
-          <input type="checkbox" checked={!!p.enabled}
-            onChange={(e) => setForm((f) => ({ ...f, [key]: { ...(f as Any)[key], enabled: e.target.checked } } as FlexPackForm))} />
-          {label}
-        </span>
-        <span className="font-mono text-xs tabular-nums text-gray-400">
-          {money(p.costPerHour)}/hr · {p.speedFpm || 0} fpm
-        </span>
-      </label>
-    );
-  };
+  const isLabel = spec?.product === "roll_label";
+  const isRoll = spec?.product === "rollstock";
+  const structures = isLabel ? options?.labelStructures : options?.pouchStructures;
+  const effMarkup = result?.ok && result.costTotal > 0 ? Math.round((result.markupAmount / result.costTotal) * 1000) / 10 : null;
 
   return (
     <div className="mx-auto max-w-[1400px] px-6 py-6">
@@ -245,241 +220,191 @@ export default function FlexPackPage() {
             <span className="rounded bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-700">Flexible Packaging Estimator</span>
             {quoteNumber && <span className="font-mono text-xs text-gray-500">{quoteNumber}</span>}
           </div>
-          <p className="mt-0.5 text-sm text-gray-500">
-            HP Indigo wide web · linear feet and MSI · C&amp;D machine rates
-          </p>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <label className="cursor-pointer rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs text-gray-700 hover:bg-gray-50">
-              {artBusy || "Read the artwork file"}
-              <input type="file" className="hidden" accept=".pdf,.ai,.png,.jpg,.jpeg" disabled={!!artBusy} onChange={(e) => { onArtwork(e.target.files?.[0] || null); e.currentTarget.value = ""; }} />
-            </label>
-            <span className="text-[11px] text-gray-400">Reads size, inks, white and spot layers from a PDF. You still pick quantity and film.</span>
-          </div>
-          {art && art.facts && (
-            <div className="mt-2 rounded-md border border-sky-200 bg-sky-50 p-2 text-xs text-sky-900">
-              <div className="mb-1 font-medium">From the artwork: {art.facts.fileName}</div>
-              <div className="flex flex-wrap items-center gap-2">
-                {art.facts.kind === "pdf" && art.facts.trimWidthIn && (
-                  <span className="inline-flex items-center gap-2 rounded bg-white px-2 py-1">Artwork {art.facts.trimWidthIn} x {art.facts.trimHeightIn} in
-                    <button type="button" className="rounded bg-sky-600 px-1.5 py-0.5 text-[11px] text-white hover:bg-sky-500" onClick={() => { set("bagWidthIn", art.facts.trimWidthIn); set("bagLengthIn", art.facts.trimHeightIn); }}>Use as bag W x L</button></span>
-                )}
-                {art.facts.kind === "pdf" && (
-                  <span className="inline-flex items-center gap-2 rounded bg-white px-2 py-1">Inks: {[art.facts.usesProcess ? "process" : "", ...art.facts.spotInks].filter(Boolean).join(" + ") || "none found"}{art.facts.finishes.length ? ` · layers: ${art.facts.finishes.join(", ")}` : ""}
-                    <button type="button" className="rounded bg-sky-600 px-1.5 py-0.5 text-[11px] text-white hover:bg-sky-500" onClick={() => { set("colorsCmyovg", art.flex.colorsCmyovg || 0); set("colorsWhite", art.flex.colorsWhite || 0); set("colorsSpot", art.flex.colorsSpot || 0); }}>Accept colors</button></span>
-                )}
-              </div>
-              {art.facts.notes.map((n: string, i: number) => <div key={i} className="mt-1 text-sky-800/80">• {n}</div>)}
-            </div>
-          )}
+          <p className="mt-0.5 text-sm text-gray-500">Nitay&apos;s estimator (HP Indigo 200K, C&amp;D equipment), the same one behind the website price. Type the job or drop in a PDF.</p>
         </div>
         <div className="flex items-center gap-2">
-          <Link href="/dashboard/quotes" className="text-sm text-gray-500 hover:text-gray-800">Sheetfed quotes</Link>
-          <button onClick={save} disabled={busy}
-            className="rounded-md bg-teal-700 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-50">
-            {draftQuoteId ? "Save changes" : "Save quote"}
-          </button>
-          <button onClick={convert} disabled={busy || !draftQuoteId}
-            className="rounded-md border border-gray-300 px-3.5 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-40">
-            Convert to job ticket
-          </button>
+          <Link href="/dashboard/flexpack/hp" className="text-xs text-gray-400 hover:text-gray-700">Old HP calculator</Link>
+          <Link href="/dashboard/quotes" className="text-sm text-gray-500 hover:text-gray-800">Quotes</Link>
+          <button onClick={save} disabled={busy} className="rounded-md bg-teal-700 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-50">{draftQuoteId ? "Save changes" : "Save quote"}</button>
+          <button onClick={convert} disabled={busy || !draftQuoteId} className="rounded-md border border-gray-300 px-3.5 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-40">Convert to job ticket</button>
         </div>
       </div>
       {msg && <div className="mb-4 rounded-md border border-teal-200 bg-teal-50 px-3 py-2 text-sm text-teal-800">{msg}</div>}
 
-      <div className="grid gap-5 lg:grid-cols-[1fr_380px]">
-        {/* ── LEFT: job specs ── */}
-        <div className="space-y-5">
-          <Card title="Job">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Field label="Customer">
-                <input className={inp} list="flexpack-customers" placeholder="type to search customers…"
-                  value={form.customerName} onChange={(e) => set("customerName", e.target.value)} />
-                <datalist id="flexpack-customers">
-                  {companies.map((c) => <option key={c.id} value={c.name} />)}
-                </datalist>
-              </Field>
-              <Field label="Job title"><input className={inp} value={form.jobTitle} onChange={(e) => set("jobTitle", e.target.value)} /></Field>
-              <Field label="Quantity"><input type="number" className={inp} value={form.quantity} onChange={(e) => set("quantity", parseInt(e.target.value) || 0)} /></Field>
-              <Field label="SKUs" hint="each extra SKU adds setup"><input type="number" className={inp} value={form.skus} onChange={(e) => set("skus", parseInt(e.target.value) || 1)} /></Field>
-            </div>
-          </Card>
-
-          <Card title="Structure" sub="The film stack. Picking a structure loads its layers and cost per MSI.">
-            <Field label="Structure">
-              <select className={inp} value={form.structureName} onChange={(e) => pickStructure(e.target.value)}>
-                <option value="">Choose a structure…</option>
-                {(ref.structures || []).map((s: Any) => <option key={s.id} value={s.name}>{s.name}</option>)}
-              </select>
-            </Field>
-            {form.layers.length > 0 && (
-              <div className="mt-3 rounded-md border border-gray-100 bg-gray-50 p-3">
-                <div className="mb-1.5 text-xs font-medium uppercase tracking-wide text-gray-500">Layers</div>
-                <div className="space-y-1">
-                  <div className="flex justify-between text-sm"><span className="text-gray-600">Primer · {form.structureName ? "DigiPrime 050" : ""}</span><span className="font-mono text-xs tabular-nums text-gray-700">{form.primerCostPerMsi.toFixed(3)}/MSI</span></div>
-                  {form.layers.map((l, i) => (
-                    <div key={i} className="flex justify-between gap-4 text-sm">
-                      <span className="truncate text-gray-600">{l.name}</span>
-                      <span className="font-mono text-xs tabular-nums text-gray-700">{l.costPerMsi.toFixed(3)}/MSI</span>
-                    </div>
-                  ))}
-                  <div className="flex justify-between border-t border-gray-200 pt-1 text-sm font-medium">
-                    <span className="text-gray-900">Total</span>
-                    <span className="font-mono text-xs tabular-nums text-gray-900">{calc.materialCostPerMsi.toFixed(3)}/MSI</span>
-                  </div>
-                </div>
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+        {/* ── LEFT: the assistant ── */}
+        <section className="flex min-h-[560px] flex-col rounded-lg border border-gray-200 bg-white lg:sticky lg:top-4 lg:h-[calc(100vh-140px)]">
+          <header className="border-b border-gray-100 px-4 py-2.5">
+            <h2 className="text-sm font-semibold text-gray-900">Describe the job</h2>
+            <p className="mt-0.5 text-xs text-gray-500">It fills in the fields on the right and prices them. You can keep changing it (&quot;make it 10k&quot;, &quot;gloss instead&quot;, &quot;30% markup&quot;) or edit any field by hand.</p>
+          </header>
+          <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3" aria-live="polite">
+            {chat.length === 0 && (
+              <div className="rounded-md bg-gray-50 p-3 text-sm text-gray-600">
+                <div className="font-medium text-gray-800">For example:</div>
+                <ul className="mt-1 list-disc space-y-1 pl-5">
+                  <li>5,000 stand-up pouches 5x8x3, matte, zipper, 3 flavors</li>
+                  <li>20k flat sachets 3x4 gloss, no zipper, price 10k and 20k</li>
+                  <li>Roll labels 3x4 white BOPP, matte laminate, 2 designs, 10,000 total</li>
+                  <li>Or attach the customer&apos;s spec sheet or dieline PDF</li>
+                </ul>
               </div>
             )}
-          </Card>
-
-          <Card title="Pouch &amp; imposition" sub="Bag geometry, then how many fit across and around the web.">
-            <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
-              <Field label="Bag width (in)"><input type="number" step="0.01" className={inp} value={form.bagWidthIn} onChange={(e) => set("bagWidthIn", parseFloat(e.target.value) || 0)} /></Field>
-              <Field label="Bag length (in)"><input type="number" step="0.01" className={inp} value={form.bagLengthIn} onChange={(e) => set("bagLengthIn", parseFloat(e.target.value) || 0)} /></Field>
-              <Field label="Gusset (in)"><input type="number" step="0.01" className={inp} value={form.gussetIn} onChange={(e) => set("gussetIn", parseFloat(e.target.value) || 0)} /></Field>
-              <Field label="Gusset location">
-                <select className={inp} value={form.gussetLocation} onChange={(e) => set("gussetLocation", e.target.value as any)}>
-                  <option>Bottom</option><option>Side</option><option>None</option>
-                </select>
-              </Field>
-              <Field label="Header (in)"><input type="number" step="0.01" className={inp} value={form.headerIn} onChange={(e) => set("headerIn", parseFloat(e.target.value) || 0)} /></Field>
-              <Field label="Substrate width (in)"><input type="number" step="0.1" className={inp} value={form.substrateWidthIn} onChange={(e) => set("substrateWidthIn", parseFloat(e.target.value) || 0)} /></Field>
-              <Field label="Usable web (in)" hint="after press marks"><input type="number" step="0.001" className={inp} value={form.usableWebWidthIn} onChange={(e) => set("usableWebWidthIn", parseFloat(e.target.value) || 0)} /></Field>
-              <Field label="Max repeat (in)" hint="cylinder limit"><input type="number" step="0.1" className={inp} value={form.maxRepeatLengthIn} onChange={(e) => set("maxRepeatLengthIn", parseFloat(e.target.value) || 0)} /></Field>
-              <Field label="Override across" hint="0 = calculated"><input type="number" className={inp} value={form.overrideAcross} onChange={(e) => set("overrideAcross", parseInt(e.target.value) || 0)} /></Field>
-              <Field label="Override around" hint="0 = calculated"><input type="number" className={inp} value={form.overrideAround} onChange={(e) => set("overrideAround", parseInt(e.target.value) || 0)} /></Field>
-            </div>
-            <div className="mt-3 rounded-md bg-gray-50 px-3 py-2">
-              <div className="mb-1 font-mono text-[11px] text-gray-500">
-                {form.bagLengthIn || 0}&quot; × 2 {form.gussetLocation !== "None" && `+ ${form.gussetIn || 0}" gusset`} = {calc.printWidthIn.toFixed(2)}&quot; across ·
-                {" "}{calc.repeatIn.toFixed(2)}&quot; around → {calc.perFrame} up
-              </div>
-            <div className="flex flex-wrap gap-x-6 gap-y-1 font-mono text-xs tabular-nums text-gray-600">
-              <span>{calc.perFrame} per frame</span>
-              <span>{calc.productionFrames.toLocaleString()} frames</span>
-              <span>{n1(calc.productionLinFt)} production ft</span>
-              <span>{n1(calc.setupLinFt)} setup ft</span>
-              <span>{n1(calc.totalLinFt)} total ft</span>
-              <span>{n1(calc.totalMsi)} MSI</span>
-              <span className="text-amber-700">{(calc.wasteFactor * 100).toFixed(1)}% waste</span>
-            </div>
-            </div>
-          </Card>
-
-          <Card title="Colour" sub="Charged per impression as HP click rates, not plates.">
-            <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
-              <Field label="CMYOVG"><input type="number" className={inp} value={form.colorsCmyovg} onChange={(e) => set("colorsCmyovg", parseInt(e.target.value) || 0)} /></Field>
-              <Field label="Black (K)"><input type="number" className={inp} value={form.colorsK} onChange={(e) => set("colorsK", parseInt(e.target.value) || 0)} /></Field>
-              <Field label="White"><input type="number" className={inp} value={form.colorsWhite} onChange={(e) => set("colorsWhite", parseInt(e.target.value) || 0)} /></Field>
-              <Field label="Premium white" hint="also bills a white click"><input type="number" className={inp} value={form.colorsPremiumWhite} onChange={(e) => set("colorsPremiumWhite", parseInt(e.target.value) || 0)} /></Field>
-              <Field label="Spot"><input type="number" className={inp} value={form.colorsSpot} onChange={(e) => set("colorsSpot", parseInt(e.target.value) || 0)} /></Field>
-            </div>
-          </Card>
-
-          <Card title="Press &amp; finishing" sub="Tick what the job runs through. Rates are C&amp;D's, from the machine table.">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-3">
-                <Field label="Press speed (ft/min)"><input type="number" className={inp} value={form.pressSpeedFpm} onChange={(e) => set("pressSpeedFpm", parseFloat(e.target.value) || 0)} /></Field>
-                <Field label="Running waste %"><input type="number" step="0.1" className={inp} value={form.runningWastePct} onChange={(e) => set("runningWastePct", parseFloat(e.target.value) || 0)} /></Field>
-                <Field label="Zipper $ / bag"><input type="number" step="0.001" className={inp} value={form.zipperCostPerBag} onChange={(e) => set("zipperCostPerBag", parseFloat(e.target.value) || 0)} /></Field>
-              </div>
-              <div>
-                <span className={lbl}>Processes</span>
-                <div className="mt-1">
-                  {procRow("lamination", "Lamination / OPV")}
-                  {procRow("slitRewind", "Slit / rewind")}
-                  {procRow("seaming", "Seaming")}
-                  {procRow("cutting", "Cutting")}
-                  {procRow("inspection", "Inspection")}
-                  {procRow("bagMaking", "Bag making")}
+            {chat.map((m, i) => (
+              <div key={i} className={m.role === "user" ? "flex justify-end" : "flex justify-start"}>
+                <div className={`max-w-[88%] whitespace-pre-wrap rounded-lg px-3 py-2 text-sm ${m.role === "user" ? "bg-teal-700 text-white" : m.error ? "border border-red-200 bg-red-50 text-red-800" : "bg-gray-100 text-gray-900"}`}>
+                  {m.file && <div className={`mb-1 text-xs ${m.role === "user" ? "text-teal-100" : "text-gray-500"}`}>📎 {m.file}</div>}
+                  {m.text}
                 </div>
               </div>
-            </div>
-
-            <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 p-3">
-              <label className="flex items-center gap-2 text-sm text-amber-900">
-                <input type="checkbox" checked={form.outsourceBags}
-                  onChange={(e) => set("outsourceBags", e.target.checked)} />
-                Buy pouches out instead of making them here
+            ))}
+            {thinking && <div className="text-sm text-gray-500">{thinking}</div>}
+            <div ref={chatEnd} />
+          </div>
+          <div className="border-t border-gray-100 p-3">
+            {file && (
+              <div className="mb-2 flex items-center justify-between rounded bg-sky-50 px-2 py-1 text-xs text-sky-900">
+                <span>📎 {file.name} ({(file.size / 1048576).toFixed(1)} MB)</span>
+                <button type="button" className="text-sky-700 hover:underline" onClick={() => setFile(null)}>Remove</button>
+              </div>
+            )}
+            <div className="flex items-end gap-2">
+              <label className="cursor-pointer rounded-md border border-gray-300 px-2.5 py-2 text-xs text-gray-700 hover:bg-gray-50" title="Attach a PDF or image">
+                Attach
+                <input type="file" className="hidden" accept=".pdf,.png,.jpg,.jpeg,.webp" onChange={(e) => { setFile(e.target.files?.[0] || null); e.currentTarget.value = ""; }} />
               </label>
-              <p className="mt-1 text-xs text-amber-800">
-                For work shipping before the bag line lands, or a format it can&apos;t run. Printing and lamination still run in-house.
-              </p>
-              {form.outsourceBags && (
-                <div className="mt-2">
-                  <select className={inp} value={form.outsourced?.format || ""}
-                    onChange={(e) => {
-                      const fmt = (ref.formats || []).find((x: Any) => x.format === e.target.value);
-                      if (!fmt) { set("outsourced", null); return; }
-                      let breaks: { qty: number; costPerM: number }[] = [];
-                      try { breaks = JSON.parse(fmt.breaks || "[]"); } catch { breaks = []; }
-                      const s = ref.settings || {};
-                      set("outsourced", {
-                        format: fmt.format, breaks,
-                        zipperCostPerM: fmt.zipper ? (form.bagWidthIn || 0) * (s.outsourceZipperPerIn ?? 2) : 0,
-                        skuCost: s.outsourceSkuCost ?? 25,
-                        minimumOrder: s.outsourceMinOrder ?? 300,
-                        upliftPct: s.outsourceUpliftPct ?? 0,
-                      });
-                    }}>
-                    <option value="">Choose a pouch format…</option>
-                    {(ref.formats || []).map((f: Any) => <option key={f.id} value={f.format}>{f.format}</option>)}
+              <textarea
+                className={`${inp} min-h-[44px] flex-1 resize-y`} rows={2} value={text} aria-label="Describe the job"
+                placeholder="Type the job, then press Enter (Shift+Enter for a new line)"
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
+              />
+              <button onClick={send} disabled={!!thinking || (!text.trim() && !file)} className="rounded-md bg-teal-700 px-3.5 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-40">Send</button>
+            </div>
+          </div>
+        </section>
+
+        {/* ── RIGHT: the job and the price ── */}
+        <div className="space-y-5">
+          <section className="rounded-lg border border-gray-200 bg-white p-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Customer">
+                <input className={inp} list="flexpack-customers" placeholder="type to search customers…" value={customerName} onChange={(e) => setCustomerName(e.target.value)} />
+                <datalist id="flexpack-customers">{companies.map((c) => <option key={c.id} value={c.name} />)}</datalist>
+              </Field>
+              <Field label="Job title"><input className={inp} value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} placeholder="e.g. Gummy pouches, 3 flavors" /></Field>
+            </div>
+          </section>
+
+          {spec && options && (
+            <section className="rounded-lg border border-gray-200 bg-white p-4">
+              <h2 className="mb-3 text-sm font-semibold text-gray-900">Job</h2>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <Field label="Product">
+                  <select className={inp} value={spec.product} onChange={(e) => setProduct(e.target.value)}>
+                    {options.products.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
                   </select>
+                </Field>
+                <Field label={isRoll ? "Quantity (packs)" : isLabel ? "Quantity (labels, all designs)" : "Quantity (all designs)"}>
+                  <input className={inp} type="number" min={1} value={shown(spec.quantity)} onChange={(e) => set("quantity", numIn(e.target.value))} />
+                </Field>
+                <Field label="Designs (SKUs)">
+                  <input className={inp} type="number" min={1} value={shown(spec.skus)} onChange={(e) => set("skus", numIn(e.target.value))} />
+                </Field>
+                {isRoll ? (<>
+                  <Field label='Slit width (in)'><input className={inp} type="number" step="0.01" value={shown(spec.slit_width_in)} onChange={(e) => set("slit_width_in", numIn(e.target.value))} /></Field>
+                  <Field label='Cutoff / repeat (in)'><input className={inp} type="number" step="0.01" value={shown(spec.cutoff_in)} onChange={(e) => set("cutoff_in", numIn(e.target.value))} /></Field>
+                </>) : (<>
+                  <Field label="Width (in)"><input className={inp} type="number" step="0.01" value={shown(spec.width_in)} onChange={(e) => set("width_in", numIn(e.target.value))} /></Field>
+                  <Field label="Height (in)"><input className={inp} type="number" step="0.01" value={shown(spec.height_in)} onChange={(e) => set("height_in", numIn(e.target.value))} /></Field>
+                </>)}
+                {spec.product === "stand_up_pouch" && (
+                  <Field label="Bottom gusset (in)"><input className={inp} type="number" step="0.01" value={shown(spec.gusset_in)} onChange={(e) => set("gusset_in", numIn(e.target.value))} /></Field>
+                )}
+                <Field label={isLabel ? "Label stock" : "Film structure"}>
+                  <select className={inp} value={spec.structure} onChange={(e) => set("structure", e.target.value)}>
+                    {(structures || []).map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+                  </select>
+                </Field>
+                <Field label="Inks">
+                  <select className={inp} value={spec.colors} onChange={(e) => set("colors", e.target.value)}>
+                    {options.colors.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+                  </select>
+                </Field>
+                {(spec.product === "stand_up_pouch" || spec.product === "flat_pouch") && (
+                  <Field label="Zipper">
+                    <select className={inp} value={spec.zipper || "none"} onChange={(e) => set("zipper", e.target.value)}>
+                      {options.zippers.filter((o) => spec.product === "stand_up_pouch" || o.key !== "slider").map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+                    </select>
+                  </Field>
+                )}
+                {isLabel && (
+                  <Field label="Coating">
+                    <select className={inp} value={spec.finish || "none"} onChange={(e) => set("finish", e.target.value)}>
+                      {options.finishes.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+                    </select>
+                  </Field>
+                )}
+                <Field label="Turnaround">
+                  <select className={inp} value={spec.rush} onChange={(e) => set("rush", e.target.value)}>
+                    {options.rushes.map((o) => <option key={o.key} value={o.key}>{o.label}{o.premium ? ` (+${money(o.premium)})` : ""}</option>)}
+                  </select>
+                </Field>
+              </div>
+              <p className="mt-2 text-[11px] text-gray-400">Press limits: {options.press.maxWidthIn}&quot; usable width, {options.press.maxRepeatIn}&quot; repeat. A stand-up pouch uses 2 x height + gusset across the web.</p>
+            </section>
+          )}
+
+          <section className="rounded-lg border border-gray-200 bg-white p-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-sm font-semibold text-gray-900">Price</h2>
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <div className="inline-flex overflow-hidden rounded-md border border-gray-300" role="group" aria-label="Markup or margin">
+                  {(["markup", "margin"] as const).map((m) => (
+                    <button key={m} type="button" onClick={() => setPricing((p) => ({ ...p, mode: m }))} className={`px-2.5 py-1 text-xs ${pricing.mode === m ? "bg-teal-700 text-white" : "bg-white text-gray-700 hover:bg-gray-50"}`}>{m === "markup" ? "Markup" : "Margin"}</button>
+                  ))}
+                </div>
+                {PRESETS.map((p) => (
+                  <button key={p} type="button" onClick={() => setPricing((x) => ({ ...x, pct: p }))} className={`rounded-md border px-2.5 py-1 text-xs ${pricing.pct === p ? "border-teal-700 bg-teal-50 font-semibold text-teal-800" : "border-gray-300 text-gray-700 hover:bg-gray-50"}`}>{p}%</button>
+                ))}
+                <label className="flex items-center gap-1 text-xs text-gray-600">Other
+                  <input className="w-16 rounded-md border border-gray-300 px-2 py-1 text-xs" type="number" min={0} value={pricing.pct} aria-label="Markup percent" onChange={(e) => setPricing((x) => ({ ...x, pct: Number(e.target.value) || 0 }))} />%
+                </label>
+              </div>
+            </div>
+            {!result ? <p className="text-sm text-gray-500">Pricing…</p>
+              : !result.ok ? (
+                <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">{result.error || `Still needed: ${result.missing.join(", ")}.`}</p>
+              ) : (
+                <div className="grid gap-5 md:grid-cols-2">
+                  <div>
+                    <div className="mb-1 text-xs font-medium uppercase tracking-wide text-gray-500">Cost (Nitay&apos;s engine)</div>
+                    {Object.entries(result.costBreakdown as Record<string, number>).map(([k, v]) => <Line key={k} k={k} v={money(v)} />)}
+                    <Line k="Total cost" v={money(result.costTotal)} strong />
+                    <Line k="Cost per unit" v={`$${result.costPerUnit.toFixed(4)}`} />
+                  </div>
+                  <div>
+                    <div className="mb-1 text-xs font-medium uppercase tracking-wide text-gray-500">Price</div>
+                    <Line k={`${pricing.mode === "markup" ? "Markup" : "Margin"} ${pricing.pct}%`} v={money(result.markupAmount)} />
+                    {result.skuCharge > 0 && <Line k="Extra designs (changeover)" v={money(result.skuCharge)} />}
+                    {result.rushPremium > 0 && <Line k="Rush" v={money(result.rushPremium)} />}
+                    <Line k="Price" v={money(result.priceTotal)} strong accent />
+                    <Line k="Per unit" v={`$${result.pricePerUnit.toFixed(4)}`} accent />
+                    <Line k="Per 1,000" v={money(result.pricePerM)} />
+                    <Line k="Gross margin" v={`${result.marginPct}%${effMarkup != null && pricing.mode === "margin" ? ` (= ${effMarkup}% markup)` : ""}`} />
+                    <div className="mt-3 space-y-0.5 text-xs text-gray-500">
+                      <div>{result.layout}</div>
+                      <div>{result.frames.toLocaleString("en-US")} frames · {result.linearFt.toLocaleString("en-US")} ft · {result.msi.toLocaleString("en-US")} MSI · press {result.pressMinutes} min</div>
+                    </div>
+                    {result.notes?.length > 0 && <ul className="mt-2 list-disc space-y-0.5 pl-4 text-xs text-amber-800">{result.notes.map((n: string) => <li key={n}>{n}</li>)}</ul>}
+                  </div>
                 </div>
               )}
-            </div>
-          </Card>
-        </div>
+          </section>
 
-        {/* ── RIGHT: live cost and price ── */}
-        <div className="space-y-5 lg:sticky lg:top-4 lg:self-start">
-          <Card title="Cost">
-            <Line k="Prepress" v={money(calc.prepressCost)} />
-            <Line k="Press" v={money(calc.pressCost)} />
-            {calc.laminationCost > 0 && <Line k="Lamination / OPV" v={money(calc.laminationCost)} />}
-            {calc.slitRewindCost > 0 && <Line k="Slit / rewind" v={money(calc.slitRewindCost)} />}
-            {calc.seamingCost > 0 && <Line k="Seaming" v={money(calc.seamingCost)} />}
-            {calc.cuttingCost > 0 && <Line k="Cutting" v={money(calc.cuttingCost)} />}
-            {calc.inspectionCost > 0 && <Line k="Inspection" v={money(calc.inspectionCost)} />}
-            {calc.bagMakingCost > 0 && <Line k="Bag making" v={money(calc.bagMakingCost)} />}
-            {calc.outsourcedBagCost > 0 && <Line k="Outsourced pouching" v={money(calc.outsourcedBagCost)} />}
-            <Line k="HP consumables (clicks)" v={money(calc.clickCost)} />
-            <Line k="Film material" v={money(calc.materialCost)} />
-            {calc.zipperCost > 0 && <Line k="Zipper" v={money(calc.zipperCost)} />}
-            <Line k="Total cost" v={money(calc.totalCost)} strong />
-            <Line k="Cost / 1,000" v={money(calc.costPerM)} />
-            <Line k="Cost / unit" v={`$${calc.costPerUnit.toFixed(4)}`} />
-            <div className="mt-2 border-t border-gray-100 pt-2 font-mono text-[11px] tabular-nums text-gray-400">
-              {n1(calc.totalMinutes)} min total · {(calc.totalMinutes / 60).toFixed(2)} hrs
-            </div>
-          </Card>
-
-          <Card title="Price">
-            <Field label="Pricing method">
-              <select className={inp} value={form.pricingMode} onChange={(e) => set("pricingMode", e.target.value as PricingMode)}>
-                <option value="pricePerM">Set price per 1,000</option>
-                <option value="markup">Markup on cost</option>
-                <option value="margin">Target margin</option>
-              </select>
-            </Field>
-            <div className="mt-3">
-              {form.pricingMode === "pricePerM" && <Field label="Price / 1,000"><input type="number" step="1" className={inp} value={form.pricePerM} onChange={(e) => set("pricePerM", parseFloat(e.target.value) || 0)} /></Field>}
-              {form.pricingMode === "markup" && <Field label="Markup %"><input type="number" step="1" className={inp} value={form.markupPct} onChange={(e) => set("markupPct", parseFloat(e.target.value) || 0)} /></Field>}
-              {form.pricingMode === "margin" && <Field label="Target margin %"><input type="number" step="1" className={inp} value={form.marginPct} onChange={(e) => set("marginPct", parseFloat(e.target.value) || 0)} /></Field>}
-            </div>
-            <div className="mt-3 grid grid-cols-2 gap-3">
-              <Field label="Turn-time premium %"><input type="number" step="1" className={inp} value={form.turnTimePremiumPct} onChange={(e) => set("turnTimePremiumPct", parseFloat(e.target.value) || 0)} /></Field>
-              <Field label="Commission %"><input type="number" step="1" className={inp} value={form.commissionPct} onChange={(e) => set("commissionPct", parseFloat(e.target.value) || 0)} /></Field>
-            </div>
-            <div className="mt-3">
-              <Line k="Price / job" v={money(calc.sellingPrice)} strong accent />
-              <Line k="Price / 1,000" v={money(calc.pricePerMOut)} />
-              <Line k="Price / unit" v={`$${calc.pricePerUnit.toFixed(4)}`} />
-              {calc.commission > 0 && <Line k="Commission" v={money(calc.commission)} />}
-              <div className={`mt-2 rounded-md px-3 py-2 text-sm font-medium ${calc.marginPct >= 0.3 ? "bg-emerald-50 text-emerald-800" : calc.marginPct >= 0 ? "bg-amber-50 text-amber-800" : "bg-red-50 text-red-800"}`}>
-                Margin {money(calc.marginDollars)} · {(calc.marginPct * 100).toFixed(1)}%
-              </div>
-            </div>
-          </Card>
+          <section className="rounded-lg border border-gray-200 bg-white p-4">
+            <Field label="Quote notes"><textarea className={inp} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+          </section>
         </div>
       </div>
     </div>
