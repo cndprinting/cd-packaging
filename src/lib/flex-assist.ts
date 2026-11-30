@@ -19,7 +19,7 @@ export type AssistTurn = { role: "user" | "assistant"; text: string };
 export type AssistFile = { name: string; mediaType: string; data: string /* base64 */; facts?: string };
 export type AssistOut =
   | { ok: true; reply: string; spec: FlexSpec; pricing: FlexPricing; result: FlexStaffResult | null; quoted: boolean }
-  | { ok: false; error: string };
+  | { ok: false; error: string; detail?: string };
 
 const list = (keys: readonly string[]) => keys.map((k) => `  - ${k}: ${STRUCTURES[k].label}`).join("\n");
 
@@ -171,8 +171,8 @@ export async function runFlexAssist(input: {
     }
     return { ok: true, reply: "Priced. See the job on the right.", spec, pricing, result, quoted };
   } catch (e: any) {
-    console.error("[flex-assist]", e?.status, e?.message);
+    console.error("[flex-assist]", e?.status, e?.message, e?.stack);
     const credit = /credit balance/i.test(String(e?.message || ""));
-    return { ok: false, error: credit ? "The Claude account is out of credit. Fill in the fields by hand, and ask Benjy to top it up." : "The assistant didn't answer. Try again, or fill in the fields by hand." };
+    return { ok: false, error: credit ? "The Claude account is out of credit. Fill in the fields by hand, and ask Benjy to top it up." : "The assistant didn't answer. Try again, or fill in the fields by hand.", detail: String(e?.message || e).slice(0, 300) };
   }
 }

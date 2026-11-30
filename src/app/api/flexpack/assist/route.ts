@@ -42,6 +42,6 @@ export async function POST(request: NextRequest) {
     history: Array.isArray(body.history) ? body.history : [],
     message, spec: body.spec, pricing: body.pricing || { mode: "markup", pct: 40 }, file,
   });
-  if (!out.ok) return NextResponse.json({ error: out.error }, { status: 502 });
+  if (!out.ok) return NextResponse.json({ error: out.error, detail: out.detail }, { status: 502 });
   return NextResponse.json(out);
 }
