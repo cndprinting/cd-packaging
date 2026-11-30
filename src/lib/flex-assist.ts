@@ -158,6 +158,8 @@ export async function runFlexAssist(input: {
         if (b.type !== "tool_use") continue;
         if (b.name !== "set_job") { results.push({ type: "tool_result", tool_use_id: b.id, content: "Unknown tool", is_error: true }); continue; }
         const { markup_pct, pricing_mode, assumptions, ...fields } = b.input || {};
+        // Claude sometimes sends the assumptions as one sentence instead of a list.
+        const assumed: string[] = Array.isArray(assumptions) ? assumptions.map(String) : assumptions ? [String(assumptions)] : [];
         // A product change starts from that product's defaults, not the old product's sizes.
         const base: any = fields.product && fields.product !== spec.product ? { product: fields.product, quantity: spec.quantity, skus: spec.skus, rush: spec.rush } : { ...spec };
         spec = cleanSpec({ ...base, ...fields }).spec;
@@ -165,7 +167,7 @@ export async function runFlexAssist(input: {
         if (Number.isFinite(Number(markup_pct)) && markup_pct != null) pricing = { ...pricing, pct: Number(markup_pct) };
         result = priceFlexJob(spec, pricing);
         quoted = quoted || result.ok;
-        results.push({ type: "tool_result", tool_use_id: b.id, content: toolResultText(spec, pricing, result) + (assumptions?.length ? `\nAssumptions noted: ${assumptions.join("; ")}` : "") });
+        results.push({ type: "tool_result", tool_use_id: b.id, content: toolResultText(spec, pricing, result) + (assumed.length ? `\nAssumptions noted: ${assumed.join("; ")}` : "") });
       }
       messages.push({ role: "user", content: results });
     }
