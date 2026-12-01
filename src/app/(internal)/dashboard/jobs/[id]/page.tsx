@@ -1558,7 +1558,7 @@ export default function JobDetailPage() {
               <Select
                 value={job.pressAssignment || ""}
                 onChange={(e) => updateJobField("pressAssignment", e.target.value)}
-                options={[{ value: "", label: "Select press..." }, ...dbPresses.map(p => /0153/.test(p.name) ? { value: "KOM-0153", label: "29Old (0153)" } : ({ value: p.name, label: `${p.name} ($${p.costPerHour}/hr)` }))]}
+                options={[{ value: "", label: "Select press..." }, ...dbPresses.map(p => /0153/.test(p.name) ? { value: "KOM-0153", label: "29Old (0153)" } : /0172/.test(p.name) ? { value: "KOM-0172", label: "29New (0172)" } : ({ value: p.name, label: `${p.name} ($${p.costPerHour}/hr)` }))]}
               />
             </div>
             <div className="flex items-end pb-2">
