@@ -8,7 +8,9 @@
 import { useEffect, useState } from "react";
 import { Plus, X } from "lucide-react";
 
-type Stock = { size: string; qty: string; description: string; detail: string };
+import { sheetsOut } from "@/lib/stock-out";
+
+type Stock = { size: string; qty: string; description: string; detail: string; out?: string }; // out = # out of the parent sheet (Carrie 12/1)
 const inp = "h-9 w-full rounded-md border border-gray-300 px-2 text-sm focus:border-brand-500 focus:outline-none";
 const lab = "block text-xs font-medium uppercase tracking-wide text-gray-500";
 const day = (v: any) => (v ? String(v).slice(0, 10) : "");
@@ -72,7 +74,7 @@ export function TicketDetails({ jobId }: { jobId: string }) {
 
       <div className="mt-4">
         <div className="flex items-center justify-between">
-          <span className={lab}>Stock (Size / Quantity / Stock description)</span>
+          <span className={lab}>Stock (Size / Quantity / Stock description / # out)</span>
           {stock.length < 10 && <button type="button" onClick={() => setStock([...stock, { size: "", qty: "", description: "", detail: "" }])} className="inline-flex items-center gap-1 text-xs font-medium text-brand-700 hover:underline"><Plus className="h-3 w-3" />Add stock row</button>}
         </div>
         <div className="mt-1 space-y-2">
@@ -81,7 +83,8 @@ export function TicketDetails({ jobId }: { jobId: string }) {
               <input aria-label="Stock size" value={r.size} onChange={(e) => editStock(i, "size", e.target.value)} onBlur={() => putStock(stock)} placeholder="23 X 29" className={`col-span-3 sm:col-span-2 ${inp}`} />
               <input aria-label="Stock quantity" value={r.qty} onChange={(e) => editStock(i, "qty", e.target.value)} onBlur={() => putStock(stock)} placeholder="20,875" className={`col-span-3 sm:col-span-2 ${inp}`} />
               <input aria-label="Stock description" value={r.description} onChange={(e) => editStock(i, "description", e.target.value)} onBlur={() => putStock(stock)} placeholder="80# MACGREGOR GLOSS COVER" className={`col-span-6 sm:col-span-4 ${inp}`} />
-              <input aria-label="Second line" value={r.detail} onChange={(e) => editStock(i, "detail", e.target.value)} onBlur={() => putStock(stock)} placeholder="$184.70 /M or vendor + item #" className={`col-span-11 sm:col-span-3 ${inp}`} />
+              <input aria-label="Number out of the parent sheet" title="# out of the parent sheet. Blank = worked out from the sheet size and the running size." value={r.out || ""} onChange={(e) => editStock(i, "out", e.target.value)} onBlur={() => putStock(stock)} placeholder={sheetsOut(r.size, j.runningSize) ? `${sheetsOut(r.size, j.runningSize)} out` : "# out"} className={`col-span-3 sm:col-span-1 ${inp}`} />
+              <input aria-label="Second line" value={r.detail} onChange={(e) => editStock(i, "detail", e.target.value)} onBlur={() => putStock(stock)} placeholder="$184.70 /M or vendor + item #" className={`col-span-8 sm:col-span-2 ${inp}`} />
               <button type="button" aria-label="Remove stock row" onClick={() => putStock(stock.filter((_, x) => x !== i))} className="col-span-1 flex items-center justify-center text-gray-400 hover:text-red-600"><X className="h-4 w-4" /></button>
             </div>
           ))}

@@ -11,6 +11,7 @@
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
+import { stockOut } from "@/lib/stock-out";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -71,7 +72,9 @@ export default function PrintJobTicketPage() {
   if (!proofs.length) { proofs.push("PDF"); if (job.hardProof === "customer" || job.hardProof === "internal") proofs.push("Hard proof"); }
   const notes = job.prepressNotes || "";
   // Stock: 4 slots of 2 lines each
-  const stockRaw: any[] = Array.isArray(job.stockLines) && job.stockLines.length ? job.stockLines : job.stockDescription ? [{ size: job.runningSize || "", qty: "", description: job.stockDescription, detail: "" }] : [];
+  const stockRaw: any[] = (Array.isArray(job.stockLines) && job.stockLines.length ? job.stockLines : job.stockDescription ? [{ size: job.runningSize || "", qty: "", description: job.stockDescription, detail: "" }] : [])
+    // "# out" of the parent sheet prints with the stock, like FileMaker's "(4 OUT)" (Carrie 12/1).
+    .map((r: any) => { const o = r.description ? stockOut(r, job.runningSize) : ""; return o ? { ...r, description: `${r.description} (${o} OUT)` } : r; });
   const stock = [...stockRaw.slice(0, 10), ...Array(Math.max(0, 4 - stockRaw.length)).fill(null)];
   // Vendor Information: what the CSR typed, plus purchases that name a vendor (not the auto-made checklist rows).
   const vendor = [job.vendorInfo, ...(job.purchases || []).filter((p: any) => p.vendor).map((p: any) => [p.description, p.vendor].filter(Boolean).join(" - "))].filter(Boolean);

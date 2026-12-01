@@ -6,6 +6,8 @@ import { ReorderDialog } from "@/components/jobs/reorder-dialog";
 import { useParams, useRouter } from "next/navigation";
 import { JobPaymentPanel } from "@/components/jobs/job-payment-panel";
 import { SendToProduction } from "@/components/jobs/send-to-production";
+// Darrin's exact presses (lib/routing ROUTE_PRESSES; not imported here, it pulls in the DB client).
+const DARRIN_PRESS: Record<string, string> = { "KOM-0153": "29Old (0153)", "KOM-0172": "29New (0172)", Ricoh: "Ricoh", Glue: "Glue" };
 import { uploadFile as uploadToBlob } from "@/lib/upload-client";
 import Link from "next/link";
 import { useState, useEffect, useCallback } from "react";
@@ -51,6 +53,7 @@ interface JobData {
   orderNumber: string;
   name: string;
   description?: string;
+  estimateSpecs?: string;
   companyId: string;
   companyName: string;
   status: string;
@@ -255,6 +258,12 @@ export default function JobDetailPage() {
 
   // Lookup data for dropdowns
   const [employees, setEmployees] = useState<{ id: string; name: string; role: string }[]>([]);
+  // CSR writes the ticket as Komori or Digital (Carrie 12/1); Darrin picks the exact press in routing.
+  const pressOptions = (cur?: string) => {
+    const base = [{ value: "", label: "Select press..." }, { value: "KOM", label: "Komori" }, { value: "DIG", label: "Digital" }, { value: "SeCap", label: "SeCap" }, { value: "Inserter", label: "Inserter" }, { value: "Ltr Press", label: "Letterpress" }];
+    if (cur && !base.some((o) => o.value === cur)) base.push({ value: cur, label: `${/^KOM-/.test(cur) ? "Komori · " : ""}${DARRIN_PRESS[cur] || cur} (set by Darrin)` });
+    return base;
+  };
   const [dbPresses, setDbPresses] = useState<{ id: string; name: string; costPerHour: number }[]>([]);
   const [dbMaterials, setDbMaterials] = useState<{ id: string; name: string; sku: string | null; onHand?: number; allocated?: number; available?: number; unit?: string; isShort?: boolean; isLow?: boolean }[]>([]);
 
@@ -303,6 +312,7 @@ export default function JobDetailPage() {
             orderNumber: j.orderNumber || j.order?.orderNumber || "",
             name: j.name,
             description: j.description || "",
+            estimateSpecs: j.estimateSpecs || "",
             companyId: j.companyId || j.order?.companyId || "",
             companyName: j.companyName || j.order?.company?.name || "",
             status: j.status,
@@ -1076,6 +1086,13 @@ export default function JobDetailPage() {
                 <p className="text-sm text-gray-700 bg-gray-50 rounded-lg p-3">{job.description}</p>
               </div>
             )}
+            {/* Mary's estimate text from intake (Carrie 12/1): reference only, not printed. */}
+            {job.estimateSpecs && (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-xs font-medium text-gray-500">From the estimate (reference, not printed on the ticket)</summary>
+                <p className="mt-1 whitespace-pre-wrap rounded-lg bg-gray-50 p-3 text-gray-700">{job.estimateSpecs}</p>
+              </details>
+            )}
 
             {/* Flat Size + Finished Size + Inks — moved here per Mike Metroka 5/1/26 */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-gray-100">
@@ -1558,7 +1575,7 @@ export default function JobDetailPage() {
               <Select
                 value={job.pressAssignment || ""}
                 onChange={(e) => updateJobField("pressAssignment", e.target.value)}
-                options={[{ value: "", label: "Select press..." }, ...dbPresses.map(p => /0153/.test(p.name) ? { value: "KOM-0153", label: "29Old (0153)" } : /0172/.test(p.name) ? { value: "KOM-0172", label: "29New (0172)" } : ({ value: p.name, label: `${p.name} ($${p.costPerHour}/hr)` }))]}
+                options={pressOptions(job.pressAssignment)}
               />
             </div>
             <div className="flex items-end pb-2">

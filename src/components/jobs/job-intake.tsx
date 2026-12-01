@@ -115,7 +115,7 @@ ${line}` : line }));
       } else {
         const notes = [f.artworkNotes && `Artwork: ${f.artworkNotes}`, f.specialNotes && `Special instructions: ${f.specialNotes}`].filter(Boolean).join("\n");
         r = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
-          name: f.jobName, description: f.specs, quantity: f.quantity, dueDate: f.dueDate || null, priority: f.priority, productType: f.productType,
+          name: f.jobName, description: f.jobName, estimateSpecs: f.specs, quantity: f.quantity, dueDate: f.dueDate || null, priority: f.priority, productType: f.productType,
           estimatedHours: f.estimatedHours || null, jobNumber: f.jobNumber || null, estimateNumber: f.estimateNumber, customerPO: f.customerPO,
           quotedPrice: f.quotedPrice, salesRepId: f.salesRepId || null, paymentTerms: f.paymentTerms || null, saveTerms: f.saveTerms || !onFile?.terms, artworkStatus: f.artworkStatus || null,
           hardProof: f.hardProof || null, saveProof: f.saveProof || !proofOnFile,
@@ -190,7 +190,7 @@ ${line}` : line }));
                   {protos.map((p) => <div key={p.id} className="flex items-center justify-between gap-2"><span>Approved prototype <b>{p.number}</b>{p.dieNumber ? `, die ${p.dieNumber}` : ""}: {p.request.slice(0, 80)}</span>{prototypeId === p.id ? <span className="font-medium">Added</span> : <button type="button" onClick={() => applyProto(p)} className="rounded border border-emerald-600 px-2 py-0.5 text-emerald-800 hover:bg-white">Use it</button>}</div>)}
                 </div>
               )}
-              <label className="col-span-2 block"><span className="text-gray-600">Specs</span><textarea value={f.specs} onChange={(e) => set("specs", e.target.value)} rows={4} className={areaCls} placeholder="Size, stock, inks, coating, die, finishing" /></label>
+              <label className="col-span-2 block"><span className="text-gray-600">Specs from the estimate</span><span className="ml-1 text-[11px] text-gray-400">(kept on the job for reference, not printed on the ticket)</span><textarea value={f.specs} onChange={(e) => set("specs", e.target.value)} rows={4} className={areaCls} placeholder="Size, stock, inks, coating, die, finishing" /></label>
               <label className="block"><span className="text-gray-600">Artwork</span><select value={f.artworkStatus} onChange={(e) => set("artworkStatus", e.target.value)} className={inputCls}><option value="">Choose...</option>{ARTWORK.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
               {mode === "handoff" && onFile?.terms ? (
                 <div className="block"><span className="text-gray-600">Payment terms</span><div className="mt-1 rounded-md bg-gray-50 px-3 py-2 text-xs text-gray-700">{termsLabel(onFile.terms)}<div className="text-gray-400">On file for this customer. Accounting sets these.</div></div></div>

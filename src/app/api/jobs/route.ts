@@ -206,7 +206,7 @@ export async function POST(request: NextRequest) {
     const salesRep = b.salesRepId ? await prisma.user.findUnique({ where: { id: String(b.salesRepId) }, select: { id: true, name: true } }) : null;
     const job = await prisma.job.create({
       data: {
-        jobNumber, orderId: order.id, name, description: t(b.description, 2000) || null,
+        jobNumber, orderId: order.id, name, description: t(b.description, 2000) || null, estimateSpecs: t(b.estimateSpecs, 4000) || null, // Carrie 12/1: description is just the piece name; the estimate text is kept here (not printed)
         status: "ARTWORK_RECEIVED", priority: b.priority || "NORMAL", quantity,
         dueDate: b.dueDate ? new Date(b.dueDate) : null,
         productType: b.productType === "COMMERCIAL_PRINT" ? "COMMERCIAL_PRINT" : "FOLDING_CARTON",

@@ -53,7 +53,7 @@ export async function notifyPlantNewJob(prisma: any, jobId: string, by: { name: 
     ["Artwork", esc(job.artworkStatus || "-")], ["CSR", esc(job.csr?.name || by.name)], ["Sales rep", esc(job.salesRep?.name || job.repName || "-")],
   ];
   const subject = tSubj(job, `New job to route: ${job.jobNumber} ${customer}`);
-  const body = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;"><p>New job entered by ${esc(by.name)}.</p><table style="border-collapse:collapse;">${rows.map(([k, v]) => `<tr><td style="padding:3px 16px 3px 0;color:#666;">${k}</td><td>${v}</td></tr>`).join("")}</table>${job.description ? `<p style="white-space:pre-wrap;">${esc(job.description)}</p>` : ""}<p><a href="${link}">Open the job to route it</a> (inks, foils, status, production boxes, machines).</p></div>`;
+  const body = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;"><p>New job entered by ${esc(by.name)}.</p><table style="border-collapse:collapse;">${rows.map(([k, v]) => `<tr><td style="padding:3px 16px 3px 0;color:#666;">${k}</td><td>${v}</td></tr>`).join("")}</table>${job.estimateSpecs || job.description ? `<p style="white-space:pre-wrap;">${esc(job.estimateSpecs || job.description)}</p>` : ""}<p><a href="${link}">Open the job to route it</a> (inks, foils, status, production boxes, machines).</p></div>`;
   try {
     const { sendEmail } = await import("@/lib/email/graph-client");
     const { AR_FROM } = await import("@/lib/ar");

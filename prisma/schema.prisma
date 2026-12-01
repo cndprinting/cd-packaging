@@ -612,6 +612,7 @@ model Job {
   quoteRequestId   String?
   name             String
   description      String?
+  estimateSpecs    String?   // Mary's estimate text from intake (Carrie 12/1): reference only, not on the ticket
   status           JobStatus @default(QUOTE)
   priority         Priority  @default(NORMAL)
   quantity         Int
