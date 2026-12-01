@@ -8,7 +8,7 @@ import { ArrowDown, ArrowUp, Loader2, Printer } from "lucide-react";
 import { ToRouteList } from "@/components/jobs/routing-panel";
 import { Button } from "@/components/ui/button";
 
-type J = { plate?: boolean; press?: string | null; id: string; jobNumber: string; name: string; quantity: number; dueDate: string | null; customer: string; inks: string | null; foils: string | null; dieNumber: string | null; routeStatus: string | null; notes: string | null; priority: string; placed: boolean };
+type J = { plate?: boolean; press?: string | null; id: string; jobNumber: string; name: string; quantity: number; dueDate: string | null; customer: string; inks: string | null; foils: string | null; dieNumber: string | null; routeStatus: string | null; notes: string | null; priority: string; placed: boolean; runDate?: string | null; impressions?: number | null; numberUp?: number | null; glueDate?: string | null; gluer?: string | null };
 type M = { code: string; name: string; kind: string; plateDate?: string; jobs: J[] };
 const day = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" }) : "");
 
@@ -25,6 +25,15 @@ export default function SchedulePage() {
     const r = await fetch("/api/schedule/machines", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "plate", jobId: j.id, plateDate, on }) });
     const d = await r.json().catch(() => ({}));
     if (r.ok) setMs(d.machines || []);
+    setBusy(null);
+  };
+
+  // Run day on this machine (Benjy 12/1/26). On Omni / Vega it's the glue date.
+  const setDay = async (m: M, j: J, runDate: string) => {
+    setBusy(m.code);
+    const r = await fetch("/api/schedule/machines", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "day", machineCode: m.code, jobId: j.id, runDate: runDate || null, plateDate }) });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok && d.machines?.[0]) setMs((prev) => (prev || []).map((x) => (x.code === m.code ? d.machines[0] : x)));
     setBusy(null);
   };
 
@@ -68,8 +77,11 @@ export default function SchedulePage() {
                       <span className="w-5 text-right text-xs text-gray-400">{i + 1}</span>
                       <div className="min-w-0 flex-1">
                         <a href={`/dashboard/jobs/${j.id}#routing`} className="font-medium text-gray-900 hover:underline">{j.jobNumber}</a> <span className="text-gray-600">· {j.customer} · {j.name}</span>{(m.kind === "press" || m.kind === "plating") && (j.routeStatus === "PRE" || !j.routeStatus ? <span className="ml-2 rounded bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-800" title="Still in prepress: the CSR hasn't sent it to production">In prepress</span> : <span className="ml-2 rounded bg-emerald-100 px-1.5 text-[11px] font-semibold text-emerald-800" title="CSR signed it off and sent it to production">Ready</span>)}
-                        <div className="text-xs text-gray-500">{[(j.quantity || 0).toLocaleString(), j.dueDate && `due ${day(j.dueDate)}`, j.inks && `ink ${j.inks}`, j.foils && `foil ${j.foils}`, j.dieNumber && `die ${j.dieNumber}`].filter(Boolean).join(" · ")}</div>
+                        <div className="text-xs text-gray-500">{[(j.quantity || 0).toLocaleString(), j.dueDate && `due ${day(j.dueDate)}`, j.inks && `ink ${j.inks}`, j.foils && `foil ${j.foils}`, j.dieNumber && `die ${j.dieNumber}`, m.kind === "diecutter" && j.impressions && `${j.impressions.toLocaleString()} impr${j.numberUp ? ` (${j.numberUp} up)` : " (# up not set)"}`, m.kind === "diecutter" && j.glueDate && `glue ${day(j.glueDate)}`].filter(Boolean).join(" · ")}</div>
                       </div>
+                      {m.kind !== "plating" && (canEdit
+                        ? <input type="date" aria-label={`${m.kind === "gluer" ? "Glue date" : "Run day"} for ${j.jobNumber} on ${m.name}`} title={m.kind === "gluer" ? "Glue date" : "Run day on this machine"} value={j.runDate || ""} disabled={busy === m.code} onChange={(e) => setDay(m, j, e.target.value)} className="h-7 rounded border border-gray-300 px-1 text-xs" />
+                        : j.runDate ? <span className="text-xs font-medium text-gray-700">{new Date(`${j.runDate}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "numeric", day: "numeric" })}</span> : null)}
                       {canEdit && m.kind === "press" && <label className="flex items-center gap-1 text-xs text-gray-600" title="Plate tonight for this print date"><input type="checkbox" checked={!!j.plate} disabled={busy === "PLATING"} onChange={(e) => plate(j, e.target.checked)} />Plate</label>}
                       {canEdit && m.kind !== "plating" && <div className="flex gap-1">
                         <button type="button" aria-label={`Move ${j.jobNumber} up`} disabled={i === 0 || !!busy} onClick={() => move(m, i, -1)} className="rounded border border-gray-200 p-1 disabled:opacity-30 hover:bg-gray-50"><ArrowUp className="h-3.5 w-3.5" /></button>

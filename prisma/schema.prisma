@@ -2090,6 +2090,7 @@ model ScheduleOrder {
   machineCode String
   jobId       String
   position    Int
+  runDate     DateTime? @db.Date // Darrin's run day on this machine (12/1/26); on a gluer it's the glue date
   updatedBy   String?
   updatedAt   DateTime @updatedAt
 

@@ -56,11 +56,22 @@ export async function machineSchedules(prisma: any, codes?: string[], opts: { pl
   if (list.some((m) => m.kind === "plating")) or.push({ pressAssignment: { in: PRESS_CODES } });
   const jobs = or.length ? await prisma.job.findMany({
     where: { createdAt: { gte: JOBS_LIVE_SINCE }, routedAt: { not: null }, OR: or },
-    select: { id: true, jobNumber: true, name: true, quantity: true, dueDate: true, status: true, priority: true, inkFront: true, inkBack: true, foils: true, dieNumber: true, routeStatus: true, routeTasks: true, generalNotes: true, routeNote: true, pressAssignment: true, dieCutterCode: true, gluerCode: true, order: { select: { company: { select: { name: true } } } } } as any,
+    select: { id: true, jobNumber: true, name: true, quantity: true, dueDate: true, status: true, priority: true, inkFront: true, inkBack: true, foils: true, dieNumber: true, routeStatus: true, routeTasks: true, generalNotes: true, routeNote: true, pressAssignment: true, dieCutterCode: true, gluerCode: true,
+      numberUp: true, runningSize: true, imposition: true, stockDescription: true, stockLines: true, order: { select: { company: { select: { name: true } } } } } as any,
   }) : [];
-  const orders = await prisma.scheduleOrder.findMany({ where: { machineCode: { in: [...list.map((m) => m.code), ...PRESS_CODES] } } });
+  // Every machine's order + run day for these jobs (the glue date comes from the gluer's).
+  const orders = jobs.length ? await prisma.scheduleOrder.findMany({ where: { jobId: { in: jobs.map((j: any) => j.id) } } }) : [];
   const posOf = (code: string) => new Map<string, number>(orders.filter((o: any) => o.machineCode === code).map((o: any) => [o.jobId as string, o.position as number]));
-  const byOrder = (pos: Map<string, number>) => (a: any, b: any) => {
+  const dayOf = (code: string | null | undefined, jobId: string): string | null => {
+    const o: any = code ? orders.find((x: any) => x.machineCode === code && x.jobId === jobId) : null;
+    return o?.runDate ? new Date(o.runDate).toISOString().slice(0, 10) : null;
+  };
+  // Darrin's run day first (12/1/26), then his order within the day, then due date.
+  const byOrder = (pos: Map<string, number>, code?: string) => (a: any, b: any) => {
+    if (code) {
+      const da = dayOf(code, a.id), db = dayOf(code, b.id);
+      if (da !== db) return !da ? 1 : !db ? -1 : da < db ? -1 : 1;
+    }
     const pa = pos.has(a.id) ? (pos.get(a.id) as number) : 1e9, pb = pos.has(b.id) ? (pos.get(b.id) as number) : 1e9;
     if (pa !== pb) return pa - pb;
     return (a.dueDate ? +new Date(a.dueDate) : 9e15) - (b.dueDate ? +new Date(b.dueDate) : 9e15);
@@ -70,11 +81,21 @@ export async function machineSchedules(prisma: any, codes?: string[], opts: { pl
     : m.kind === "status" ? j.routeStatus === m.status
     : m.kind === "plating" ? picked.has(j.id)
     : j[FIELD[m.kind]] === m.code;
-  const shape = (j: any, placed: boolean) => ({
+  const paper = (j: any) => {
+    if (j.stockDescription) return j.stockDescription;
+    const l = Array.isArray(j.stockLines) ? j.stockLines.find((x: any) => x?.description) : null;
+    return l ? [l.description, l.detail].filter(Boolean).join(" ") : null;
+  };
+  const shape = (j: any, placed: boolean, code?: string) => ({
     id: j.id, jobNumber: j.jobNumber, name: j.name, quantity: j.quantity, dueDate: j.dueDate, status: j.status, priority: j.priority,
     customer: j.order?.company?.name || "", inks: [j.inkFront, j.inkBack].filter(Boolean).join(" / ") || null, foils: j.foils || null,
     dieNumber: j.dieNumber || null, routeStatus: j.routeStatus || null, notes: [j.routeNote, j.generalNotes].filter(Boolean).join(" · ") || null, placed,
     press: j.pressAssignment || null, plate: picked.has(j.id),
+    // Operator card (Benjy 12/1/26): run day, impressions (qty / # up), sheet, paper, gluer + glue date.
+    runDate: code ? dayOf(code, j.id) : null,
+    numberUp: j.numberUp || null, impressions: j.quantity ? Math.ceil(j.quantity / (j.numberUp > 0 ? j.numberUp : 1)) : null,
+    sheetSize: j.runningSize || null, layout: j.imposition || null, paper: paper(j),
+    dieCutter: j.dieCutterCode || null, gluer: j.gluerCode || null, glueDate: dayOf(j.gluerCode, j.id),
   });
   return list.map((m) => {
     const mine = jobs.filter((j: any) => onIt(j, m) && stillOpen(j.status, m.kind));
@@ -85,7 +106,7 @@ export async function machineSchedules(prisma: any, codes?: string[], opts: { pl
       return { ...m, plateDate, jobs: mine.map((j: any) => shape(j, true)) };
     }
     const pos = posOf(m.code);
-    mine.sort(byOrder(pos));
-    return { ...m, plateDate: m.kind === "press" ? plateDate : undefined, jobs: mine.map((j: any) => shape(j, pos.has(j.id))) };
+    mine.sort(byOrder(pos, m.code));
+    return { ...m, plateDate: m.kind === "press" ? plateDate : undefined, jobs: mine.map((j: any) => shape(j, pos.has(j.id), m.code)) };
   });
 }

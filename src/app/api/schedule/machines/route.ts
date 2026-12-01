@@ -33,6 +33,14 @@ export async function POST(request: NextRequest) {
   }
   const code = String(b.machineCode || "");
   if (!MACHINE_SCHEDULES.some((x) => x.code === code && x.kind !== "plating")) return NextResponse.json({ error: "Unknown schedule" }, { status: 400 });
+  // Run day on this machine (12/1/26). On a gluer it's the glue date.
+  if (b.action === "day") {
+    const jobId = String(b.jobId || "");
+    if (!(await prisma.job.findUnique({ where: { id: jobId }, select: { id: true } }))) return NextResponse.json({ error: "Job not found" }, { status: 404 });
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(String(b.runDate || "")) ? plateDay(String(b.runDate)) : null;
+    await prisma.scheduleOrder.upsert({ where: { machineCode_jobId: { machineCode: code, jobId } }, create: { machineCode: code, jobId, position: 9999, runDate: d, updatedBy: session.name }, update: { runDate: d, updatedBy: session.name } });
+    return NextResponse.json({ machines: await machineSchedules(prisma, [code], { plateDate: b.plateDate }) });
+  }
   const ids: string[] = Array.isArray(b.order) ? b.order.map(String).slice(0, 300) : [];
   await prisma.$transaction([
     prisma.scheduleOrder.deleteMany({ where: { machineCode: code, jobId: { notIn: ids } } }),

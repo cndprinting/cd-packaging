@@ -5,8 +5,11 @@
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
-type J = { id: string; jobNumber: string; name: string; quantity: number; dueDate: string | null; customer: string; inks: string | null; foils: string | null; dieNumber: string | null; routeStatus: string | null; notes: string | null; priority: string };
+type J = { id: string; jobNumber: string; name: string; quantity: number; dueDate: string | null; customer: string; inks: string | null; foils: string | null; dieNumber: string | null; routeStatus: string | null; notes: string | null; priority: string; status?: string; runDate?: string | null; impressions?: number | null; numberUp?: number | null; sheetSize?: string | null; layout?: string | null; paper?: string | null; dieCutter?: string | null; gluer?: string | null; glueDate?: string | null; press?: string | null };
 type M = { code: string; name: string; kind: string; plateDate?: string; jobs: J[] };
+const GLUER: Record<string, string> = { "VEGA-01": "Vega", "OMNI-FOLD": "Omni" };
+const DIE: Record<string, string> = { "YOCO-85E": "Yoco 85e", "YOCO-85T": "Yoco 85t", "KLUGE-01": "Kluge", "HEID-01": "Heidelberg" };
+const runDay = (d: string | null | undefined) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "numeric", day: "numeric" }) : "");
 const day = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-US", { timeZone: "UTC", month: "numeric", day: "numeric" }) : "");
 
 function Sheets() {
@@ -42,27 +45,61 @@ function Sheets() {
             <div style={{ fontSize: 24, fontWeight: 700 }}>{m.name}{m.kind === "plating" && m.plateDate ? <span style={{ fontSize: 15, fontWeight: 400 }}> · printing {new Date(`${m.plateDate}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })}</span> : null}</div>
             <div style={{ fontSize: 13 }}>{today} · C&amp;D Printing &amp; Packaging</div>
           </div>
-          {m.jobs.length === 0 ? <div style={{ padding: "20px 0", fontSize: 14 }}>Nothing scheduled.</div> : (
+          {m.jobs.length === 0 ? <div style={{ padding: "20px 0", fontSize: 14 }}>Nothing scheduled.</div> : m.kind === "plating" ? (
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead><tr>
-                <th style={{ ...th, width: 24 }}>#</th><th style={th}>Job #</th><th style={th}>Customer</th><th style={th}>Job</th><th style={{ ...th, textAlign: "right" }}>Qty</th><th style={th}>Due</th><th style={th}>Ink</th><th style={th}>Foil</th><th style={th}>Die</th><th style={th}>Notes</th><th style={{ ...th, width: 50 }}>Done</th>
+                <th style={{ ...th, width: 24 }}>#</th><th style={th}>Job #</th><th style={th}>Customer</th><th style={th}>Job</th><th style={{ ...th, textAlign: "right" }}>Qty</th><th style={th}>Due</th><th style={th}>Ink</th><th style={th}>Press</th><th style={th}>Notes</th><th style={{ ...th, width: 50 }}>Done</th>
               </tr></thead>
               <tbody>{m.jobs.map((j, i) => (
                 <tr key={j.id}>
                   <td style={td}>{i + 1}</td>
-                  <td style={{ ...td, fontWeight: 700 }}>{j.jobNumber}{j.priority === "URGENT" || j.priority === "HIGH" ? " !" : ""}</td>
+                  <td style={{ ...td, fontWeight: 700 }}>{j.jobNumber}</td>
                   <td style={td}>{j.customer}</td>
                   <td style={td}>{j.name}</td>
                   <td style={{ ...td, textAlign: "right" }}>{(j.quantity || 0).toLocaleString()}</td>
                   <td style={td}>{day(j.dueDate)}</td>
                   <td style={td}>{j.inks || ""}</td>
-                  <td style={td}>{j.foils || ""}</td>
-                  <td style={td}>{j.dieNumber || ""}</td>
+                  <td style={td}>{j.press || ""}</td>
                   <td style={{ ...td, maxWidth: 220 }}>{(j.notes || "").slice(0, 160)}</td>
                   <td style={td}>&#9744;</td>
                 </tr>
               ))}</tbody>
             </table>
+          ) : (
+            // Operator cards, like Darrin's FileMaker machine schedule (Benjy 12/1/26).
+            <div>{(() => { let lastDay: string | null | undefined = undefined, n = 0; return m.jobs.map((j) => {
+              if (j.runDate !== lastDay) { lastDay = j.runDate; n = 0; }
+              n++;
+              const lab: React.CSSProperties = { fontSize: 10, color: "#555", textTransform: "uppercase" };
+              const box: React.CSSProperties = { border: "1px solid #111", padding: "2px 6px", fontSize: 13, fontWeight: 700, minHeight: 18 };
+              return (
+                <div key={j.id} style={{ display: "grid", gridTemplateColumns: "92px 1fr 1fr 190px", gap: 8, border: "2px solid #111", padding: 8, marginBottom: 8, pageBreakInside: "avoid" }}>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: 14 }}>{runDay(j.runDate) || "No day"}</div>
+                    <div style={lab}>Priority</div><div style={{ ...box, fontSize: 18, textAlign: "center" }}>{n}</div>
+                    <div style={{ ...lab, marginTop: 4 }}>Qty</div><div style={box}>{(j.quantity || 0).toLocaleString()}</div>
+                    <div style={{ ...lab, marginTop: 4 }}>Die #</div><div style={box}>{j.dieNumber || ""}</div>
+                  </div>
+                  <div>
+                    <div style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}><span style={{ fontWeight: 900, fontSize: 16 }}>{j.jobNumber}</span><span style={{ fontWeight: 700, fontSize: 14 }}>{j.customer}</span></div>
+                    <div style={{ fontSize: 14, marginTop: 2 }}>{j.name}</div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(4, auto)", gap: "2px 10px", marginTop: 6, fontSize: 12 }}>
+                      <span style={lab}># up</span><span style={lab}>Sheet</span><span style={lab}>Layout</span><span style={lab}>Total imp.</span>
+                      <b>{j.numberUp || ""}</b><b>{j.sheetSize || ""}</b><b>{j.layout || ""}</b><b style={{ fontSize: 15 }}>{j.impressions ? j.impressions.toLocaleString() : ""}</b>
+                    </div>
+                    <div style={{ marginTop: 6 }}><span style={lab}>Paper: </span><b style={{ fontSize: 13 }}>{j.paper || ""}</b></div>
+                  </div>
+                  <div style={{ fontSize: 12 }}>
+                    <div><span style={lab}>Status </span><b>{j.routeStatus || ""}</b> &nbsp; <span style={lab}>Due </span><b>{day(j.dueDate)}</b></div>
+                    <div style={{ marginTop: 4 }}><span style={lab}>Die cut </span><b>{j.dieCutter ? DIE[j.dieCutter] || j.dieCutter : ""}</b></div>
+                    <div style={{ marginTop: 2 }}><span style={lab}>Fold &amp; glue </span><b>{j.gluer ? GLUER[j.gluer] || j.gluer : ""}</b></div>
+                    <div style={{ marginTop: 2 }}><span style={lab}>Glue date </span><b>{runDay(j.glueDate)}</b></div>
+                    {(j.inks || j.foils) && <div style={{ marginTop: 2 }}><span style={lab}>Ink </span>{j.inks || ""}{j.foils ? <> &nbsp; <span style={lab}>Foil </span>{j.foils}</> : null}</div>}
+                  </div>
+                  <div style={{ fontSize: 12, whiteSpace: "pre-wrap", borderLeft: "1px solid #bbb", paddingLeft: 6 }}>{(j.notes || "").slice(0, 600)}<div style={{ marginTop: 6 }}>Done &#9744;</div></div>
+                </div>
+              );
+            }); })()}</div>
           )}
         </div>
       ))}
