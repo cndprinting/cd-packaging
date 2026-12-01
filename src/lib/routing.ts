@@ -20,7 +20,7 @@ export const ROUTE_STATUSES: [string, string][] = [
 // the machine codes so the Press 0172 / 0153 schedules and plating pick them up.
 export const ROUTE_PRESSES: [string, string][] = [
   ["KOM", "KOM"], ["DIG", "DIG"], ["Ricoh", "Ricoh"], ["KOM-0153", "29Old (0153)"], ["KOM-0172", "29New (0172)"],
-  ["SeCap", "SeCap"], ["Ltr Press", "Ltr Press"], ["Glue", "Glue"],
+  ["SeCap", "SeCap"], ["Inserter", "Inserter"], ["Ltr Press", "Ltr Press"], ["Glue", "Glue"], // Inserter added 12/1/26
 ];
 export const ROUTE_TASKS: [string, string][] = [
   ["letterpress", "Letterpress"], ["folding", "Folding"], ["stitching", "Stitching"],
