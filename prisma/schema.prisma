@@ -924,8 +924,22 @@ model PurchaseOrder {
   expectedDate DateTime?
   receivedDate DateTime?
   totalAmount  Float?
-  notes        String?
+  notes        String?   // "Notes to Vendor"
   createdAt    DateTime @default(now())
+  // Outside-vendor POs on a job (Carrie 12/1/26), laid out like FileMaker's PO.
+  // During December the CSR types FileMaker's PO # so both match (Benjy: FileMaker is the backup).
+  jobId         String?
+  vendorNumber  String?
+  accountNumber String?
+  vendorPhone   String?
+  vendorFax     String?
+  vendorCell    String?
+  vendorEmail   String?
+  lines         Json?     // [{ qty, description, unitCost, amount }] up to 5
+  createdBy     String?
+  updatedAt     DateTime? @updatedAt
+
+  @@index([jobId])
 }
 
 // ─── PRODUCTION ──────────────────────────────────────────

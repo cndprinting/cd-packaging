@@ -38,6 +38,8 @@ export default function PrintJobTicketPage() {
   const { id: jobId } = useParams<{ id: string }>();
   const [job, setJob] = useState<any>(null);
   const [qr, setQr] = useState<any>(null);
+  const [pos, setPos] = useState<any[]>([]); // outside POs print in Vendor Information, like FileMaker (Carrie 12/1)
+  useEffect(() => { fetch(`/api/purchase-orders?jobId=${jobId}`).then((r) => r.json()).then((x) => setPos((x.purchaseOrders || []).filter((p: any) => p.status !== "cancelled"))).catch(() => {}); }, [jobId]);
   const [loading, setLoading] = useState(true);
   // ?copies=3: Kelsey prints three (two for Darrin, one of those for paper ordering, one for entering the job).
   const [copies, setCopies] = useState(1);
@@ -77,7 +79,7 @@ export default function PrintJobTicketPage() {
     .map((r: any) => { const o = r.description ? stockOut(r, job.runningSize) : ""; return o ? { ...r, description: `${r.description} (${o} OUT)` } : r; });
   const stock = [...stockRaw.slice(0, 10), ...Array(Math.max(0, 4 - stockRaw.length)).fill(null)];
   // Vendor Information: what the CSR typed, plus purchases that name a vendor (not the auto-made checklist rows).
-  const vendor = [job.vendorInfo, ...(job.purchases || []).filter((p: any) => p.vendor).map((p: any) => [p.description, p.vendor].filter(Boolean).join(" - "))].filter(Boolean);
+  const vendor = [job.vendorInfo, ...pos.map((p: any) => `${p.vendor} - ${(p.lines || [])[0]?.description?.split("\n")[0] || ""}  P.O. ${p.poNumber}  $${Number(p.totalAmount || 0).toFixed(2)}`), ...(job.purchases || []).filter((p: any) => p.vendor).map((p: any) => [p.description, p.vendor].filter(Boolean).join(" - "))].filter(Boolean);
   // Press runs (or one row from the job's press fields)
   const runs: any[] = (job.pressRuns || []).length ? job.pressRuns : (job.pressAssignment || job.runningSize || job.imposition) ? [{
     press: job.pressAssignment, formNumber: job.pressFormat || "1", finishCount: job.finalPressCount, makeReady: job.makeReadyCount, runningSize: job.runningSize,

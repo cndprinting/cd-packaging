@@ -53,6 +53,7 @@ const internalNav = [
   { label: "Shipping", href: "/dashboard/shipping", icon: Truck },
   { label: "Customers", href: "/dashboard/customers", icon: Users },
   { label: "Vendors", href: "/dashboard/vendors", icon: Warehouse },
+  { label: "Purchase Orders", href: "/dashboard/purchase-orders", icon: ClipboardList }, // outside POs (Carrie 12/1/26)
   { label: "Reports", href: "/dashboard/reports", icon: FileBarChart },
   // { label: "Plant Floor", href: "/dashboard/plant-floor", icon: Timer }, // hidden 11/18/26 (Benjy): no operators on it; Schedule + Jobs cover it; page still reachable by URL
   { label: "Help Desk", href: "/dashboard/help-desk", icon: HelpCircle },
@@ -161,6 +162,7 @@ export function Sidebar({ isCustomer = false, userRole, pipelineAccess = false, 
         { label: "My Quotes", href: "/dashboard/my-quotes", icon: Calculator },
         { label: "CSR Job Queue", href: "/dashboard/csr-queue", icon: Inbox },
         { label: "Jobs & Job Tickets", href: "/dashboard/jobs", icon: Package },
+        { label: "Purchase Orders", href: "/dashboard/purchase-orders", icon: ClipboardList }, // Carrie 12/1/26
         // CSRs run proofs (Carrie's procedure); reps watch their jobs' proofs.
         { label: "Pre-Press & Proofs", href: "/dashboard/prepress", icon: FileCheck },
         // Sales asks Todd for prototypes while quoting (Benjy 11/18).

@@ -6,6 +6,7 @@ import { ReorderDialog } from "@/components/jobs/reorder-dialog";
 import { useParams, useRouter } from "next/navigation";
 import { JobPaymentPanel } from "@/components/jobs/job-payment-panel";
 import { SendToProduction } from "@/components/jobs/send-to-production";
+import { JobPurchaseOrders } from "@/components/jobs/job-pos";
 // Darrin's exact presses (lib/routing ROUTE_PRESSES; not imported here, it pulls in the DB client).
 const DARRIN_PRESS: Record<string, string> = { "KOM-0153": "29Old (0153)", "KOM-0172": "29New (0172)", Ricoh: "Ricoh", Glue: "Glue" };
 import { uploadFile as uploadToBlob } from "@/lib/upload-client";
@@ -1940,7 +1941,7 @@ export default function JobDetailPage() {
               <textarea
                 defaultValue={job.vendorInfo || ""}
                 placeholder="Vendor notes, contact info... Start a line with ** to print it in red."
-                rows={3}
+                rows={6}
                 className="flex w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors resize-y"
                 onBlur={(e) => updateJobField("vendorInfo", e.target.value)}
               />
@@ -1948,6 +1949,9 @@ export default function JobDetailPage() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Outside purchase orders (Carrie 12/1/26) */}
+      <JobPurchaseOrders jobId={job.id} />
 
       {/* ================================================================= */}
       {/* SHIPMENT / COMMENTS                                              */}
