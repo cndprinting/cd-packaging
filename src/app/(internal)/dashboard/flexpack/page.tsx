@@ -5,7 +5,7 @@
 // Left: talk to it. Type the job in plain English or drop in a PDF ("5,000 stand-up pouches 5x8x3,
 // matte, zipper, 3 flavors") and the assistant fills in the job. Right: the same job as fields,
 // editable by hand, priced live. Every number comes from Nitay's engine (the one behind the website),
-// plus C&D's markup. The old HP-workbook calculator lives at /dashboard/flexpack/hp.
+// priced to C&D's chosen gross margin (Nitay 11/30: "20/30/40" means the resulting margin, not markup). The old HP-workbook calculator lives at /dashboard/flexpack/hp.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -52,7 +52,7 @@ const toBase64 = (file: File) => new Promise<string>((resolve, reject) => {
 export default function FlexPackPage() {
   const [options, setOptions] = useState<Options | null>(null);
   const [spec, setSpec] = useState<Any | null>(null);
-  const [pricing, setPricing] = useState<Pricing>({ mode: "markup", pct: 40 });
+  const [pricing, setPricing] = useState<Pricing>({ mode: "margin", pct: 40 });
   const [result, setResult] = useState<Any | null>(null);
   const [customerName, setCustomerName] = useState("");
   const [jobTitle, setJobTitle] = useState("");
@@ -89,7 +89,7 @@ export default function FlexPackPage() {
         if (p.method !== "flexpack") return;
         if (p.flexForm && !p.spec) { window.location.href = `/dashboard/flexpack/hp?draftId=${id}`; return; }
         if (p.spec) setSpec(p.spec);
-        if (p.pricing) setPricing(p.pricing);
+        if (p.pricing) setPricing({ mode: "margin", pct: Number(p.pricing.pct) || 40 });
         if (Array.isArray(p.chat)) setChat(p.chat);
         setCustomerName(q.customerName || ""); setJobTitle(q.productName || ""); setNotes(q.notes || "");
         setDraftQuoteId(q.id); setQuoteNumber(q.quoteNumber);
@@ -151,7 +151,7 @@ export default function FlexPackPage() {
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || "The assistant didn't answer.");
       if (d.spec) setSpec(d.spec);
-      if (d.pricing) setPricing(d.pricing);
+      if (d.pricing) setPricing({ mode: "margin", pct: Number(d.pricing.pct) || 40 });
       if (d.result) setResult(d.result);
       setChat((c) => [...c, { role: "assistant", text: d.reply }]);
     } catch (e: any) {
@@ -236,7 +236,7 @@ export default function FlexPackPage() {
         <section className="flex min-h-[560px] flex-col rounded-lg border border-gray-200 bg-white lg:sticky lg:top-4 lg:h-[calc(100vh-140px)]">
           <header className="border-b border-gray-100 px-4 py-2.5">
             <h2 className="text-sm font-semibold text-gray-900">Describe the job</h2>
-            <p className="mt-0.5 text-xs text-gray-500">It fills in the fields on the right and prices them. You can keep changing it (&quot;make it 10k&quot;, &quot;gloss instead&quot;, &quot;30% markup&quot;) or edit any field by hand.</p>
+            <p className="mt-0.5 text-xs text-gray-500">It fills in the fields on the right and prices them. You can keep changing it (&quot;make it 10k&quot;, &quot;gloss instead&quot;, &quot;30% margin&quot;) or edit any field by hand.</p>
           </header>
           <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3" aria-live="polite">
             {chat.length === 0 && (
@@ -359,16 +359,12 @@ export default function FlexPackPage() {
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-sm font-semibold text-gray-900">Price</h2>
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                <div className="inline-flex overflow-hidden rounded-md border border-gray-300" role="group" aria-label="Markup or margin">
-                  {(["markup", "margin"] as const).map((m) => (
-                    <button key={m} type="button" onClick={() => setPricing((p) => ({ ...p, mode: m }))} className={`px-2.5 py-1 text-xs ${pricing.mode === m ? "bg-teal-700 text-white" : "bg-white text-gray-700 hover:bg-gray-50"}`}>{m === "markup" ? "Markup" : "Margin"}</button>
-                  ))}
-                </div>
+                <span className="text-xs font-medium text-gray-600">Margin</span>
                 {PRESETS.map((p) => (
                   <button key={p} type="button" onClick={() => setPricing((x) => ({ ...x, pct: p }))} className={`rounded-md border px-2.5 py-1 text-xs ${pricing.pct === p ? "border-teal-700 bg-teal-50 font-semibold text-teal-800" : "border-gray-300 text-gray-700 hover:bg-gray-50"}`}>{p}%</button>
                 ))}
                 <label className="flex items-center gap-1 text-xs text-gray-600">Other
-                  <input className="w-16 rounded-md border border-gray-300 px-2 py-1 text-xs" type="number" min={0} value={pricing.pct} aria-label="Markup percent" onChange={(e) => setPricing((x) => ({ ...x, pct: Number(e.target.value) || 0 }))} />%
+                  <input className="w-16 rounded-md border border-gray-300 px-2 py-1 text-xs" type="number" min={0} value={pricing.pct} aria-label="Margin percent" onChange={(e) => setPricing((x) => ({ ...x, pct: Number(e.target.value) || 0 }))} />%
                 </label>
               </div>
             </div>
@@ -385,13 +381,13 @@ export default function FlexPackPage() {
                   </div>
                   <div>
                     <div className="mb-1 text-xs font-medium uppercase tracking-wide text-gray-500">Price</div>
-                    <Line k={`${pricing.mode === "markup" ? "Markup" : "Margin"} ${pricing.pct}%`} v={money(result.markupAmount)} />
+                    <Line k={`${pricing.pct}% margin`} v={money(result.markupAmount)} />
                     {result.skuCharge > 0 && <Line k="Extra designs (changeover)" v={money(result.skuCharge)} />}
                     {result.rushPremium > 0 && <Line k="Rush" v={money(result.rushPremium)} />}
                     <Line k="Price" v={money(result.priceTotal)} strong accent />
                     <Line k="Per unit" v={`$${result.pricePerUnit.toFixed(4)}`} accent />
                     <Line k="Per 1,000" v={money(result.pricePerM)} />
-                    <Line k="Gross margin" v={`${result.marginPct}%${effMarkup != null && pricing.mode === "margin" ? ` (= ${effMarkup}% markup)` : ""}`} />
+                    <Line k="Gross margin (incl. extras)" v={`${result.marginPct}%${effMarkup != null ? ` (= ${effMarkup}% markup on cost)` : ""}`} />
                     <div className="mt-3 space-y-0.5 text-xs text-gray-500">
                       <div>{result.layout}</div>
                       <div>{result.frames.toLocaleString("en-US")} frames · {result.linearFt.toLocaleString("en-US")} ft · {result.msi.toLocaleString("en-US")} MSI · press {result.pressMinutes} min</div>

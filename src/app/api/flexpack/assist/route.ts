@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
   if (!message.trim() && !file) return NextResponse.json({ error: "Type the job or attach a file." }, { status: 400 });
   const out = await runFlexAssist({
     history: Array.isArray(body.history) ? body.history : [],
-    message, spec: body.spec, pricing: body.pricing || { mode: "markup", pct: 40 }, file,
+    message, spec: body.spec, pricing: { mode: "margin", pct: Number(body.pricing?.pct) || 40 }, file,
   });
   if (!out.ok) return NextResponse.json({ error: out.error, detail: out.detail }, { status: 502 });
   return NextResponse.json(out);

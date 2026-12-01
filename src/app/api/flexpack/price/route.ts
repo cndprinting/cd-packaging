@@ -15,5 +15,5 @@ export async function POST(request: NextRequest) {
   const session = await getSession();
   if (!session || !FLEX_CAN_USE.has(session.role)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const body = await request.json().catch(() => ({}));
-  return NextResponse.json({ result: priceFlexJob(body.spec, body.pricing || { mode: "markup", pct: 40 }) });
+  return NextResponse.json({ result: priceFlexJob(body.spec, { mode: "margin", pct: Number(body.pricing?.pct) || 40 }) });
 }

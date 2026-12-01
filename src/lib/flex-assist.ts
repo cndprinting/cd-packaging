@@ -31,7 +31,7 @@ HOW TO WORK
 - Call set_job as soon as you have the product, size and quantity. Fill everything else with the defaults below and list each default you chose in "assumptions".
 - If the product, size or quantity is genuinely missing or unclear, ask one short question instead of guessing. Do not ask about anything that has a default.
 - If they ask to compare (for example 5,000 vs 10,000, or matte vs gloss), call set_job once per option and report each price; leave the screen on the last one they are most likely to want.
-- When they change one thing ("make it 10k", "add a slider", "rush it 7 days", "use 30% markup"), call set_job with ONLY that change; everything else stays as it is on screen.
+- When they change one thing ("make it 10k", "add a slider", "rush it 7 days", "30% margin"), call set_job with ONLY that change; everything else stays as it is on screen.
 - Dimensions are inches. Convert mm (divide by 25.4) and say so. Round to 2 decimals.
 
 PRODUCTS (product key)
@@ -53,7 +53,7 @@ INKS (colors key): ${Object.entries(COLOR_LABELS).map(([k, v]) => `${k} = ${v}`)
 ZIPPER (stand-up pouch: none, ptc, slider; flat pouch: none, ptc). Default ptc for stand-up pouches, none for flat pouches. "Zipper" or "resealable" = ptc.
 TURNAROUND (rush key): ${Object.entries(RUSH_PREMIUMS).map(([k, v]) => `${k} = ${RUSH_LABELS[k as keyof typeof RUSH_LABELS]} (+$${v})`).join("; ")}. Default standard_15_day; pick the nearest rush that meets a stated date or day count.
 DESIGNS (skus): number of different artworks. Quantity is the TOTAL across all designs: "3 flavors, 5,000 each" = quantity 15000, skus 3. Each extra pouch/rollstock design adds a $75 changeover; label designs gang for free.
-MARKUP: C&D prices by marking up the engine's cost. Only set markup_pct / pricing_mode when they ask for a different markup or margin.
+MARGIN: C&D prices to a GROSS MARGIN on the engine's cost (price = cost / (1 - margin)). When anyone says "20%", "30% markup" or "40% margin", it means the resulting margin; set margin_pct. Only set margin_pct when they ask for a different margin.
 
 NOT PRICED HERE (say so plainly and suggest a manual quote): flat-bottom / box pouches, spouts, valves, child-resistant zippers, kraft paper, foil, shrink sleeves, sheet labels.
 
@@ -86,8 +86,7 @@ const SET_JOB_TOOL = {
       colors: { type: "string", enum: Object.keys(COLOR_LABELS) },
       finish: { type: "string", enum: [...LABEL_FINISHES] },
       rush: { type: "string", enum: Object.keys(RUSH_PREMIUMS) },
-      markup_pct: { type: "number", description: "Only when asked: the markup (or margin) percent" },
-      pricing_mode: { type: "string", enum: ["markup", "margin"], description: "Only when asked" },
+      margin_pct: { type: "number", description: "Only when asked: the gross margin percent (20 = 20% margin)" },
       assumptions: { type: "array", items: { type: "string" }, description: "Defaults you chose that the person did not say" },
     },
     required: [] as string[],
@@ -115,7 +114,7 @@ export async function runFlexAssist(input: {
   if (!client) return { ok: false, error: "The assistant isn't set up (no Claude key). Fill in the fields by hand for now." };
 
   let spec = cleanSpec(input.spec).spec;
-  let pricing: FlexPricing = { mode: input.pricing?.mode === "margin" ? "margin" : "markup", pct: Number(input.pricing?.pct) || 0 };
+  let pricing: FlexPricing = { mode: "margin", pct: Number(input.pricing?.pct) || 40 };
   let result: FlexStaffResult | null = null;
   let quoted = false;
 
@@ -157,14 +156,15 @@ export async function runFlexAssist(input: {
       for (const b of msg.content) {
         if (b.type !== "tool_use") continue;
         if (b.name !== "set_job") { results.push({ type: "tool_result", tool_use_id: b.id, content: "Unknown tool", is_error: true }); continue; }
-        const { markup_pct, pricing_mode, assumptions, ...fields } = b.input || {};
+        const { margin_pct, markup_pct, pricing_mode, assumptions, ...fields } = b.input || {};
         // Claude sometimes sends the assumptions as one sentence instead of a list.
         const assumed: string[] = Array.isArray(assumptions) ? assumptions.map(String) : assumptions ? [String(assumptions)] : [];
         // A product change starts from that product's defaults, not the old product's sizes.
         const base: any = fields.product && fields.product !== spec.product ? { product: fields.product, quantity: spec.quantity, skus: spec.skus, rush: spec.rush } : { ...spec };
         spec = cleanSpec({ ...base, ...fields }).spec;
-        if (pricing_mode === "markup" || pricing_mode === "margin") pricing = { ...pricing, mode: pricing_mode };
-        if (Number.isFinite(Number(markup_pct)) && markup_pct != null) pricing = { ...pricing, pct: Number(markup_pct) };
+        void pricing_mode; // margin only (Nitay 11/30)
+        const pct = margin_pct ?? markup_pct;
+        if (pct != null && Number.isFinite(Number(pct))) pricing = { mode: "margin", pct: Math.min(Math.max(Number(pct), 0), 90) };
         result = priceFlexJob(spec, pricing);
         quoted = quoted || result.ok;
         results.push({ type: "tool_result", tool_use_id: b.id, content: toolResultText(spec, pricing, result) + (assumed.length ? `\nAssumptions noted: ${assumed.join("; ")}` : "") });
