@@ -67,7 +67,7 @@ export default function SchedulePage() {
                     <li key={j.id} className="flex items-center gap-3 px-4 py-2 text-sm">
                       <span className="w-5 text-right text-xs text-gray-400">{i + 1}</span>
                       <div className="min-w-0 flex-1">
-                        <a href={`/dashboard/jobs/${j.id}#routing`} className="font-medium text-gray-900 hover:underline">{j.jobNumber}</a> <span className="text-gray-600">· {j.customer} · {j.name}</span>
+                        <a href={`/dashboard/jobs/${j.id}#routing`} className="font-medium text-gray-900 hover:underline">{j.jobNumber}</a> <span className="text-gray-600">· {j.customer} · {j.name}</span>{(m.kind === "press" || m.kind === "plating") && (j.routeStatus === "PRE" || !j.routeStatus ? <span className="ml-2 rounded bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-800" title="Still in prepress: the CSR hasn't sent it to production">In prepress</span> : <span className="ml-2 rounded bg-emerald-100 px-1.5 text-[11px] font-semibold text-emerald-800" title="CSR signed it off and sent it to production">Ready</span>)}
                         <div className="text-xs text-gray-500">{[(j.quantity || 0).toLocaleString(), j.dueDate && `due ${day(j.dueDate)}`, j.inks && `ink ${j.inks}`, j.foils && `foil ${j.foils}`, j.dieNumber && `die ${j.dieNumber}`].filter(Boolean).join(" · ")}</div>
                       </div>
                       {canEdit && m.kind === "press" && <label className="flex items-center gap-1 text-xs text-gray-600" title="Plate tonight for this print date"><input type="checkbox" checked={!!j.plate} disabled={busy === "PLATING"} onChange={(e) => plate(j, e.target.checked)} />Plate</label>}

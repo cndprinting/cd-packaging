@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { repJobGuard } from "@/lib/rep-scope";
 import { getSession } from "@/lib/session";
-import { ROUTE_PRESSES, ROUTE_ROLES, ROUTE_STATUSES, ROUTE_TASKS, STATUS_ROLES, routingMachines, taskList } from "@/lib/routing";
+import { PRODUCTION_DEST, notifyReadyForProduction, ROUTE_PRESSES, ROUTE_ROLES, ROUTE_STATUSES, ROUTE_TASKS, STATUS_ROLES, routingMachines, taskList } from "@/lib/routing";
 
 // Darrin's routing review for one job (11/18/26).
 // GET  -> current routing + machine options
@@ -80,6 +80,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   }
   if (!said.length) return NextResponse.json({ error: "Nothing to change" }, { status: 400 });
   const upd = await prisma.job.update({ where: { id }, data, select: { orderId: true, routeStatus: true, pressAssignment: true, routedAt: true } });
-  await prisma.activityLog.create({ data: { orderId: upd.orderId, userId: session.id, action: "ROUTED", details: `${job.jobNumber}: ${said.join(", ")} by ${session.name} (Jobs list)` } }).catch(() => {});
+  await prisma.activityLog.create({ data: { orderId: upd.orderId, userId: session.id, action: "ROUTED", details: `${job.jobNumber}: ${said.join(", ")} by ${session.name}${b.from === "job" ? "" : " (Jobs list)"}` } }).catch(() => {});
+  // Out of prepress to Komori / Digital: tell Darrin and Mike (Benjy 12/1/26).
+  if ("routeStatus" in b && PRODUCTION_DEST.includes(b.routeStatus) && (!job.routeStatus || job.routeStatus === "PRE")) {
+    try { await notifyReadyForProduction(prisma, id, b.routeStatus, { id: session.id, name: session.name, email: session.email }); } catch (e) { console.error("ready notice failed", e); }
+  }
   return NextResponse.json({ ok: true, routeStatus: upd.routeStatus, pressAssignment: upd.pressAssignment, routed: !!upd.routedAt });
 }

@@ -61,3 +61,26 @@ export async function notifyPlantNewJob(prisma: any, jobId: string, by: { name: 
   } catch (e) { console.error("plant new-job email failed", e); }
   for (const u of plant) await prisma.notification.create({ data: { userId: u.id, type: "route", actorName: by.name, title: subject, url: `/dashboard/jobs/${job.id}#routing` } }).catch(() => {});
 }
+
+/** CSR sends a signed-off job from PRE to Komori / Digital (Benjy 12/1/26, the FileMaker move):
+ *  one email + bell to the plant (Darrin) and pre-press (Mike). Darrin still picks the press. */
+export const PRODUCTION_DEST = ["KOM", "DIG", "Ricoh"];
+export async function notifyReadyForProduction(prisma: any, jobId: string, dest: string, by: { id?: string; name: string; email?: string | null }) {
+  const job = await prisma.job.findUnique({ where: { id: jobId }, include: { order: { include: { company: { select: { name: true } } } }, csr: { select: { name: true } } } });
+  if (!job || /^QA-/i.test(job.jobNumber || "")) return;
+  const users = await prisma.user.findMany({ where: { isActive: true, role: { in: ["SENIOR_PLANT_MANAGER", "PRODUCTION_MANAGER", "PREPRESS_MANAGER"] } }, select: { id: true, email: true } });
+  const to = users.filter((u: any) => u.id !== by.id);
+  if (!to.length) return;
+  const label = dest === "KOM" ? "Komori" : dest === "DIG" ? "Digital" : dest;
+  const customer = job.order?.company?.name || "";
+  const subject = tSubj(job, `Ready for production (${label}): ${job.jobNumber} ${customer}`);
+  const link = `https://packaging.cndprinting.com/dashboard/jobs/${job.id}#routing`;
+  const due = job.dueDate ? new Date(job.dueDate).toLocaleDateString("en-US", { timeZone: "UTC" }) : "-";
+  const body = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;"><p>${esc(by.name)} signed off job <b>${esc(job.jobNumber)}</b> and sent it to <b>${label}</b>.</p><p>${esc(customer)}<br>${esc(job.name)}<br>${(job.quantity || 0).toLocaleString()} · due ${due}</p><p><a href="${link}">Open the job</a></p></div>`;
+  try {
+    const { sendEmail } = await import("@/lib/email/graph-client");
+    const { AR_FROM } = await import("@/lib/ar");
+    await sendEmail({ from: by.email && by.email.endsWith("@cndprinting.com") ? by.email : AR_FROM, to: to.map((u: any) => u.email), subject, body });
+  } catch (e) { console.error("ready-for-production email failed", e); }
+  for (const u of to) await prisma.notification.create({ data: { userId: u.id, type: "route", actorName: by.name, title: subject, url: `/dashboard/jobs/${job.id}#routing` } }).catch(() => {});
+}
