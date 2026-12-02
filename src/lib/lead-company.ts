@@ -71,3 +71,32 @@ export async function linkLeadToCompany(prisma: any, lead: { id: string; company
   await prisma.attachment.updateMany({ where: { leadId: lead.id, companyId: null }, data: { companyId: company.id } });
   return company.id as string;
 }
+
+// One customer list (Benjy 12/2/26): every active customer has its card on the
+// funnel's Existing customers tab. scripts/customers-into-funnel.mjs did the
+// backfill (owners from the 2026 jobs / C&D's customer list); this keeps it true
+// for customers added later. A lead with the same name gets linked, not doubled.
+let lastCardSync = 0;
+export async function ensureCustomerCards(prisma: any) {
+  if (Date.now() - lastCardSync < 10 * 60 * 1000) return;
+  lastCardSync = Date.now();
+  const missing: { id: string; name: string; city: string | null; state: string | null }[] = await prisma.$queryRaw`
+    SELECT c.id, c.name, c.city, c.state FROM "Company" c
+    WHERE c.type = 'customer' AND c."isActive" AND NOT c."isTest"
+      AND NOT EXISTS (SELECT 1 FROM "Lead" l WHERE l."companyId" = c.id)
+    LIMIT 100`;
+  if (!missing.length) return;
+  // Guard: if the backfill never ran here, don't flood the funnel with House cards.
+  if (missing.length >= 100) { console.warn("[Godzilla] ensureCustomerCards: 100+ customers without a card; run scripts/customers-into-funnel.mjs"); return; }
+  for (const co of missing) {
+    const same = await prisma.lead.findFirst({ where: { companyId: null, companyName: { contains: keyWord(co.name), mode: "insensitive" } }, select: { id: true, companyName: true } }).catch(() => null);
+    if (same && normCompany(same.companyName) === normCompany(co.name)) { await prisma.lead.update({ where: { id: same.id }, data: { companyId: co.id } }); continue; }
+    const ct = await prisma.contact.findFirst({ where: { companyId: co.id }, orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], select: { name: true, email: true, phone: true } });
+    await prisma.lead.create({ data: {
+      companyName: co.name, companyId: co.id, city: co.city, state: co.state,
+      contactName: ct?.name || null, contactEmail: ct?.email || null, contactPhone: ct?.phone || null,
+      pipelineStage: "CUSTOMER", stage: "Active", ownerName: "House", source: "customer_list", agentHold: true,
+      commentary: "[Godzilla] New customer record, added to the funnel automatically. Set the owner.",
+    } });
+  }
+}

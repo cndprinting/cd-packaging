@@ -288,7 +288,7 @@ const isNewLead = (l: { createdAt?: string }) => !!l.createdAt && Date.now() - n
 const PRODUCTS = ["Folding Carton", "Commercial Print", "Flexible Packaging", "Pouches", "Sachets", "Stick Packs", "Labels", "Packaging", "Mailers", "MailerCity"];
 // "House" = house account (Benjy 9/22): no mailbox of its own, Benjy and Nitay
 // share it and both get its follow-up reminders.
-const OWNERS = ["Benjy", "Albert", "Nitay", "Lee", "Shimmie", "Kelsey", "Suzanne", "Denise", "Jessica", "House", "TBD"]; // Denise = ASI accounts (Benjy 11/24/26)
+const OWNERS = ["Benjy", "Albert", "Nitay", "Lee", "Shimmie", "Kelsey", "Suzanne", "Barry", "Bruce", "Grace", "Denise", "Jessica", "House", "TBD"]; // Denise = ASI accounts (Benjy 11/24/26)
 // Industry filter (Benjy 9/17): search by Skincare / Nutra / Co-Manufacturer...
 // Matches the free-text End market so older rows classify too; a lead can be
 // in more than one (a nutra CDMO is Nutra AND Co-Manufacturer).
@@ -307,6 +307,9 @@ const INDUSTRY_OPTIONS = ["Skincare / Cosmetics", "Nutraceutical", "Healthcare /
 const STAGE_LEAD = ["New Lead (Not contacted)", "Actively Working (Call, Text and Email)", "Quote Needed (Specs Received)", "Quote Sent"];
 // Shimmie 9/24 (asked twice): one list everywhere, Qualified included.
 const STAGE_QUAL = STAGE_LEAD;
+// Existing customers (Benjy 12/2/26): Active = ordered in 2026, Inactive = no orders this year.
+const STAGE_CUST = ["Active", "Inactive"];
+const stagesFor = (ps: string) => (ps === "CUSTOMER" ? STAGE_CUST : ps === "QUALIFIED" ? STAGE_QUAL : STAGE_LEAD);
 // Inbound and Prospecting are both the LEAD stage, split by how the record
 // ARRIVED (Benjy 8/7: "leave cold/organic entirely separate"). They're
 // top-level rather than a filter inside Leads because a filter is still one
@@ -316,7 +319,7 @@ const STAGES = [
   { key: "INBOUND", label: "Inbound", stage: "LEAD", origin: "inbound" as LeadOrigin },
   { key: "PROSPECTING", label: "Prospecting", stage: "LEAD", origin: "prospecting" as LeadOrigin },
   { key: "QUALIFIED", label: "Qualified prospects", stage: "QUALIFIED" },
-  { key: "CUSTOMER", label: "Existing customers", stage: "CUSTOMER" },
+  { key: "CUSTOMER", label: "Existing customers", stage: "CUSTOMER" }, // every active customer (Benjy 12/2/26); Active = ordered in 2026
   { key: "LOST", label: "Lost", stage: "LOST" },
 ] as const;
 const tabOf = (k: string) => STAGES.find((t) => t.key === k) || STAGES[1];
@@ -445,6 +448,9 @@ export default function PipelinePage() {
   const matchesMode = (l: Lead) => modeF.size === 0 || [...modeF].some((k) =>
     k === "stalled" ? l.stalled : k === "tocall" ? isToCall(l) : l.mode === k);
   const inStage = useMemo(() => leads.filter((l) => inTab(l, active)), [leads, active]);
+  // 1,700 customer cards (12/2/26): draw 300 rows at a time so the page stays quick.
+  const [shown, setShown] = useState(300);
+  useEffect(() => { setShown(300); }, [active]);
   // Downstream tabs keep an origin toggle so the two sides stay measurable all
   // the way to Customer / Lost — the blended hit rate describes neither.
   const [originF, setOriginF] = useState<LeadOrigin | "">("");
@@ -774,7 +780,7 @@ The lead stays open in the pipeline — you're just telling Godzilla a human has
               </tr>
             </thead>
             <tbody>
-              {visible.map((l) => (
+              {visible.slice(0, shown).map((l) => (
                 <Fragment key={l.id}>
                 <tr className="border-t border-gray-100 align-middle">
                   <td className="px-2 py-2">
@@ -785,7 +791,7 @@ The lead stays open in the pipeline — you're just telling Godzilla a human has
                         {l.asi && <span className="ml-1.5 rounded bg-violet-100 px-1 text-[10px] font-semibold text-violet-800" title="ASI account: Denise handles it">ASI</span>}
                         {l.tier && <span className={`ml-1.5 rounded px-1 text-[10px] font-semibold ${l.tier === 1 ? "bg-emerald-100 text-emerald-800" : l.tier === 2 ? "bg-sky-100 text-sky-800" : "bg-gray-100 text-gray-600"}`} title="Account tier">T{l.tier}</span>}
                         {/inc\s*5/i.test(l.tags || "") && <span className="ml-1.5 rounded bg-indigo-100 px-1 text-[10px] font-semibold text-indigo-800" title="Inc. 5000 honoree">Inc 5000</span>}
-                        {isNewLead(l) && <span className="ml-1.5 rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800" title={`Added ${fmtDay(l.createdAt!)}. New for 7 days: get a number on it.`}>New</span>}
+                        {isNewLead(l) && (l as any).source !== "customer_list" && <span className="ml-1.5 rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800" title={`Added ${fmtDay(l.createdAt!)}. New for 7 days: get a number on it.`}>New</span>}
                         {(() => { const d = dueState(l); if (!d || !l.followUpAt) return l.endMarket ? <span className="block text-xs text-gray-400">{l.endMarket}</span> : null;
                           return <span className={`flex items-center gap-2 text-xs ${d === "due" ? "text-amber-600 font-medium" : "text-gray-400"}`}>
                             <span>{d === "due" ? "● Follow up due" : `Follow-up ${fmtDay(l.followUpAt)}`}</span>
@@ -825,8 +831,8 @@ The lead stays open in the pipeline — you're just telling Godzilla a human has
                     <td className="px-2 py-2">
                       <select className={selCls} value={l.stage || ""} onChange={(e) => patch(l.id, "stage", e.target.value)}>
                         <option value="">—</option>
-                        {(l.pipelineStage === "QUALIFIED" ? STAGE_QUAL : STAGE_LEAD).map((s) => <option key={s} value={s}>{s}</option>)}
-                        {l.stage && !(l.pipelineStage === "QUALIFIED" ? STAGE_QUAL : STAGE_LEAD).includes(l.stage) && <option value={l.stage}>{l.stage}</option>}
+                        {stagesFor(l.pipelineStage).map((s) => <option key={s} value={s}>{s}</option>)}
+                        {l.stage && !stagesFor(l.pipelineStage).includes(l.stage) && <option value={l.stage}>{l.stage}</option>}
                       </select>
                     </td>
                     {full && (<td className="px-2 py-2">
@@ -1144,6 +1150,7 @@ The lead stays open in the pipeline — you're just telling Godzilla a human has
                 )}
                 </Fragment>
               ))}
+              {visible.length > shown && <tr><td colSpan={full ? 12 : 6} className="px-3 py-3 text-center text-sm"><button type="button" onClick={() => setShown(visible.length)} className="text-brand-600 hover:underline">Showing {shown} of {visible.length.toLocaleString()}. Show all</button> <span className="text-gray-400">(or search / filter to narrow it down)</span></td></tr>}
               {visible.length === 0 && <tr><td colSpan={full ? 12 : 6} className="px-3 py-10 text-center text-gray-400">{q ? "No matches." : "Nothing in this stage yet."}</td></tr>}
             </tbody>
           </table>
