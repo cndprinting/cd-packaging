@@ -243,7 +243,7 @@ export default function WorkCenterDetailPage() {
           <CardTitle className="flex items-center gap-2 text-base">
             <Factory className="h-5 w-5 text-brand-600" />
             Job Queue {selectedMachine ? `- ${workCenter.machines.find(m => m.id === selectedMachine)?.name}` : ""}
-            {!showAllDays && <span className="text-sm font-normal text-gray-500">— {new Date(selectedDate + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</span>}
+            {!showAllDays && <span className="text-sm font-normal text-gray-500">— {new Date(selectedDate + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" })}</span>}
             <span className="text-sm font-normal text-gray-500 ml-2">({filteredJobs.length} jobs)</span>
           </CardTitle>
           <p className="text-xs text-gray-400 mt-1">Use arrows to reorder priority. Top = runs first.</p>

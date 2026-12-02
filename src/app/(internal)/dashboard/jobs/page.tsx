@@ -47,7 +47,7 @@ const TABS: { key: string; label: string; hint: string }[] = [
   { key: "all", label: "All", hint: "" },
 ];
 type SortKey = "due" | "job" | "customer" | "qty";
-const day = (d: string) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "");
+const day = (d: string) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "2-digit" }) : "");
 
 export default function JobsPage() {
   const [jobs, setJobs] = useState<Job[] | null>(null);

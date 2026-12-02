@@ -9,8 +9,8 @@ type J = { id: string; jobNumber: string; name: string; quantity: number; dueDat
 type M = { code: string; name: string; kind: string; plateDate?: string; jobs: J[] };
 const GLUER: Record<string, string> = { "VEGA-01": "Vega", "OMNI-FOLD": "Omni" };
 const DIE: Record<string, string> = { "YOCO-85E": "Yoco 85e", "YOCO-85T": "Yoco 85t", "KLUGE-01": "Kluge", "HEID-01": "Heidelberg" };
-const runDay = (d: string | null | undefined) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "numeric", day: "numeric" }) : "");
-const day = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-US", { timeZone: "UTC", month: "numeric", day: "numeric" }) : "");
+const runDay = (d: string | null | undefined) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "numeric", day: "numeric", year: "2-digit" }) : "");
+const day = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-US", { timeZone: "UTC", month: "2-digit", day: "2-digit", year: "2-digit" }) : "");
 
 function Sheets() {
   const sp = useSearchParams();

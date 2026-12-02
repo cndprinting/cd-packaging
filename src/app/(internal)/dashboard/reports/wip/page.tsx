@@ -104,7 +104,7 @@ function daysAgo(dateStr: string | undefined): number {
 function formatDate(iso: string): string {
   if (!iso) return "\u2014";
   const d = new Date(iso + "T00:00:00");
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return d.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "2-digit" });
 }
 
 function todayISO(): string {

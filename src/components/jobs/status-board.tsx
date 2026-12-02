@@ -26,9 +26,9 @@ const icon = (s: Step) =>
 const ago = (iso: string | null) => {
   if (!iso) return "";
   const d = new Date(iso), h = (Date.now() - d.getTime()) / 3600e3;
-  return h < 24 ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return h < 24 ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "2-digit" });
 };
-const day = (d: string) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "");
+const day = (d: string) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "2-digit" }) : "");
 
 export function StatusBoard({ rows }: { rows: BoardJob[] }) {
   const router = useRouter();

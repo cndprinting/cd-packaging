@@ -41,7 +41,7 @@ export function RoutingPanel({ jobId }: { jobId: string }) {
     <div id="routing" className="rounded-lg border border-gray-200 bg-white p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold text-gray-900">Plant routing</h3>
-        {d.routing.routedAt ? <span className="inline-flex items-center gap-1 text-xs text-emerald-700"><CheckCircle2 className="h-3.5 w-3.5" />Routed by {d.routing.routedBy} {new Date(d.routing.routedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span> : <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">New job: Darrin hasn&apos;t routed it yet</span>}
+        {d.routing.routedAt ? <span className="inline-flex items-center gap-1 text-xs text-emerald-700"><CheckCircle2 className="h-3.5 w-3.5" />Routed by {d.routing.routedBy} {new Date(d.routing.routedAt).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "2-digit" })}</span> : <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">New job: Darrin hasn&apos;t routed it yet</span>}
       </div>
       <div className="mt-3 grid gap-3 text-sm md:grid-cols-4">
         <label className="block"><span className="text-gray-600">Status</span><select disabled={ro} value={f.routeStatus || ""} onChange={(e) => set("routeStatus", e.target.value)} className={sel}><option value="">Choose...</option>{d.statuses.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
@@ -85,7 +85,7 @@ export function ToRouteList() {
         {d.jobs.map((j) => (
           <a key={j.id} href={`/dashboard/jobs/${j.id}#routing`} className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-sm hover:bg-amber-100/50">
             <span><span className="font-mono font-medium">{j.jobNumber}</span> · {j.customer} · {j.name}</span>
-            <span className="text-xs text-gray-600">{(j.quantity || 0).toLocaleString()}{j.dueDate ? ` · due ${new Date(j.dueDate).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" })}` : ""} · entered {new Date(j.enteredAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}{j.csr ? ` by ${j.csr}` : ""}</span>
+            <span className="text-xs text-gray-600">{(j.quantity || 0).toLocaleString()}{j.dueDate ? ` · due ${new Date(j.dueDate).toLocaleDateString("en-US", { timeZone: "UTC", month: "2-digit", day: "2-digit", year: "2-digit" })}` : ""} · entered {new Date(j.enteredAt).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "2-digit" })}{j.csr ? ` by ${j.csr}` : ""}</span>
           </a>
         ))}
       </div>

@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 
 type J = { plate?: boolean; press?: string | null; id: string; jobNumber: string; name: string; quantity: number; dueDate: string | null; customer: string; inks: string | null; foils: string | null; dieNumber: string | null; routeStatus: string | null; notes: string | null; priority: string; placed: boolean; runDate?: string | null; impressions?: number | null; numberUp?: number | null; glueDate?: string | null; gluer?: string | null };
 type M = { code: string; name: string; kind: string; plateDate?: string; jobs: J[] };
-const day = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" }) : "");
+const day = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-US", { timeZone: "UTC", month: "2-digit", day: "2-digit", year: "2-digit" }) : "");
 
 export default function SchedulePage() {
   const [ms, setMs] = useState<M[] | null>(null);
@@ -69,7 +69,7 @@ export default function SchedulePage() {
                 <span className="font-semibold text-gray-900">{m.name} <span className="text-sm font-normal text-gray-400">{m.jobs.length} job{m.jobs.length === 1 ? "" : "s"}</span>{busy === m.code && <Loader2 className="ml-2 inline h-3.5 w-3.5 animate-spin text-gray-400" />}</span>
                 <a href={`/print/schedules?m=${m.code}${plateDate ? `&plateDate=${plateDate}` : ""}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-brand-600 hover:underline"><Printer className="h-3.5 w-3.5" />Print</a>
               </div>
-              {m.kind === "plating" && <div className="border-b border-gray-50 px-4 py-1.5 text-xs text-gray-500">Jobs printing {plateDate ? new Date(`${plateDate}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) : "tomorrow"}. {canEdit ? "Tick \"Plate\" on the press lists below." : ""}</div>}
+              {m.kind === "plating" && <div className="border-b border-gray-50 px-4 py-1.5 text-xs text-gray-500">Jobs printing {plateDate ? new Date(`${plateDate}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" }) : "tomorrow"}. {canEdit ? "Tick \"Plate\" on the press lists below." : ""}</div>}
               {m.jobs.length === 0 ? <div className="px-4 py-6 text-center text-sm text-gray-400">{m.kind === "plating" ? "Nothing picked for plating yet" : "Nothing routed here yet"}</div> : (
                 <ol className="divide-y divide-gray-50">
                   {m.jobs.map((j, i) => (
