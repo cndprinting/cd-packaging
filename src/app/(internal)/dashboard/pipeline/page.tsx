@@ -449,6 +449,8 @@ export default function PipelinePage() {
     k === "stalled" ? l.stalled : k === "tocall" ? isToCall(l) : l.mode === k);
   const inStage = useMemo(() => leads.filter((l) => inTab(l, active)), [leads, active]);
   // 1,700 customer cards (12/2/26): draw 300 rows at a time so the page stays quick.
+  // Existing customers: one click for Active (ordered this year) vs Inactive (Benjy 12/2/26).
+  const [activity, setActivity] = useState<"" | "active" | "inactive">("");
   const [shown, setShown] = useState(300);
   useEffect(() => { setShown(300); }, [active]);
   // Downstream tabs keep an origin toggle so the two sides stay measurable all
@@ -468,6 +470,7 @@ export default function PipelinePage() {
     .filter((l) => regionF.size === 0 || regionF.has(l.region))
     .filter((l) => !stateF || (l.state || "").trim().toUpperCase() === stateF)
     .filter((l) => ownerF.size === 0 || ownerF.has(ownerKey(l)))
+    .filter((l) => active !== "CUSTOMER" || !activity || (activity === "inactive" ? l.stage === "Inactive" : l.stage !== "Inactive"))
     .filter((l) => subF.size === 0 || subF.has(l.stage || "—"))
     .filter((l) => tierF.size === 0 || tierF.has(l.tier ? String(l.tier) : "none"))
     .filter((l) => { const k = [...contactF][0]; if (!k) return true; const i = contactInfo(l); return k === "phone" ? i.phone : k === "email" ? i.email : k === "any" ? (i.phone || i.email) : k === "both" ? (i.phone && i.email) : !(i.phone || i.email); })
@@ -696,6 +699,15 @@ The lead stays open in the pipeline — you're just telling Godzilla a human has
       {/* Filter bar as dropdowns (Benjy 9/22) — replaced five rows of chips.
           Each group is one button; groups AND together; a set filter turns blue. */}
       <div className="flex flex-wrap items-center gap-2">
+        {active === "CUSTOMER" && (() => {
+          const inact = inStage.filter((l) => l.stage === "Inactive").length;
+          const opts: ["" | "active" | "inactive", string, number][] = [["", "All", inStage.length], ["active", "Active", inStage.length - inact], ["inactive", "Inactive", inact]];
+          return (
+            <span className="inline-flex overflow-hidden rounded-md border border-gray-300 text-xs" title="Active = ordered this year. Inactive = on the customer list, no orders this year.">
+              {opts.map(([k, label, n]) => <button key={label} type="button" onClick={() => setActivity(k)} className={`px-2.5 py-1.5 ${activity === k ? "bg-gray-800 text-white" : "bg-white text-gray-600 hover:bg-gray-50"}`}>{label} <span className={activity === k ? "text-gray-300" : "text-gray-400"}>{n.toLocaleString()}</span></button>)}
+            </span>
+          );
+        })()}
         <Input placeholder="Search company, market, owner, city, notes…" value={search} onChange={(e) => setSearch(e.target.value)} className="h-8 w-64 text-xs" />
         <Dropdown label="Who" all="All" allCount={inStage.length} selected={modeF} onChange={setModeF}
           options={MODE_FILTERS.map((m) => ({ key: m.key, label: m.label, count: f.mode[m.key] || 0 }))} />
