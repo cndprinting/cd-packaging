@@ -17,6 +17,14 @@ import { stockOut } from "@/lib/stock-out";
 
 const d = (v: any) => (v ? new Date(v).toLocaleDateString("en-US", { timeZone: "UTC", month: "2-digit", day: "2-digit", year: "2-digit" }) : "");
 const num = (v: any) => (v === null || v === undefined || v === "" ? "" : typeof v === "number" ? v.toLocaleString("en-US") : String(v));
+// Press table X / X is colors only, e.g. "5/0" (Carrie 12/2: "should just be numbers, no words").
+const xx = (v: any, back?: any) => {
+  const t = String(v ?? "");
+  const m = t.match(/(\d+)\s*\/\s*(\d+)/);
+  if (m) return `${m[1]}/${m[2]}`;
+  const f = t.match(/\d+/)?.[0] || "", b = String(back ?? "").match(/\d+/)?.[0] || "";
+  return f || b ? `${f || "0"}/${b || "0"}` : "";
+};
 const size = (w: any, h: any) => (w || h ? `${w || ""} X ${h || ""}` : "");
 const pressName = (p: string) => (/^KOM-/.test(p || "") ? "KOM" : p || "");
 const BINDERY: [string, string, string][] = [
@@ -60,7 +68,7 @@ export default function PrintJobTicketPage() {
 
   const co = job.order?.company || {};
   const cod = job.paymentTerms === "cod";
-  const ink = (f: any, b: any, v: any) => (f || b || v ? `${f || ""} / ${b || ""}${v ? ` -${v}` : ""}` : "");
+  const ink = (f: any, b: any, v: any) => (/\d\s*\/\s*\d/.test(String(f || "")) && !b ? `${f}${v ? ` -${v}` : ""}` : f || b || v ? `${f || ""} / ${b || ""}${v ? ` -${v}` : ""}` : "");
   // Job description rows
   const lines: any[] = (job.lineItems || []).length
     ? job.lineItems.map((li: any) => ({
@@ -83,7 +91,7 @@ export default function PrintJobTicketPage() {
   // Press runs (or one row from the job's press fields)
   const runs: any[] = (job.pressRuns || []).length ? job.pressRuns : (job.pressAssignment || job.runningSize || job.imposition) ? [{
     press: job.pressAssignment, formNumber: job.pressFormat || "1", finishCount: job.finalPressCount, makeReady: job.makeReadyCount, runningSize: job.runningSize,
-    imposition: job.imposition, numberUp: job.numberUp, inkSpec: job.inkFront && job.inkBack ? `${job.inkFront}/${job.inkBack}` : job.inkFront, firstPassCount: job.firstPassCount, finalPressCount: null, pressmanInitials: job.pressmanInitials,
+    imposition: job.imposition, numberUp: job.numberUp, inkSpec: xx(job.inkFront, job.inkBack), firstPassCount: job.firstPassCount, finalPressCount: null, pressmanInitials: job.pressmanInitials,
   }] : [];
   const pressRows = [...runs, ...Array(Math.max(0, 12 - runs.length)).fill(null)];
   // Bindery checklist with text lines
@@ -228,7 +236,7 @@ export default function PrintJobTicketPage() {
               <td style={{ textAlign: "center" }}>{r ? pressName(r.press) : ""}</td><td style={{ textAlign: "center" }}>{r?.formNumber || ""}</td>
               <td style={{ textAlign: "center" }}>{r ? num(r.finishCount) : ""}</td><td style={{ textAlign: "center" }}>{r ? num(r.makeReady) : ""}</td>
               <td style={{ textAlign: "center" }}>{r?.runningSize || ""}</td><td style={{ textAlign: "center" }}>{r?.imposition || ""}</td>
-              <td style={{ textAlign: "center" }}>{r?.numberUp || ""}</td><td style={{ textAlign: "center" }}>{r?.inkSpec || ""}</td>
+              <td style={{ textAlign: "center" }}>{r?.numberUp || ""}</td><td style={{ textAlign: "center" }}>{r ? xx(r.inkSpec) : ""}</td>
               <td style={{ textAlign: "center" }}>{r ? num(r.firstPassCount) : ""}</td><td style={{ textAlign: "center" }}>{r ? num(r.finalPressCount) : ""}</td><td style={{ textAlign: "center" }}>{r?.pressmanInitials || ""}</td>
               <td style={{ border: 0, paddingLeft: 8, fontWeight: 400 }}>{BINDERY[i] && (() => { const [k, l, c] = BINDERY[i]; return <span style={{ display: "flex", alignItems: "center" }}><span className="box">{bOn(k, c) ? "X" : ""}</span><span style={{ width: 46, fontSize: 11.5 }}>{l}</span><span style={{ flex: 1, borderBottom: "1px solid #000", fontWeight: 700, fontSize: 10, textDecoration: bv[k] ? "underline" : undefined, whiteSpace: "normal", wordBreak: "break-word", lineHeight: 1.1, ...red(bv[k]) }}>{bv[k] || ""}</span></span>; })()}</td>
             </tr>
@@ -249,6 +257,8 @@ export default function PrintJobTicketPage() {
         <td style={{ width: "40%", verticalAlign: "top" }}>
           {samples !== null && <div style={{ fontFamily: "'Arial Black', Arial, sans-serif", fontWeight: 900, fontSize: 17, textAlign: "center", lineHeight: 1.2 }}>MUST PUT <span style={{ fontSize: 26, WebkitTextStroke: "1px #000", color: "#bbb" }}>{samples || "__"}</span> SAMPLES<br />IN THIS JOB TICKET</div>}
           {cod && <div style={{ color: "#e00000", fontWeight: 900, fontStyle: "italic", fontSize: 64, lineHeight: 1, marginTop: 2 }}>COD</div>}
+          {/* Invoicing instructions print here, like FileMaker (Carrie 12/2). */}
+          {job.invoiceInstructions && <div style={{ marginTop: 4 }}><Lines text={job.invoiceInstructions} lineStyle={{ fontSize: 11, minHeight: 14 }} /></div>}
           <div style={{ marginTop: 4 }}><Lines text={job.generalNotes} min={2} upper={false} lineStyle={{ fontSize: 10.5, minHeight: 14 }} /></div>
         </td>
         <td style={{ width: "21%", verticalAlign: "top", paddingLeft: 4 }}>
@@ -272,9 +282,9 @@ export default function PrintJobTicketPage() {
       <div style={{ display: "flex", gap: 24, marginTop: 12, borderTop: "1px dashed #999", paddingTop: 10, height: "2.2in", overflow: "hidden", breakInside: "avoid" }}>
         <div className="vt" style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 11, height: "100%", overflow: "hidden" }}>
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 16, fontWeight: 700, borderLeft: "3px solid #000", paddingLeft: 3 }}><span>{job.jobNumber}</span><span style={{ fontWeight: 400, marginLeft: 30 }}>{co.name}</span></div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, borderLeft: "1px solid #000" }}><span><span className="box" />Press Check</span><span style={{ background: "#999", color: "#000", fontWeight: 700, padding: "3px 1px", display: "inline-flex", alignItems: "center", gap: 4 }}>PAPER<span style={{ display: "inline-block", width: 18, height: 18, borderRadius: "50%", background: "#fff", border: "1px solid #000" }} /></span><span style={{ fontWeight: 700 }}>Due: {d(job.dueDate)}</span></div>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, borderLeft: "1px solid #000" }}><span><span className="box">{job.pressCheck ? "X" : ""}</span>Press Check</span><span style={{ background: "#999", color: "#000", fontWeight: 700, padding: "3px 1px", display: "inline-flex", alignItems: "center", gap: 4 }}>PAPER<span style={{ display: "inline-block", width: 18, height: 18, borderRadius: "50%", background: "#fff", border: "1px solid #000" }} /></span><span style={{ fontWeight: 700 }}>Due: {d(job.dueDate)}</span></div>
           <div style={{ display: "flex", gap: 10, fontWeight: 700 }}><span>{job.name}</span><span style={{ fontWeight: 400 }}><span className="box">{job.ledInk ? "X" : ""}</span>LED INK</span><span style={{ fontWeight: 400, fontSize: 9 }}>{job.varnish || ""}</span></div>
-          <div style={{ display: "flex", gap: 10 }}><b style={{ fontSize: 14, fontStyle: "italic", textDecoration: "underline" }}>Press:</b>{first ? <span>{first.formNumber || ""}&nbsp;&nbsp;{num(first.finishCount)}&nbsp;&nbsp;{first.runningSize || ""}&nbsp;&nbsp;{first.imposition || ""}&nbsp;&nbsp;{first.numberUp || ""}&nbsp;&nbsp;{first.inkSpec || ""}</span> : null}</div>
+          <div style={{ display: "flex", gap: 10 }}><b style={{ fontSize: 14, fontStyle: "italic", textDecoration: "underline" }}>Press:</b>{first ? <span>{first.formNumber || ""}&nbsp;&nbsp;{num(first.finishCount)}&nbsp;&nbsp;{first.runningSize || ""}&nbsp;&nbsp;{first.imposition || ""}&nbsp;&nbsp;{first.numberUp || ""}&nbsp;&nbsp;{xx(first.inkSpec)}</span> : null}</div>
           <div style={{ fontWeight: 700, fontSize: 10 }}>{stockRaw[0]?.description || ""}<br />{stockRaw[0]?.detail || ""}</div>
           <div style={{ display: "flex", gap: 10 }}><b style={{ fontStyle: "italic", textDecoration: "underline" }}>Bindery:</b><span>{binderyShort}</span></div>
         </div>

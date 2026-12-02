@@ -124,7 +124,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       "inkFront", "inkBack", "varnish", "coating", "pressAssignment", "pressFormat", "paperSource",
       "imposition", "runningSize", "pressmanInitials", "binderyOther", "binderyNotes",
       "deliveryPackaging", "deliveryTo", "samplesTo", "vendorInfo", "pressNotes",
-      "paymentNotes", "prepressNotes", "generalNotes", "plantLocation", "artworkStatus",
+      "paymentNotes", "prepressNotes", "generalNotes", "invoiceInstructions", "plantLocation", "artworkStatus",
       // FileMaker ticket fields (Darrin 11/20)
       "repJobNumber", "dueTime", "proofsNote", "mailDate", "mailDropCity", "mailWeight", "mailPostage",
     ];
@@ -170,6 +170,14 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     for (const f of intFields) { if (updates[f] !== undefined) updateData[f] = parseInt(updates[f]) || null; }
     for (const f of floatFields) { if (updates[f] !== undefined) updateData[f] = parseFloat(updates[f]) || null; }
 
+    // Job # can be corrected, e.g. to the number FileMaker gave it (Carrie 12/2). Must stay unique.
+    if (updates.jobNumber !== undefined) {
+      const jn = String(updates.jobNumber || "").trim().toUpperCase().slice(0, 40);
+      if (!jn) return NextResponse.json({ error: "Job # can't be blank" }, { status: 400 });
+      const other = await prisma.job.findUnique({ where: { jobNumber: jn }, select: { id: true } });
+      if (other && other.id !== id) return NextResponse.json({ error: `Job ${jn} already exists` }, { status: 409 });
+      updateData.jobNumber = jn;
+    }
     if (updates.quantity) updateData.quantity = parseInt(updates.quantity);
     if (updates.dueDate) updateData.dueDate = new Date(updates.dueDate);
     if (updates.priority) updateData.priority = updates.priority;

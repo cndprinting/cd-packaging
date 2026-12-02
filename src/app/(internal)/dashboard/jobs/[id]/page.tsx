@@ -109,6 +109,7 @@ interface JobData {
   paymentNotes?: string;
   prepressNotes?: string;
   generalNotes?: string;
+  invoiceInstructions?: string;
   binderyScore?: boolean;
   binderyPerf?: boolean;
   binderyDrill?: boolean;
@@ -367,6 +368,7 @@ export default function JobDetailPage() {
             paymentNotes: j.paymentNotes || "",
             prepressNotes: j.prepressNotes || "",
             generalNotes: j.generalNotes || "",
+            invoiceInstructions: j.invoiceInstructions || "",
             binderyScore: j.binderyScore || false,
             binderyPerf: j.binderyPerf || false,
             binderyDrill: j.binderyDrill || false,
@@ -1052,8 +1054,30 @@ export default function JobDetailPage() {
             </div>
 
             <div>
+              <SectionLabel>Job #</SectionLabel>
+              {/* Correct it to FileMaker's # while both systems run (Carrie 12/2). */}
+              <Input
+                key={`jn-${job.jobNumber}`}
+                aria-label="Job number"
+                defaultValue={job.jobNumber}
+                className="mb-3 max-w-[200px] font-mono"
+                onBlur={async (e) => {
+                  const v = e.target.value.trim().toUpperCase();
+                  if (!v || v === job.jobNumber) { e.target.value = job.jobNumber; return; }
+                  const r = await fetch(`/api/jobs/${jobId}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jobNumber: v }) });
+                  const d = await r.json().catch(() => ({}));
+                  if (r.ok) { setJob((prev) => (prev ? { ...prev, jobNumber: v } : prev)); flash(`Job # changed to ${v}`); }
+                  else { e.target.value = job.jobNumber; flash(d.error || "Couldn't change the job #", "error"); }
+                }}
+              />
               <SectionLabel>Job Title</SectionLabel>
-              <p className="text-sm font-medium text-gray-900">{job.name}</p>
+              {/* Typed right here, like FileMaker (Carrie 12/2). */}
+              <Input
+                key={`name-${job.name}`}
+                aria-label="Job title"
+                defaultValue={job.name}
+                onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== job.name) updateJobField("name", v); }}
+              />
             </div>
 
             {/* Page info line — # Pages / Self Cover / Plus Cover */}
@@ -1070,6 +1094,8 @@ export default function JobDetailPage() {
               <div className="flex items-center gap-4 pb-2">
                 <Checkbox label="Self Cover" checked={job.softCover || false} onChange={(v) => updateJobField("softCover", v)} />
                 <Checkbox label="Plus Cover" checked={job.plusCover || false} onChange={(v) => updateJobField("plusCover", v)} />
+                {/* Moved up from Dates & Assignment so CSRs see it (Carrie 12/2). Prints checked on the ticket. */}
+                <Checkbox label="Press Check" checked={job.pressCheck || false} onChange={(v) => updateJobField("pressCheck", v)} />
               </div>
               <div className="md:col-span-2">
                 <SectionLabel>Job Type</SectionLabel>
@@ -1081,12 +1107,16 @@ export default function JobDetailPage() {
               </div>
             </div>
 
-            {job.description && (
-              <div>
-                <SectionLabel>Job Description</SectionLabel>
-                <p className="text-sm text-gray-700 bg-gray-50 rounded-lg p-3">{job.description}</p>
-              </div>
-            )}
+            <div>
+              <SectionLabel>Job Description</SectionLabel>
+              <Input
+                key={`desc-${job.description || ""}`}
+                aria-label="Job description"
+                defaultValue={job.description || ""}
+                placeholder="Name of the piece, e.g. Poster"
+                onBlur={(e) => { const v = e.target.value.trim(); if (v !== (job.description || "")) updateJobField("description", v || null); }}
+              />
+            </div>
             {/* Mary's estimate text from intake (Carrie 12/1): reference only, not printed. */}
             {job.estimateSpecs && (
               <details className="text-sm">
@@ -1264,13 +1294,6 @@ export default function JobDetailPage() {
               </div>
             </div>
 
-            <div className="border-t border-gray-100 pt-4">
-              <Checkbox
-                label="Press Check Required"
-                checked={job.pressCheck || false}
-                onChange={(v) => updateJobField("pressCheck", v)}
-              />
-            </div>
           </div>
         </CollapsibleCard>
       </div>
@@ -1637,7 +1660,7 @@ export default function JobDetailPage() {
               />
             </div>
             <div>
-              <SectionLabel>Final Press Count</SectionLabel>
+              <SectionLabel>Finish Count</SectionLabel>{/* Carrie 12/2: prints under Finish Count on the ticket */}
               <Input
                 type="number"
                 defaultValue={job.finalPressCount || ""}
@@ -1843,6 +1866,16 @@ export default function JobDetailPage() {
           <CardTitle className="flex items-center gap-2"><DollarSign className="h-4 w-4" />Payment Info</CardTitle>
         </CardHeader>
         <CardContent>
+          <SectionLabel>Invoicing Instructions <span className="font-normal normal-case text-gray-400">(prints on the ticket, like FileMaker)</span></SectionLabel>
+          <textarea
+            aria-label="Invoicing instructions"
+            defaultValue={job.invoiceInstructions || ""}
+            placeholder={"e.g. ADDRESS INVOICE TO: ...\nE-MAIL INVOICE TO: ..."}
+            rows={3}
+            className="mb-3 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+            onBlur={(e) => updateJobField("invoiceInstructions", e.target.value)}
+          />
+          <SectionLabel>Payment notes <span className="font-normal normal-case text-gray-400">(not printed)</span></SectionLabel>
           <textarea
             defaultValue={job.paymentNotes || ""}
             placeholder="Payment terms, deposit received, PO reference, billing instructions..."
