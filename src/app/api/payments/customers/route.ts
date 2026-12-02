@@ -16,13 +16,21 @@ export async function GET(request: NextRequest) {
   if (!prisma) return NextResponse.json({ customers: [] });
   // December test mode: customers a tester set up never show up for the live team.
   const hideTest = isLiveUser(session) ? { isTest: false } : {};
+  // Spaces and punctuation don't matter (Shayla 12/2: "SHINEON" must find "THATS NO MOON DBA SHINE ON").
+  const squashed = q.startsWith("##") ? "" : q.toLowerCase().replace(/[^a-z0-9]/g, "");
+  let looseIds: string[] = [];
+  if (squashed.length >= 3) {
+    const rows: { id: string }[] = await (prisma as any).$queryRaw`SELECT id FROM "Company" WHERE type = 'customer' AND "isActive" = true AND regexp_replace(lower(name), '[^a-z0-9]', '', 'g') LIKE ${"%" + squashed + "%"} LIMIT 200`.catch(() => []);
+    looseIds = rows.map((r) => r.id);
+  }
+  const nameWhere = q ? { OR: [{ name: { contains: q, mode: "insensitive" as const } }, ...(looseIds.length ? [{ id: { in: looseIds } }] : [])] } : {};
   const companies = await prisma.company.findMany({
-    where: { type: "customer", isActive: true, ...hideTest, ...(q ? { name: { contains: q, mode: "insensitive" } } : {}) },
+    where: { type: "customer", isActive: true, ...hideTest, ...nameWhere },
     select: { id: true, name: true, address: true, city: true, state: true, zip: true, paymentTerms: true, paymentTermsBy: true, paymentTermsAt: true, hardProofDefault: true, contacts: { select: { name: true, email: true, isPrimary: true }, orderBy: { isPrimary: "desc" }, take: 3 } },
     orderBy: { name: "asc" }, take: 25,
   });
   // How many match, so the picker can say "showing 25 of 2,462, keep typing" (Benjy 11/17).
-  const total = await prisma.company.count({ where: { type: "customer", isActive: true, ...hideTest, ...(q ? { name: { contains: q, mode: "insensitive" } } : {}) } });
+  const total = await prisma.company.count({ where: { type: "customer", isActive: true, ...hideTest, ...nameWhere } });
   // Sales reps (11/24/26): any customer can still be picked by name for a new hand-off,
   // but contacts, terms and jobs show only on the rep's own accounts.
   const sc = await currentRepScope();
