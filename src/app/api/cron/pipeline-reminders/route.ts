@@ -271,7 +271,8 @@ export async function GET(request: NextRequest) {
   // always carry a live follow-up date — flag any with NO date or a LAPSED date
   // (past and never rescheduled), daily, with the configured watchers CC'd.
   const ACCOUNTABILITY: { owner: string; to: string; cc: string[] }[] = [
-    { owner: "Albert", to: "awaxman@cndprinting.com", cc: ["bwaxman@cndprinting.com", "nlaor@cndprinting.com"] },
+    // Benjy 12/2/26: stop cc'ing Benjy + Nitay on Albert's daily nag; Albert still gets it.
+    { owner: "Albert", to: "awaxman@cndprinting.com", cc: [] },
   ];
   let accountability = 0;
   try {
