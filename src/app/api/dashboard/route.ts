@@ -33,8 +33,9 @@ export async function GET() {
     const isCustomer = session?.role === "CUSTOMER";
     // Real jobs only (Benjy 11/19): test jobs from before go-live don't count.
     const { JOBS_LIVE_SINCE } = await import("@/lib/press-gate");
+    const { NOT_FM_HISTORY } = await import("@/lib/fm-history"); // loaded 2026 FileMaker jobs are history, not this board's work
     const sc = await repScope(prisma, session); // sales reps: own jobs only (11/24/26)
-    const jobWhere = isCustomer && session.companyId ? { order: { companyId: session.companyId } } : { createdAt: { gte: JOBS_LIVE_SINCE }, ...(sc ? { id: { in: sc.jobIds } } : {}) };
+    const jobWhere = isCustomer && session.companyId ? { order: { companyId: session.companyId } } : { createdAt: { gte: JOBS_LIVE_SINCE }, ...(sc ? { id: { in: sc.jobIds } } : {}), AND: [NOT_FM_HISTORY] };
 
     const [allJobs, alerts] = await Promise.all([
       prisma.job.findMany({ where: jobWhere, include: { order: { include: { company: true } } }, orderBy: { createdAt: "desc" } }),

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { NOT_FM_HISTORY } from "@/lib/fm-history";
 import { isScopedRep } from "@/lib/rep-scope";
 import { analyzeReorders, generateInsights } from "@/lib/smart-features";
 import { staffSession, denied } from "@/lib/api-guard";
@@ -13,7 +14,7 @@ export async function GET() {
     const [companies, orders, jobs, quotes, materials] = await Promise.all([
       prisma.company.findMany({ where: { type: "customer" }, select: { id: true, name: true } }),
       prisma.order.findMany({ select: { id: true, companyId: true, createdAt: true } }),
-      prisma.job.findMany({ select: { id: true, status: true, dueDate: true } }),
+      prisma.job.findMany({ where: { AND: [NOT_FM_HISTORY] }, select: { id: true, status: true, dueDate: true } }),
       prisma.quote.findMany({ where: { status: "SENT" }, select: { id: true } }),
       prisma.material.findMany({ select: { id: true, reorderPoint: true } }),
     ]);

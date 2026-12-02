@@ -392,6 +392,8 @@ export default function JobDetailPage() {
             vendorInfo: j.vendorInfo || "",
             quotedPrice: j.quotedPrice || 0,
             estimatedCost: j.estimatedCost || 0,
+            fmHistory: j.source === "filemaker" && j.status === "INVOICED",
+            fmEntered: j.enteredDate || null,
           } as any;
           setJob(formatted);
           if (data.quoteRequest) setQuoteRequest(data.quoteRequest);
@@ -777,15 +779,23 @@ export default function JobDetailPage() {
 
       {/* Darrin's Status + Press up top (11/20/26: the old phase banner, stage steps and
           sub-status confused everyone, so they sit behind "Show production stages"). */}
+      {(job as any).fmHistory ? (
+        // 2026 FileMaker history (Benjy 12/2/26): the job was run in FileMaker, so the working panels don't apply.
+        <Card className="border-gray-300 bg-gray-50 p-4">
+          <p className="text-sm font-semibold text-gray-900">2026 FileMaker history</p>
+          <p className="mt-1 text-sm text-gray-700">This job was run in FileMaker{(job as any).fmEntered ? ` (entered ${new Date((job as any).fmEntered).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })})` : ""} and loaded here as a completed job for reference.{(job as any).quotedPrice ? ` Sell price $${Number((job as any).quotedPrice).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.` : " No sell price in FileMaker."} To run it again, use Duplicate / Reorder.</p>
+        </Card>
+      ) : (
       <WipBar jobId={job.id} onShowStages={() => setShowStages((v) => !v)} stagesOpen={showStages} />
+      )}
       {reorderOpen && <ReorderDialog source={{ id: job.id, jobNumber: job.jobNumber, name: job.name, companyName: job.companyName, quantity: job.quantity }} onClose={() => setReorderOpen(false)} />}
 
       {/* Payment terms + press gate (Benjy 11/17) */}
-      <JobPaymentPanel jobId={job.id} />
-      <SendToProduction jobId={job.id} />
+      {!(job as any).fmHistory && <JobPaymentPanel jobId={job.id} />}
+      {!(job as any).fmHistory && <SendToProduction jobId={job.id} />}
 
       {/* Darrin's routing review (11/18/26) */}
-      <RoutingPanel jobId={job.id} />
+      {!(job as any).fmHistory && <RoutingPanel jobId={job.id} />}
       <JobCocs jobId={job.id} />
 
       {/* Edit Form */}

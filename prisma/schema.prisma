@@ -749,6 +749,7 @@ model Job {
   // rendered prominently at the top of the job ticket + print view.
   generalNotes     String?
   invoiceInstructions String? // Carrie 12/2: FileMaker's invoicing instructions (address / email invoice to), prints on the ticket
+  source           String?   // "filemaker" = loaded from the 2026 FileMaker export (Benjy 12/2/26). With status INVOICED it is history: off the working lists, shown under "2026 FileMaker history".
 
   // Labor Tracking
   estimatedHours   Float?    // total estimated labor hours for this job

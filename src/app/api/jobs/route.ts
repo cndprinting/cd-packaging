@@ -5,6 +5,7 @@ import { DEFAULT_TERMS, JOBS_LIVE_SINCE, TERMS, TERMS_SET_ROLES, draftDepositInv
 import { hardStep, proofsDone, stageFor } from "@/lib/proofs";
 import { ROUTE_PRESSES, ROUTE_ROLES, ROUTE_STATUSES, STATUS_ROLES } from "@/lib/routing";
 import { isLiveUser, isTestJob, isTester, tSubj } from "@/lib/test-mode";
+import { IS_FM_HISTORY, NOT_FM_HISTORY, isFmHistory } from "@/lib/fm-history";
 
 // Jobs page tabs use Darrin's FileMaker WIP statuses (11/20): New until he
 // routes it, then the status he sets. Packed counts as COMP, shipped as DEL.
@@ -19,6 +20,7 @@ function tabFor(j: any) {
 }
 /** One plain line: what this job is waiting on right now. */
 function waitingFor(j: any, press: { cleared: boolean; waitingOn: string[] } | null, pdf: any, hard: any) {
+  if (isFmHistory(j)) return "Done in FileMaker";
   if (DONE.includes(j.status)) return j.status === "INVOICED" ? "Invoiced" : j.status === "DELIVERED" ? "Delivered" : "Shipped";
   if (j.status === "PACKED") return "Shipping";
   if (PRESS_ON.includes(j.status)) return STEP_LABEL[j.status];
@@ -36,7 +38,7 @@ function waitingFor(j: any, press: { cleared: boolean; waitingOn: string[] } | n
   return "Ready for press";
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const session = await getSession();
     if (!session || session.role === "CUSTOMER" || session.role === "VENDOR") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -45,14 +47,17 @@ export async function GET() {
 
     // The live team (accounting, shipping) never sees TEST jobs.
     const sc = await repScope(prisma, session);
+    const history = req.nextUrl.searchParams.get("history") === "1";
+    const historyCount = history ? 0 : await prisma.job.count({ where: { ...jobWhere(sc), ...IS_FM_HISTORY } }).catch(() => 0);
     const jobs = await prisma.job.findMany({
-      where: { ...(isLiveUser(session) ? { isTest: false } : {}), ...jobWhere(sc) },
+      // 2026 FileMaker history stays off the working list; ?history=1 returns only that (Benjy 12/2/26).
+      where: { ...(isLiveUser(session) ? { isTest: false } : {}), ...jobWhere(sc), AND: [history ? IS_FM_HISTORY : NOT_FM_HISTORY] },
       include: { order: { include: { company: true } }, csr: true, salesRep: { select: { name: true } } },
       orderBy: { createdAt: "desc" },
     });
 
     // Press gate at a glance for live jobs (Benjy 11/17): proof approved + deposit in.
-    const liveIds = jobs.filter((j) => j.createdAt >= JOBS_LIVE_SINCE).map((j) => j.id);
+    const liveIds = history ? [] : jobs.filter((j) => j.createdAt >= JOBS_LIVE_SINCE).map((j) => j.id);
     const [invs, proofs] = liveIds.length ? await Promise.all([
       prisma.invoice.findMany({ where: { jobId: { in: liveIds }, status: { notIn: ["cancelled"] } }, select: { jobId: true, status: true, depositPaid: true, total: true, paidAmount: true } }),
       prisma.proof.findMany({ where: { jobId: { in: liveIds }, status: "APPROVED" }, select: { jobId: true, kind: true } }),
@@ -64,7 +69,7 @@ export async function GET() {
     const proofOf = (id: string, kind: string) => (latestProofs as any[]).find((p) => p.jobId === id && (p.kind || "pdf") === kind) || null;
     // Status board (Mike 11/23/26): paper / die purchase lines and each job's last activity.
     const flags: any[] = liveIds.length ? await prisma.purchaseFlag.findMany({ where: { jobId: { in: liveIds }, category: { in: ["paper", "cutting_die"] } }, select: { jobId: true, category: true, status: true } }) : [];
-    const orderIds = jobs.filter((j) => j.createdAt >= JOBS_LIVE_SINCE).map((j) => j.orderId);
+    const orderIds = history ? [] : jobs.filter((j) => j.createdAt >= JOBS_LIVE_SINCE).map((j) => j.orderId);
     const acts: any[] = orderIds.length ? await (prisma as any).activityLog.groupBy({ by: ["orderId"], where: { orderId: { in: orderIds } }, _max: { createdAt: true } }).catch(() => []) : [];
     const lastAct = new Map(acts.map((a: any) => [a.orderId, a._max?.createdAt || null]));
     const flagStep = (jobId: string, cat: string) => {
@@ -76,7 +81,7 @@ export async function GET() {
     const formatted = jobs.map((j: any) => {
       let press: { cleared: boolean; waitingOn: string[] } | null = null;
       let pay: { label: string; tone: string } | null = null;
-      if (j.createdAt >= JOBS_LIVE_SINCE) {
+      if (j.createdAt >= JOBS_LIVE_SINCE && !isFmHistory(j)) {
         const terms = j.paymentTerms || DEFAULT_TERMS;
         const mine = (invs as any[]).filter((i) => i.jobId === j.id && i.status !== "draft");
         const needs = terms === "deposit50" || terms === "prepaid";
@@ -94,7 +99,7 @@ export async function GET() {
       }
       // y = done, w = in progress, n = not yet, d = not needed
       let board: Record<string, string | null> | null = null;
-      if (j.createdAt >= JOBS_LIVE_SINCE) {
+      if (j.createdAt >= JOBS_LIVE_SINCE && !isFmHistory(j)) {
         const pdf = proofOf(j.id, "pdf"), hard = proofOf(j.id, "hard");
         const hm = j.hardProof || j.order?.company?.hardProofDefault || null;
         const shipped = DONE.includes(j.status);
@@ -121,12 +126,13 @@ export async function GET() {
         isLate: j.dueDate ? j.dueDate < new Date() && !["SHIPPED", "DELIVERED", "INVOICED"].includes(j.status) : false,
         isBlocked: false, paymentTerms: j.paymentTerms || null, press,
         productType: j.productType, pay, isTest: isTestJob(j), routeStatus: j.routeStatus || null, pressAssignment: j.pressAssignment || null, routed: !!j.routedAt,
-        test: j.createdAt < JOBS_LIVE_SINCE || /^QA-/i.test(j.jobNumber || ""), tab: tabFor(j), waitingOn: waitingFor(j, press, proofOf(j.id, "pdf"), proofOf(j.id, "hard")),
+        history: isFmHistory(j), entered: (j.enteredDate || j.createdAt)?.toISOString().split("T")[0] || "", price: isFmHistory(j) ? j.quotedPrice ?? null : undefined,
+        test: (j.createdAt < JOBS_LIVE_SINCE && j.source !== "filemaker") || /^QA-/i.test(j.jobNumber || ""), tab: tabFor(j), waitingOn: waitingFor(j, press, proofOf(j.id, "pdf"), proofOf(j.id, "hard")),
       };
     });
     // Darrin edits Status + Press right on the list, like his FileMaker WIP screen (11/20).
     const wip = STATUS_ROLES.includes(session.role) ? { statuses: ROUTE_STATUSES, presses: ROUTE_PRESSES, canPress: ROUTE_ROLES.includes(session.role) } : null;
-    return NextResponse.json({ jobs: formatted, wip, testMode: isTester(session), source: "database" });
+    return NextResponse.json({ jobs: formatted, wip, testMode: isTester(session), historyCount, source: "database" });
   } catch (error) {
     console.error("Jobs GET error:", error);
     return NextResponse.json({ jobs: [], source: "empty" });

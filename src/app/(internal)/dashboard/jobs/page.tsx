@@ -21,7 +21,7 @@ import { getStatusColor, getStatusLabel } from "@/lib/utils";
 interface Job {
   id: string; jobNumber: string; name: string; companyName: string; status: string; priority: string; quantity: number;
   dueDate: string; isLate: boolean; productType?: string; csrName: string; salesRepName: string;
-  routeStatus: string | null; pressAssignment?: string | null; isTest?: boolean; pay?: { label: string; tone: string } | null; board?: any; routed: boolean; test: boolean; tab: string; waitingOn: string;
+  routeStatus: string | null; pressAssignment?: string | null; isTest?: boolean; pay?: { label: string; tone: string } | null; board?: any; routed: boolean; test: boolean; tab: string; waitingOn: string; history?: boolean; entered?: string; price?: number | null;
 }
 
 const TABS: { key: string; label: string; hint: string }[] = [
@@ -60,6 +60,21 @@ export default function JobsPage() {
   const [repFilter, setRepFilter] = useState("");
   const [productTypeFilter, setProductTypeFilter] = useState("");
   const [showTest, setShowTest] = useState(false);
+  // 2026 FileMaker history (Benjy 12/2/26): every 2026 job, loaded as completed. Off the working list until asked for.
+  const [historyCount, setHistoryCount] = useState(0);
+  const [history, setHistory] = useState<Job[] | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const toggleHistory = async (on: boolean) => {
+    setShowHistory(on); setShowAll(false);
+    if (on) { setTab("all"); setSort({ key: "job", dir: -1 }); } else { setTab("wip"); setSort({ key: "due", dir: 1 }); }
+    if (on && !history) {
+      setHistoryLoading(true);
+      try { const d = await fetch("/api/jobs?history=1").then((r) => r.json()); setHistory(d.jobs || []); } catch { setHistory([]); }
+      setHistoryLoading(false);
+    }
+  };
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "due", dir: 1 });
   // Sales handoff + new job forms (Benjy 11/17)
   const [intake, setIntake] = useState<{ mode: "handoff" | "job"; prefill: IntakePrefill } | null>(null);
@@ -76,7 +91,7 @@ export default function JobsPage() {
   const [view, setView] = useState<"list" | "board">("list");
   useEffect(() => { try { if (localStorage.getItem("gz-jobs-view") === "board") setView("board"); } catch {} }, []);
   const pickView = (v: "list" | "board") => { setView(v); try { localStorage.setItem("gz-jobs-view", v); } catch {} };
-  const reloadJobs = () => fetch("/api/jobs").then((r) => r.json()).then((d) => { setJobs(d.jobs || []); setWip(d.wip || null); setTestMode(!!d.testMode); }).catch(() => setJobs([]));
+  const reloadJobs = () => fetch("/api/jobs").then((r) => r.json()).then((d) => { setJobs(d.jobs || []); setWip(d.wip || null); setTestMode(!!d.testMode); setHistoryCount(d.historyCount || 0); }).catch(() => setJobs([]));
   // Darrin's WIP screen: change Status / Press right in the row (11/20).
   const setRoute = async (j: Job, field: "routeStatus" | "pressAssignment", value: string) => {
     setWipErr(null);
@@ -106,7 +121,7 @@ export default function JobsPage() {
     return () => clearTimeout(timeout);
   }, [search]);
 
-  const visible = useMemo(() => (jobs || []).filter((j) => showTest || !j.test), [jobs, showTest]);
+  const visible = useMemo(() => [...(jobs || []).filter((j) => showTest || !j.test), ...(showHistory ? history || [] : [])], [jobs, showTest, showHistory, history]);
   const counts = useMemo(() => { const c: Record<string, number> = { all: visible.length, wip: visible.filter((j) => j.tab !== "DEL").length }; for (const j of visible) c[j.tab] = (c[j.tab] || 0) + 1; return c; }, [visible]);
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -169,6 +184,7 @@ export default function JobsPage() {
         <Select value={repFilter} onChange={(e) => setRepFilter(e.target.value)} options={[{ value: "", label: "All Salespeople" }, ...reps.map((r) => ({ value: r, label: r }))]} className="w-40" />
         <Select value={customerFilter} onChange={(e) => setCustomerFilter(e.target.value)} placeholder="All Customers" options={[{ value: "", label: "All Customers" }, ...customers.map((c) => ({ value: c, label: c }))]} className="w-44" />
         <Select value={productTypeFilter} onChange={(e) => setProductTypeFilter(e.target.value)} options={[{ value: "", label: "All Types" }, { value: "FOLDING_CARTON", label: "Folding Carton" }, { value: "COMMERCIAL_PRINT", label: "Commercial Print" }]} className="w-40" />
+        {historyCount > 0 && <label className="flex items-center gap-1.5 text-sm text-gray-700"><input type="checkbox" checked={showHistory} onChange={(e) => toggleHistory(e.target.checked)} />2026 FileMaker history ({historyCount.toLocaleString()}){historyLoading && <Loader2 className="h-3.5 w-3.5 animate-spin text-gray-400" />}</label>}
         {testCount > 0 && <label className="flex items-center gap-1.5 text-xs text-gray-500"><input type="checkbox" checked={showTest} onChange={(e) => setShowTest(e.target.checked)} />Show test jobs ({testCount})</label>}
       </div>
 
@@ -199,7 +215,7 @@ export default function JobsPage() {
               <Th k="job">Job #</Th><Th k="customer">Customer</Th><Th>Job</Th><Th k="qty" className="text-right">Qty</Th><Th k="due">Due</Th><Th>Status</Th>{wip && <Th>Press</Th>}<Th>Waiting on</Th><Th>Payment</Th><Th>CSR</Th><Th>Rep</Th>
             </tr></thead>
             <tbody>
-              {rows.map((j) => (
+              {(showAll ? rows : rows.slice(0, 300)).map((j) => (
                 <tr key={j.id} className={`border-b border-gray-50 hover:bg-gray-50 ${j.test ? "opacity-60" : ""}`}>
                   <td className="whitespace-nowrap px-3 py-2"><Link href={`/dashboard/jobs/${j.id}`} className="font-mono text-xs font-medium text-brand-700 hover:underline">{j.jobNumber}</Link>{j.isTest && <span className="ml-1 rounded bg-yellow-300 px-1 text-[10px] font-bold text-yellow-900" title="TEST job (December test mode): never reaches invoicing, shipping, customers or the live team">TEST</span>}{(j.priority === "HIGH" || j.priority === "URGENT") && <span className="ml-1 rounded bg-red-100 px-1 text-[10px] font-semibold text-red-700">{j.priority}</span>}</td>
                   <td className="max-w-[180px] truncate px-3 py-2 text-gray-800">{j.companyName}</td>
@@ -225,6 +241,7 @@ export default function JobsPage() {
                   <td className="whitespace-nowrap px-3 py-2 text-gray-600">{j.salesRepName || "-"}</td>
                 </tr>
               ))}
+              {!showAll && rows.length > 300 && <tr><td colSpan={wip ? 11 : 10} className="py-3 text-center text-sm text-gray-600">Showing the first 300 of {rows.length.toLocaleString()}. Search or filter to narrow it, or <button type="button" onClick={() => setShowAll(true)} className="font-medium text-brand-700 underline">show all</button>.</td></tr>}
               {rows.length === 0 && <tr><td colSpan={wip ? 11 : 10} className="py-12 text-center text-gray-400">{visible.length === 0 ? (testCount ? "No real jobs yet. Tick \"Show test jobs\" to see the old test ones." : "No jobs yet.") : "No jobs match."}</td></tr>}
             </tbody>
           </table>

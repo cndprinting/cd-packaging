@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { NOT_FM_HISTORY } from "@/lib/fm-history";
 import { isScopedRep } from "@/lib/rep-scope";
 import { getSession } from "@/lib/session";
 
@@ -20,6 +21,7 @@ export async function GET(request: NextRequest) {
     }
 
     const jobs = await prisma.job.findMany({
+      where: { AND: [NOT_FM_HISTORY] },
       include: { order: { include: { company: true } } },
       orderBy: { dueDate: "asc" },
     });

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { IS_FM_HISTORY } from "@/lib/fm-history";
 import { currentRepScope } from "@/lib/rep-scope";
 import { getSession } from "@/lib/session";
 import { staffSession, denied } from "@/lib/api-guard";
@@ -14,7 +15,7 @@ export async function GET() {
 
     const sc = await currentRepScope(); // sales reps: own accounts only (11/24/26)
     const orders = await prisma.order.findMany({
-      where: sc ? { companyId: { in: sc.companyIds } } : undefined,
+      where: { ...(sc ? { companyId: { in: sc.companyIds } } : {}), NOT: { jobs: { some: IS_FM_HISTORY } } }, // 2026 FileMaker history is under Jobs, not here
       include: { company: true, items: true, jobs: true },
       orderBy: { createdAt: "desc" },
     });
