@@ -35,7 +35,8 @@ const INTERNAL = /^(c\s*&\s*d\b|godzilla$|wikoff test)/i; // C&D's own jobs and 
 const NEW_OWNER_NAMES = { "DAILY DOSE": "Suzanne" };
 // FileMaker names that are a customer Denise archived (so: flag it, don't re-add).
 const ARCHIVED_ALIASES = { "BGS Integrated Graphic Solutions, LLC": "Integrated Graphic Solutions", "BGS Integrated Graphics Solutions": "Integrated Graphic Solutions", "BURNT SUGAR COMEDY": "BURT SUGAR COMEDY" };
-const CURRENT = { suzanne: "Suzanne", lee: "Lee", barry: "Barry", bruce: "Bruce", grace: "Grace", albert: "Albert" };
+// Benjy 12/2/26: reps who left (Lee, Grace, Calum, James Rogers, Bill Serata...) and Jessica = House. Simon = Shimmie.
+const CURRENT = { suzanne: "Suzanne", barry: "Barry", bruce: "Bruce", albert: "Albert", simon: "Shimmie" };
 const repOf = (raw) => { const f = String(raw || "").trim().split(/\s+/)[0].toLowerCase(); return CURRENT[f] || null; };
 
 // FileMaker 2026 jobs: customer (col 1), order date (col 246), rep (col 418).
