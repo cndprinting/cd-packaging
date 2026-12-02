@@ -20,7 +20,7 @@ function tabFor(j: any) {
 }
 /** One plain line: what this job is waiting on right now. */
 function waitingFor(j: any, press: { cleared: boolean; waitingOn: string[] } | null, pdf: any, hard: any) {
-  if (isFmHistory(j)) return "Done in FileMaker";
+  if (isFmHistory(j)) return "Completed";
   if (DONE.includes(j.status)) return j.status === "INVOICED" ? "Invoiced" : j.status === "DELIVERED" ? "Delivered" : "Shipped";
   if (j.status === "PACKED") return "Shipping";
   if (PRESS_ON.includes(j.status)) return STEP_LABEL[j.status];

@@ -60,21 +60,12 @@ export default function JobsPage() {
   const [repFilter, setRepFilter] = useState("");
   const [productTypeFilter, setProductTypeFilter] = useState("");
   const [showTest, setShowTest] = useState(false);
-  // 2026 FileMaker history (Benjy 12/2/26): every 2026 job, loaded as completed. Off the working list until asked for.
+  // The 2026 jobs loaded from FileMaker are completed jobs (Benjy 12/2/26). There are thousands,
+  // so they load the first time someone opens DEL or All, not with the working list.
   const [historyCount, setHistoryCount] = useState(0);
   const [history, setHistory] = useState<Job[] | null>(null);
-  const [showHistory, setShowHistory] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [showAll, setShowAll] = useState(false);
-  const toggleHistory = async (on: boolean) => {
-    setShowHistory(on); setShowAll(false);
-    if (on) { setTab("all"); setSort({ key: "job", dir: -1 }); } else { setTab("wip"); setSort({ key: "due", dir: 1 }); }
-    if (on && !history) {
-      setHistoryLoading(true);
-      try { const d = await fetch("/api/jobs?history=1").then((r) => r.json()); setHistory(d.jobs || []); } catch { setHistory([]); }
-      setHistoryLoading(false);
-    }
-  };
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "due", dir: 1 });
   // Sales handoff + new job forms (Benjy 11/17)
   const [intake, setIntake] = useState<{ mode: "handoff" | "job"; prefill: IntakePrefill } | null>(null);
@@ -121,8 +112,15 @@ export default function JobsPage() {
     return () => clearTimeout(timeout);
   }, [search]);
 
-  const visible = useMemo(() => [...(jobs || []).filter((j) => showTest || !j.test), ...(showHistory ? history || [] : [])], [jobs, showTest, showHistory, history]);
-  const counts = useMemo(() => { const c: Record<string, number> = { all: visible.length, wip: visible.filter((j) => j.tab !== "DEL").length }; for (const j of visible) c[j.tab] = (c[j.tab] || 0) + 1; return c; }, [visible]);
+  const wantDone = tab === "DEL" || tab === "all";
+  useEffect(() => {
+    if (!wantDone || history || historyLoading || !historyCount) return;
+    setHistoryLoading(true);
+    fetch("/api/jobs?history=1").then((r) => r.json()).then((d) => setHistory(d.jobs || [])).catch(() => setHistory([])).finally(() => setHistoryLoading(false));
+  }, [wantDone, history, historyLoading, historyCount]);
+  useEffect(() => { setShowAll(false); }, [tab]);
+  const visible = useMemo(() => [...(jobs || []).filter((j) => showTest || !j.test), ...(history || [])], [jobs, showTest, history]);
+  const counts = useMemo(() => { const c: Record<string, number> = { all: visible.length, wip: visible.filter((j) => j.tab !== "DEL").length }; for (const j of visible) c[j.tab] = (c[j.tab] || 0) + 1; if (!history) { c.all += historyCount; c.DEL = (c.DEL || 0) + historyCount; } return c; }, [visible, history, historyCount]);
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = visible.filter((j) => {
@@ -152,7 +150,7 @@ export default function JobsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Jobs &amp; Job Tickets</h1>
-          <p className="text-sm text-gray-500">{rows.length} of {visible.length} jobs</p>
+          <p className="text-sm text-gray-500">{rows.length.toLocaleString()} of {(visible.length + (history ? 0 : historyCount)).toLocaleString()} jobs</p>
           {testMode && <p className="mt-1 rounded-md bg-yellow-100 px-2 py-1 text-xs text-yellow-900"><b>December test mode:</b> jobs you enter are TEST jobs. Try anything. They never reach invoicing, shipping, customers or the live team. FileMaker is still the real system until January 1.</p>}
         </div>
         <div className="flex gap-2">
@@ -184,7 +182,7 @@ export default function JobsPage() {
         <Select value={repFilter} onChange={(e) => setRepFilter(e.target.value)} options={[{ value: "", label: "All Salespeople" }, ...reps.map((r) => ({ value: r, label: r }))]} className="w-40" />
         <Select value={customerFilter} onChange={(e) => setCustomerFilter(e.target.value)} placeholder="All Customers" options={[{ value: "", label: "All Customers" }, ...customers.map((c) => ({ value: c, label: c }))]} className="w-44" />
         <Select value={productTypeFilter} onChange={(e) => setProductTypeFilter(e.target.value)} options={[{ value: "", label: "All Types" }, { value: "FOLDING_CARTON", label: "Folding Carton" }, { value: "COMMERCIAL_PRINT", label: "Commercial Print" }]} className="w-40" />
-        {historyCount > 0 && <label className="flex items-center gap-1.5 text-sm text-gray-700"><input type="checkbox" checked={showHistory} onChange={(e) => toggleHistory(e.target.checked)} />2026 FileMaker history ({historyCount.toLocaleString()}){historyLoading && <Loader2 className="h-3.5 w-3.5 animate-spin text-gray-400" />}</label>}
+        {historyLoading && <span className="flex items-center gap-1.5 text-xs text-gray-500"><Loader2 className="h-3.5 w-3.5 animate-spin" />Loading completed jobs</span>}
         {testCount > 0 && <label className="flex items-center gap-1.5 text-xs text-gray-500"><input type="checkbox" checked={showTest} onChange={(e) => setShowTest(e.target.checked)} />Show test jobs ({testCount})</label>}
       </div>
 
