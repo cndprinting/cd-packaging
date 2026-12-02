@@ -17,6 +17,7 @@ import pg from "pg";
 
 const [fmPath, csvPath] = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const APPLY = process.argv.includes("--apply");
+const REPORT = (process.argv.find((a) => a.startsWith("--report=")) || "").slice(9); // JSON of every 2026 customer, for Denise/Suzanne to confirm
 if (!fmPath || !csvPath || !process.env.DATABASE_URL) { console.error("usage: DATABASE_URL=... node scripts/customers-into-funnel.mjs <fm file> <customer csv> [--apply]"); process.exit(1); }
 
 const SUFFIXES = /\b(incorporated|inc|llc|l l c|ltd|limited|corp|corporation|co|company|pllc|pa|plc|lp|llp|the)\b/g;
@@ -30,6 +31,10 @@ const ALIASES = {
   "ROYAL ARUBA ALOE": "Aruba Aloe", "OPTIONS MEDICAL": "OPTIONS MEDICAL WEIGHT LOSS", "DDP Medical": "DDP Medical Supply", "BAYCARE / ST ANTHONY'S": "BAYCARE",
 };
 const INTERNAL = /^(c\s*&\s*d\b|godzilla$|wikoff test)/i; // C&D's own jobs and tests
+// Customers with 2026 jobs that aren't on the Customers list get added (Benjy 12/2/26): House unless he said otherwise.
+const NEW_OWNER_NAMES = { "DAILY DOSE": "Suzanne" };
+// FileMaker names that are a customer Denise archived (so: flag it, don't re-add).
+const ARCHIVED_ALIASES = { "BGS Integrated Graphic Solutions, LLC": "Integrated Graphic Solutions", "BGS Integrated Graphics Solutions": "Integrated Graphic Solutions", "BURNT SUGAR COMEDY": "BURT SUGAR COMEDY" };
 const CURRENT = { suzanne: "Suzanne", lee: "Lee", barry: "Barry", bruce: "Bruce", grace: "Grace", albert: "Albert" };
 const repOf = (raw) => { const f = String(raw || "").trim().split(/\s+/)[0].toLowerCase(); return CURRENT[f] || null; };
 
@@ -41,13 +46,14 @@ const aliasNorm = new Map(Object.entries(ALIASES).map(([a, b]) => [norm(a), norm
 for (const r of fmRows) {
   if (INTERNAL.test(r[1].trim())) continue;
   const k = aliasNorm.get(norm(r[1])) || norm(r[1]); if (!k) continue;
-  const e = fm.get(k) || { name: r[1].trim(), jobs: 0, reps: new Map(), last: null };
+  const e = fm.get(k) || { name: r[1].trim(), jobs: 0, reps: new Map(), last: null, fmReps: new Set(), addr: null };
+  if (String(r[418] || "").trim()) e.fmReps.add(String(r[418]).trim().replace(/\s+/g, " "));
   e.jobs++;
   const rep = String(r[418] || "").trim();
   const who = /^benjy/i.test(rep) || !rep ? "House" : repOf(rep);
   if (who) e.reps.set(who, (e.reps.get(who) || 0) + 1);
   const m = String(r[246] || "").match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-  if (m) { const d = new Date(+m[3], +m[1] - 1, +m[2]); if (!e.last || d > e.last) e.last = d; }
+  if (m) { const d = new Date(+m[3], +m[1] - 1, +m[2]); if (!e.last || d > e.last) { e.last = d; e.addr = { address: (r[2] || "").trim() || null, city: (r[21] || "").trim() || null, state: (r[441] || "").trim().slice(0, 20) || null, contact: (r[4] || "").trim() || null }; } }
   fm.set(k, e);
 }
 // C&D customer list: Company (col 1), Sales (col 15).
@@ -60,6 +66,10 @@ await c.connect();
 const host = new URL(process.env.DATABASE_URL).host;
 console.log(`${APPLY ? "APPLYING to" : "DRY RUN on"} ${host}`);
 const cos = (await c.query(`select id, name, city, state from "Company" where type = 'customer' and "isActive" and not "isTest"`)).rows;
+const NEW_OWNER = Object.fromEntries(Object.entries(NEW_OWNER_NAMES).map(([a, b]) => [norm(a), b]));
+const archived = new Map((await c.query(`select name, "archivedReason" from "Company" where type = 'customer' and not "isActive"`)).rows.map((x) => [norm(x.name), x]));
+for (const [a, b] of Object.entries(ARCHIVED_ALIASES)) if (archived.has(norm(b))) archived.set(norm(a), archived.get(norm(b)));
+const slugs = new Set((await c.query(`select slug from "Company"`)).rows.map((x) => x.slug));
 const leads = (await c.query(`select id, "companyName", "companyId", "pipelineStage", "ownerName", stage from "Lead"`)).rows;
 const contacts = (await c.query(`select "companyId", name, email, phone, "isPrimary" from "Contact" order by "isPrimary" desc, "createdAt" asc`)).rows;
 const firstContact = new Map(); for (const k of contacts) if (!firstContact.has(k.companyId)) firstContact.set(k.companyId, k);
@@ -90,13 +100,30 @@ for (const co of cos) {
   plan.push({ kind: "new", co, owner, stage, last: act?.last || null, contact: ct });
 }
 const fmMissing = [...fm.entries()].filter(([k]) => !fmMatched.has(k)).sort((a, b) => b[1].jobs - a[1].jobs);
+const fmArchived = fmMissing.filter(([k]) => archived.has(k));
+const toAdd = fmMissing.filter(([k]) => !archived.has(k)).map(([k, e]) => ({ k, e, owner: NEW_OWNER[k] || "House" }));
+// Every customer with 2026 jobs, with the owner it gets here, for the review list.
+if (REPORT) {
+  const ownerOf = new Map(plan.filter((p) => p.kind === "new").map((p) => [norm(p.co.name), p.owner]));
+  const existingOwner = new Map(leads.filter((l) => l.companyId).map((l) => [l.companyId, l.ownerName]));
+  const coByNorm = new Map(cos.map((x) => [norm(x.name), x]));
+  const rows = [...fm.entries()].map(([k, e]) => {
+    const co = coByNorm.get(k);
+    const status = co ? "On Customers list" : archived.has(k) ? `Archived by Denise (${archived.get(k).archivedReason || ""})` : "Added now (was missing)";
+    const owner = co ? (ownerOf.get(k) || existingOwner.get(co.id) || byName.get(k)?.ownerName || "") : archived.has(k) ? "" : (NEW_OWNER[k] || "House");
+    return { customer: co?.name || e.name, filemakerName: e.name, jobs: e.jobs, lastOrder: e.last ? e.last.toISOString().slice(0, 10) : "", filemakerRep: [...e.fmReps].join(", "), owner, status };
+  }).sort((a, b) => b.jobs - a.jobs);
+  fs.writeFileSync(REPORT, JSON.stringify(rows, null, 1));
+  console.log(`Report: ${rows.length} customers with 2026 jobs -> ${REPORT}`);
+}
 
 console.log(`Active customers: ${cos.length} (ordered in 2026: ${stats.ordered}, no 2026 orders: ${stats.notOrdered})`);
 console.log(`New funnel cards: ${stats.created}  by owner: ${JSON.stringify(stats.owner)}`);
 console.log(`Existing cards linked to their customer: ${stats.linked}; sub-status filled on ${stats.stageFilled}; left as is ${stats.kept}`);
 if (linkedOpen.length) console.log(`Customers that are also an open lead (left in their stage):\n  ${linkedOpen.join("\n  ")}`);
 console.log(`FileMaker 2026 customers NOT on the Customers list: ${fmMissing.length} (${fmMissing.reduce((s, [, e]) => s + e.jobs, 0)} jobs)`);
-for (const [, e] of fmMissing.slice(0, 40)) console.log(`  ${e.jobs}\t${e.name}`);
+console.log(`  archived by Denise (flag, not re-added): ${fmArchived.length} -> ${fmArchived.map(([, e]) => `${e.name} (${e.jobs})`).join(", ")}`);
+console.log(`  to add as customers: ${toAdd.length} (${toAdd.reduce((s, x) => s + x.e.jobs, 0)} jobs), owners ${JSON.stringify(toAdd.reduce((m, x) => ((m[x.owner] = (m[x.owner] || 0) + 1), m), {}))}`);
 
 if (APPLY) {
   await c.query("BEGIN");
@@ -112,6 +139,20 @@ if (APPLY) {
          values ($1,$2,$3,$4,$5,$6,$7,$8,'CUSTOMER',$9,$10,'customer_list',true,$11,now(),now())`,
         [id, p.co.name, p.co.id, p.co.city, p.co.state, p.contact?.name || null, p.contact?.email || null, p.contact?.phone || null, p.stage, p.owner,
          "[Godzilla 12/2/26] Added from C&D's customer list so every customer is in the funnel. Owner from the 2026 jobs, else the customer list's rep if still here, else House."]);
+    }
+    for (const { e, owner } of toAdd) {
+      const cid = "c" + crypto.randomBytes(12).toString("hex");
+      let slug = e.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "customer";
+      while (slugs.has(slug)) slug = `${slug}-${crypto.randomBytes(2).toString("hex")}`;
+      slugs.add(slug);
+      const a = e.addr || {};
+      await c.query(`insert into "Company" (id, name, slug, type, address, city, state, "isActive", "isTest", "createdAt", "updatedAt") values ($1,$2,$3,'customer',$4,$5,$6,true,false,now(),now())`, [cid, e.name, slug, a.address || null, a.city || null, a.state || null]);
+      if (a.contact) await c.query(`insert into "Contact" (id, "companyId", name, "isPrimary", "createdAt") values ($1,$2,$3,true,now())`, ["c" + crypto.randomBytes(12).toString("hex"), cid, a.contact]);
+      await c.query(
+        `insert into "Lead" (id, "companyName", "companyId", city, state, "contactName", "pipelineStage", stage, "ownerName", source, "agentHold", commentary, "createdAt", "updatedAt")
+         values ($1,$2,$3,$4,$5,$6,'CUSTOMER','Active',$7,'customer_list',true,$8,now(),now())`,
+        ["c" + crypto.randomBytes(12).toString("hex"), e.name, cid, a.city || null, a.state || null, a.contact || null, owner,
+         `[Godzilla 12/2/26] Had ${e.jobs} job(s) in FileMaker in 2026 but wasn't on the Customers list, so it was added (address/contact from the latest job). Owner ${owner} until Denise/Suzanne confirm.`]);
     }
     await c.query("COMMIT");
     console.log("Applied.");
