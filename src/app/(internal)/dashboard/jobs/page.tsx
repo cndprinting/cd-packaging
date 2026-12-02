@@ -42,8 +42,7 @@ const TABS: { key: string; label: string; hint: string }[] = [
   { key: "ASI", label: "ASI", hint: "ASI" },
   { key: "OUT", label: "OUT", hint: "Outside vendor" },
   { key: "COMP", label: "COMP", hint: "Complete, includes packed jobs on Shayla's list" },
-  // Benjy 12/2/26: finished jobs read "Completed" (Darrin's DEL), including every 2026 job loaded from FileMaker.
-  { key: "DEL", label: "Completed", hint: "Finished jobs: delivered, shipped or invoiced. Includes all 2026 jobs." },
+  { key: "DEL", label: "DEL", hint: "Delivered, includes shipped and invoiced jobs" },
   { key: "HLD", label: "HLD", hint: "On hold" },
   { key: "all", label: "All", hint: "" },
 ];
