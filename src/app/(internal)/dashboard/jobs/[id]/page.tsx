@@ -618,7 +618,7 @@ export default function JobDetailPage() {
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-2xl font-bold text-gray-900 truncate">{job.name}</h1>
-            <Badge className={getStatusColor(job.status)}>{(job as any).fmHistory ? "Completed" : getStatusLabel(job.status)}</Badge>
+            <Badge className={getStatusColor(job.status)}>{(job as any).fmHistory ? "DEL" : getStatusLabel(job.status)}</Badge>
             <Badge className={getPriorityColor(job.priority)}>{job.priority}</Badge>
             {job.productType && (
               <Badge className={job.productType === "FOLDING_CARTON" ? "bg-emerald-100 text-emerald-700" : "bg-sky-100 text-sky-700"}>
@@ -782,8 +782,8 @@ export default function JobDetailPage() {
       {(job as any).fmHistory ? (
         // 2026 FileMaker history (Benjy 12/2/26): the job was run in FileMaker, so the working panels don't apply.
         <Card className="border-gray-300 bg-gray-50 p-4">
-          <p className="text-sm font-semibold text-gray-900">Completed job</p>
-          <p className="mt-1 text-sm text-gray-700">This job is complete{(job as any).fmEntered ? ` (entered ${new Date((job as any).fmEntered).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })})` : ""}.{(job as any).quotedPrice ? ` Sell price $${Number((job as any).quotedPrice).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.` : " No sell price on file."} To run it again, use Duplicate / Reorder.</p>
+          <p className="text-sm font-semibold text-gray-900">DEL</p>
+          <p className="mt-1 text-sm text-gray-700">This job is delivered{(job as any).fmEntered ? ` (entered ${new Date((job as any).fmEntered).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })})` : ""}.{(job as any).quotedPrice ? ` Sell price $${Number((job as any).quotedPrice).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.` : " No sell price on file."} To run it again, use Duplicate / Reorder.</p>
         </Card>
       ) : (
       <WipBar jobId={job.id} onShowStages={() => setShowStages((v) => !v)} stagesOpen={showStages} />
