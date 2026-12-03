@@ -10,6 +10,7 @@
 // Printed on 11 x 17 ledger paper (Kelsey 11/20/26). Quote-request extras go on page 2.
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Loader2 } from "lucide-react";
 import { stockOut } from "@/lib/stock-out";
 
@@ -53,6 +54,16 @@ export default function PrintJobTicketPage() {
   const [pos, setPos] = useState<any[]>([]); // outside POs print in Vendor Information, like FileMaker (Carrie 12/1)
   useEffect(() => { fetch(`/api/purchase-orders?jobId=${jobId}`).then((r) => r.json()).then((x) => setPos((x.purchaseOrders || []).filter((p: any) => p.status !== "cancelled"))).catch(() => {}); }, [jobId]);
   const [loading, setLoading] = useState(true);
+  // Edit right on this screen (Carrie 12/3/26): she checks the whole ticket here before printing
+  // and was going back to the job page for every change. "Edit this ticket" turns the boxes
+  // into fields; each one saves when you leave it. Printing always prints the clean ticket.
+  const [edit, setEdit] = useState(false);
+  const [status, setStatus] = useState("");
+  useEffect(() => {
+    const off = () => flushSync(() => setEdit(false));
+    window.addEventListener("beforeprint", off);
+    return () => window.removeEventListener("beforeprint", off);
+  }, []);
   // ?copies=3: Kelsey prints three (two for Darrin, one of those for paper ordering, one for entering the job).
   const [copies, setCopies] = useState(1);
   useEffect(() => { const c = Number(new URLSearchParams(window.location.search).get("copies")); if (c > 1 && c <= 5) setCopies(c); }, []);
@@ -71,6 +82,47 @@ export default function PrintJobTicketPage() {
   if (!job) return <div style={{ padding: 40, fontFamily: "Arial" }}>Job not found</div>;
 
   const co = job.order?.company || {};
+
+  const save = async (patch: Record<string, unknown>) => {
+    setJob((j: any) => {
+      const next = { ...j, ...patch };
+      if (patch.customerNumber !== undefined && j.order?.company) next.order = { ...j.order, company: { ...j.order.company, customerNumber: patch.customerNumber } };
+      return next;
+    });
+    setStatus("Saving...");
+    try {
+      const r = await fetch(`/api/jobs/${jobId}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
+      const x = await r.json().catch(() => ({}));
+      setStatus(r.ok ? "Saved" : x.error || "That change did not save. Check your connection and try again.");
+    } catch { setStatus("That change did not save. Check your connection and try again."); }
+  };
+  const edStyle: React.CSSProperties = { width: "100%", boxSizing: "border-box", font: "inherit", fontWeight: 700, background: "#fff7c2", border: "1px solid #c99700", borderRadius: 2, padding: "0 2px", margin: 0, minHeight: 15, color: "#000", textTransform: "none" };
+  type XO = { kind?: "text" | "int" | "date" | "area"; rows?: number; raw?: any; style?: React.CSSProperties; onSave?: (v: string) => void; label?: string };
+  /** In edit mode an input for this field; otherwise what the ticket prints. */
+  const X = (field: string, shown: React.ReactNode, o: XO = {}): React.ReactNode => {
+    if (!edit) return shown;
+    const raw = o.raw !== undefined ? o.raw : job[field];
+    const val = o.kind === "date" ? (raw ? new Date(raw).toISOString().slice(0, 10) : "") : raw == null ? "" : String(raw);
+    const done = (v: string) => { if (v === val) return; if (o.onSave) o.onSave(v); else save({ [field]: o.kind === "int" ? v.replace(/[^0-9]/g, "") : v }); };
+    const label = o.label || field;
+    if (o.kind === "area") return <textarea key={`${field}:${val}`} className="ed" defaultValue={val} rows={o.rows || Math.max(3, val.split("\n").length)} aria-label={label} style={{ ...edStyle, resize: "vertical", display: "block", whiteSpace: "pre-wrap", ...o.style }} onBlur={(e) => done(e.target.value)} />;
+    return <input key={`${field}:${val}`} className="ed" type={o.kind === "date" ? "date" : "text"} inputMode={o.kind === "int" ? "numeric" : undefined} defaultValue={val} aria-label={label} style={{ ...edStyle, ...o.style }} onBlur={(e) => done(e.target.value)} />;
+  };
+  /** In edit mode a box or radio becomes clickable. */
+  const tog = (field: string, next?: unknown) => (edit ? { onClick: () => save({ [field]: next !== undefined ? next : !job[field] }), role: "button", title: "Click to change" } : {});
+  const tc = edit ? " tg" : "";
+  const nums = (v: string) => (v.match(/[\d.]+/g) || []).map(Number);
+  const hasLines = (job.lineItems || []).length > 0;
+  const hasRuns = (job.pressRuns || []).length > 0;
+  const stockBase = (): any[] => (Array.isArray(job.stockLines) && job.stockLines.length ? job.stockLines.map((r: any) => ({ ...r })) : job.stockDescription ? [{ size: job.runningSize || "", qty: "", description: job.stockDescription, detail: "" }] : []);
+  const saveStock = (i: number, key: string, v: string) => {
+    const rows = stockBase();
+    while (rows.length <= i) rows.push({ size: "", qty: "", description: "", detail: "" });
+    rows[i] = { ...rows[i], [key]: v };
+    while (rows.length && !["size", "qty", "description", "detail"].some((k) => String(rows[rows.length - 1][k] || "").trim())) rows.pop();
+    save({ stockLines: rows });
+  };
+  const saveBind = (k: string, v: string) => save({ binderyValues: { ...(job.binderyValues || {}), [k]: v } });
   const cod = job.paymentTerms === "cod";
   const ink = (f: any, b: any, v: any) => (/\d\s*\/\s*\d/.test(String(f || "")) && !b ? `${f}${v ? ` -${v}` : ""}` : f || b || v ? `${f || ""} / ${b || ""}${v ? ` -${v}` : ""}` : "");
   // Job description rows
@@ -115,19 +167,19 @@ export default function PrintJobTicketPage() {
       <table><tbody><tr>
         <td style={{ width: "62%", verticalAlign: "top", paddingTop: 4 }}>
           <div><span className="l">Job Ticket #</span> <span className="v" style={{ fontSize: 16, minWidth: 80 }}>{job.jobNumber}</span>{(job.isTest || /^QA-/i.test(job.jobNumber || "")) && <span style={{ marginLeft: 6, background: "#fde047", border: "1.5px solid #000", fontWeight: 900, fontSize: 13, padding: "0 6px" }}>TEST</span>}
-            <span className="l" style={{ marginLeft: 10 }}>Last Job #</span> <span className="v" style={{ minWidth: 60 }}>{job.lastJobNumber || ""}</span>
-            <span className="l" style={{ marginLeft: 10 }}>Rep job #</span> <span style={{ display: "inline-block", border: "1px solid #999", minWidth: 70, height: 16, verticalAlign: "bottom", fontWeight: 700, paddingLeft: 3 }}>{job.repJobNumber || ""}</span></div>
-          <div style={{ marginTop: 5, fontSize: 11, whiteSpace: "nowrap" }}>{JOB_TYPES.map(([k, l], i) => <span key={k}><span className={`rd ${(job.jobType || "NEW_ORDER") === k ? "on" : ""}`} style={i === 0 ? { marginLeft: 4 } : { marginLeft: 7 }} />{l}</span>)}</div>
+            <span className="l" style={{ marginLeft: 10 }}>Last Job #</span> <span className="v" style={{ minWidth: 60 }}>{X("lastJobNumber", job.lastJobNumber || "", { style: { width: 70 }, label: "Last job number" })}</span>
+            <span className="l" style={{ marginLeft: 10 }}>Rep job #</span> <span style={{ display: "inline-block", border: "1px solid #999", minWidth: 70, height: 16, verticalAlign: "bottom", fontWeight: 700, paddingLeft: 3 }}>{X("repJobNumber", job.repJobNumber || "", { style: { width: 66 }, label: "Rep job number" })}</span></div>
+          <div style={{ marginTop: 5, fontSize: 11, whiteSpace: "nowrap" }}>{JOB_TYPES.map(([k, l], i) => <span key={k}><span className={`rd ${(job.jobType || "NEW_ORDER") === k ? "on" : ""}${tc}`} style={i === 0 ? { marginLeft: 4 } : { marginLeft: 7 }} {...tog("jobType", k)} />{l}</span>)}</div>
         </td>
         <td style={{ width: "19%", verticalAlign: "top", textAlign: "center" }}>
           <table><tbody><tr><td className="l" style={{ textAlign: "center" }}>ENTERED</td><td className="l" style={{ textAlign: "center" }}>PROOF DATE</td></tr>
-            <tr><td style={{ border: "1px solid #999", height: 18, fontWeight: 700, fontSize: 13, textAlign: "center" }}>{d(job.enteredDate || job.createdAt)}</td><td style={{ border: "1px solid #999", fontWeight: 700, fontSize: 13, textAlign: "center" }}>{d(job.proofDate)}</td></tr></tbody></table>
+            <tr><td style={{ border: "1px solid #999", height: 18, fontWeight: 700, fontSize: 13, textAlign: "center" }}>{d(job.enteredDate || job.createdAt)}</td><td style={{ border: "1px solid #999", fontWeight: 700, fontSize: 13, textAlign: "center" }}>{X("proofDate", d(job.proofDate), { kind: "date", style: { fontSize: 10 }, label: "Proof date" })}</td></tr></tbody></table>
         </td>
         <td style={{ width: "19%", verticalAlign: "top", border: "1px solid #999", padding: 3 }}>
-          <div style={{ textAlign: "right" }}><span className="l">DUE</span> <span className="v" style={{ minWidth: 70 }}>{d(job.dueDate)}</span></div>
-          <div style={{ textAlign: "right" }}><span className="l">TIME</span> <span className="v" style={{ minWidth: 70 }}>{job.dueTime || ""}</span></div>
+          <div style={{ textAlign: "right" }}><span className="l">DUE</span> <span className="v" style={{ minWidth: 70 }}>{X("dueDate", d(job.dueDate), { kind: "date", style: { width: 118 }, label: "Due date" })}</span></div>
+          <div style={{ textAlign: "right" }}><span className="l">TIME</span> <span className="v" style={{ minWidth: 70 }}>{X("dueTime", job.dueTime || "", { style: { width: 90 }, label: "Due time" })}</span></div>
           <table style={{ marginTop: 2 }}><tbody><tr><td className="l" style={{ fontSize: 9 }}>PARTIAL QTY</td><td className="l" style={{ fontSize: 9 }}>PARTIAL Due</td></tr>
-            <tr><td style={{ border: "1px solid #999", height: 16, fontWeight: 700, fontSize: 11 }}>{num(job.partialQty)}</td><td style={{ border: "1px solid #999", fontWeight: 700, fontSize: 11 }}>{d(job.partialDue)}</td></tr></tbody></table>
+            <tr><td style={{ border: "1px solid #999", height: 16, fontWeight: 700, fontSize: 11 }}>{X("partialQty", num(job.partialQty), { kind: "int", label: "Partial quantity" })}</td><td style={{ border: "1px solid #999", fontWeight: 700, fontSize: 11 }}>{X("partialDue", d(job.partialDue), { kind: "date", style: { fontSize: 10 }, label: "Partial due" })}</td></tr></tbody></table>
         </td>
       </tr></tbody></table>
 
@@ -135,17 +187,17 @@ export default function PrintJobTicketPage() {
       <table style={{ marginTop: 2 }}><tbody>
         <tr>
           <td style={{ width: "46%" }}><div style={{ display: "flex" }}><span className="l" style={{ width: 52 }}>Customer</span><div className="dot" style={{ flex: 1 }}>{co.name}</div></div></td>
-          <td style={{ width: "27%" }}><div style={{ display: "flex" }}><span className="l" style={{ width: 42 }}>Contact</span><div className="dot" style={{ flex: 1 }}>{job.contactName || ""}</div></div></td>
+          <td style={{ width: "27%" }}><div style={{ display: "flex" }}><span className="l" style={{ width: 42 }}>Contact</span><div className="dot" style={{ flex: 1 }}>{X("contactName", job.contactName || "", { label: "Contact" })}</div></div></td>
           <td rowSpan={4} style={{ width: "27%", verticalAlign: "top", paddingLeft: 6 }}>
             <div style={{ display: "flex", gap: 6 }}>
-              <div style={{ flex: 1 }}><span className="l">Estimate No.</span><div className="dot">{job.estimateNumber || ""}</div>
-                <span className="l">Customer #</span><div className="dot">{co.customerNumber || ""}</div></div>
+              <div style={{ flex: 1 }}><span className="l">Estimate No.</span><div className="dot">{X("estimateNumber", job.estimateNumber || "", { label: "Estimate number" })}</div>
+                <span className="l">Customer #</span><div className="dot">{X("customerNumber", co.customerNumber || "", { raw: co.customerNumber || "", label: "Customer number" })}</div></div>
               <div style={{ background: "#d9d9d9", padding: 3, width: 120 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 3 }}><span className="l" style={{ fontWeight: 700, width: 32 }}>CSR</span><div style={{ background: "#fff", flex: 1, fontWeight: 700, fontSize: 13, padding: "1px 3px", textTransform: "uppercase" }}>{csr}</div></div>
                 <div style={{ display: "flex", alignItems: "center", gap: 3, marginTop: 3 }}><span className="l" style={{ fontWeight: 700, width: 32 }}>Sales</span><div style={{ background: "#fff", flex: 1, fontWeight: 700, fontSize: 13, padding: "1px 3px", textTransform: "uppercase" }}>{sales}</div></div>
               </div>
             </div>
-            <div style={{ display: "flex", gap: 4, marginTop: 2 }}><span className="l">Customer P.O.</span><div className="dot" style={{ flex: 1 }}>{job.customerPO || ""}</div></div>
+            <div style={{ display: "flex", gap: 4, marginTop: 2 }}><span className="l">Customer P.O.</span><div className="dot" style={{ flex: 1 }}>{X("customerPO", job.customerPO || "", { label: "Customer PO" })}</div></div>
           </td>
         </tr>
         <tr>
@@ -157,11 +209,11 @@ export default function PrintJobTicketPage() {
           <td><div style={{ display: "flex" }}><span className="l" style={{ width: 42 }}>Fax</span><div className="dot" style={{ flex: 1 }} /></div></td>
         </tr>
         <tr>
-          <td colSpan={2} style={{ fontSize: 12 }}><span className="l"># Pages</span> <span className="v" style={{ minWidth: 34 }}>{job.numPages || ""}</span>
-            <span className={`rd ${job.softCover ? "on" : ""}`} />Self Cover<span className={`rd ${job.plusCover ? "on" : ""}`} />Plus Cover
-            <span className="l" style={{ marginLeft: 24 }}>Bleeds</span><span className={`rd ${job.hasBleeds ? "on" : ""}`} />Yes<span className={`rd ${!job.hasBleeds ? "on" : ""}`} />No</td>
+          <td colSpan={2} style={{ fontSize: 12 }}><span className="l"># Pages</span> <span className="v" style={{ minWidth: 34 }}>{X("numPages", job.numPages || "", { kind: "int", style: { width: 44 }, label: "Number of pages" })}</span>
+            <span className={`rd ${job.softCover ? "on" : ""}${tc}`} {...tog("softCover")} />Self Cover<span className={`rd ${job.plusCover ? "on" : ""}${tc}`} {...tog("plusCover")} />Plus Cover
+            <span className="l" style={{ marginLeft: 24 }}>Bleeds</span><span className={`rd ${job.hasBleeds ? "on" : ""}${tc}`} {...tog("hasBleeds", true)} />Yes<span className={`rd ${!job.hasBleeds ? "on" : ""}${tc}`} {...tog("hasBleeds", false)} />No</td>
         </tr>
-        <tr><td colSpan={3}><div style={{ display: "flex" }}><span className="l" style={{ width: 52 }}>Job Title</span><div className="dot" style={{ width: "62%", fontSize: 13 }}>{job.name}</div></div></td></tr>
+        <tr><td colSpan={3}><div style={{ display: "flex" }}><span className="l" style={{ width: 52 }}>Job Title</span><div className="dot" style={{ width: "62%", fontSize: 13 }}>{X("name", job.name, { label: "Job title" })}</div></div></td></tr>
       </tbody></table>
 
       {/* ── Job description rows ── */}
@@ -172,13 +224,21 @@ export default function PrintJobTicketPage() {
             <td className="hd" style={{ textAlign: "left" }}>Quantity</td><td className="hd" style={{ textAlign: "left" }}>Job Description</td>
             <td className="hd" style={{ fontSize: 13 }}>Flat Size</td><td className="hd"><span style={{ fontSize: 9 }}>Finished Size</span><br /><span style={{ fontSize: 10 }}>Width&nbsp;&nbsp;&nbsp;&nbsp;Height</span></td>
             <td className="hd" style={{ textAlign: "left" }}>X / X &nbsp; Ink &nbsp;- Varnish</td>
-            <td style={{ background: "#fff", verticalAlign: "middle" }}><span style={{ border: "1px solid #999", display: "block", padding: "1px 4px", fontSize: 13, whiteSpace: "nowrap" }}><span className="box">{job.pressCheck ? "X" : ""}</span>Press Check</span></td>
+            <td style={{ background: "#fff", verticalAlign: "middle" }}><span style={{ border: "1px solid #999", display: "block", padding: "1px 4px", fontSize: 13, whiteSpace: "nowrap" }}><span className={`box${tc}`} {...tog("pressCheck")}>{job.pressCheck ? "X" : ""}</span>Press Check</span></td>
           </tr>
           {descRows.map((r, i) => (
             <tr key={i} className="g">
+              {edit && i === 0 && !hasLines ? <>
+                <td style={{ textAlign: "center" }}>{X("quantity", "", { kind: "int", label: "Quantity" })}</td>
+                <td style={{ whiteSpace: "normal", height: "auto" }}>{X("description", "", { raw: job.description || job.name || "", label: "Job description" })}</td>
+                <td>{X("flat", "", { raw: size(job.flatSizeWidth, job.flatSizeHeight), label: "Flat size, width X height", onSave: (v) => { const n = nums(v); save({ flatSizeWidth: n[0] ?? "", flatSizeHeight: n[1] ?? "" }); } })}</td>
+                <td>{X("fin", "", { raw: size(job.finishedWidth, job.finishedHeight), label: "Finished size, width X height", onSave: (v) => { const n = nums(v); save({ finishedWidth: n[0] ?? "", finishedHeight: n[1] ?? "" }); } })}</td>
+                <td>{X("inkFront", "", { label: "Ink" })}</td><td style={{ background: "#fff" }} />
+              </> : <>
               <td style={{ textAlign: "center" }}>{r ? num(r.qty) : ""}</td><td style={{ whiteSpace: "normal", height: "auto", wordBreak: "break-word", ...red(r?.desc) }}>{r?.desc || ""}</td>
               <td style={{ textAlign: "center" }}>{r?.flat || "x"}</td><td style={{ textAlign: "center" }}>{r?.fin || "X"}</td>
               <td>{r?.ink || <span style={{ fontWeight: 400 }}>&nbsp;&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;-</span>}</td><td style={{ background: "#fff" }} />
+              </>}
             </tr>
           ))}
         </tbody>
@@ -186,20 +246,20 @@ export default function PrintJobTicketPage() {
 
       {/* ── Proofs / MAILS / DIE# / Blanket / notes ── */}
       <table style={{ marginTop: 6 }}><tbody><tr>
-        <td style={{ width: "7%", verticalAlign: "top" }}><div className="l">Proofs</div>{[0, 1, 2].map((i) => <div key={i} className="dot" style={{ fontSize: 11 }}>{proofs[i] || ""}</div>)}</td>
+        <td style={{ width: "7%", verticalAlign: "top" }}><div className="l">Proofs</div>{edit ? X("proofsNote", "", { kind: "area", rows: 3, style: { fontSize: 11 }, label: "Proofs" }) : [0, 1, 2].map((i) => <div key={i} className="dot" style={{ fontSize: 11 }}>{proofs[i] || ""}</div>)}</td>
         <td style={{ width: "19%", verticalAlign: "top", background: "#ececec", padding: 2 }}>
           <table><tbody>
             <tr><td className="l" style={{ fontSize: 8, textAlign: "center" }}>MAILS</td><td className="l" style={{ fontSize: 8, textAlign: "center" }}>QTY</td><td className="l" style={{ fontSize: 8, textAlign: "center" }}>Drop CITY</td></tr>
-            <tr>{[job.mailDate, num(job.mailQty), job.mailDropCity].map((v, i) => <td key={i} style={{ background: "#fff", border: "1px solid #999", height: 16, fontSize: 10, fontWeight: 700 }}>{v || ""}</td>)}</tr>
-            <tr><td className="l" style={{ fontSize: 9 }}>Weight</td><td colSpan={2} style={{ background: "#fff", border: "1px solid #999", height: 16, fontSize: 10, fontWeight: 700 }}>{job.mailWeight || ""}</td></tr>
-            <tr><td className="l" style={{ fontSize: 9 }}>Postage</td><td colSpan={2} style={{ background: "#fff", border: "1px solid #999", height: 16, fontSize: 10, fontWeight: 700 }}>{job.mailPostage || ""}</td></tr>
+            <tr>{([["mailDate", job.mailDate, "Mail date"], ["mailQty", num(job.mailQty), "Mail quantity"], ["mailDropCity", job.mailDropCity, "Drop city"]] as [string, any, string][]).map(([f, v, lab], i) => <td key={i} style={{ background: "#fff", border: "1px solid #999", height: 16, fontSize: 10, fontWeight: 700 }}>{X(f, v || "", { kind: f === "mailQty" ? "int" : "text", label: lab })}</td>)}</tr>
+            <tr><td className="l" style={{ fontSize: 9 }}>Weight</td><td colSpan={2} style={{ background: "#fff", border: "1px solid #999", height: 16, fontSize: 10, fontWeight: 700 }}>{X("mailWeight", job.mailWeight || "", { label: "Mail weight" })}</td></tr>
+            <tr><td className="l" style={{ fontSize: 9 }}>Postage</td><td colSpan={2} style={{ background: "#fff", border: "1px solid #999", height: 16, fontSize: 10, fontWeight: 700 }}>{X("mailPostage", job.mailPostage || "", { label: "Postage" })}</td></tr>
           </tbody></table>
         </td>
         <td style={{ width: "10%", verticalAlign: "top", padding: "0 3px" }}>
-          <div style={{ display: "flex", border: "1px solid #999", height: 32 }}><span className="vt l" style={{ fontWeight: 700, fontSize: 9, borderLeft: "1px solid #999", padding: "0 1px" }}>DIE#</span><span style={{ fontWeight: 700, fontSize: 12, padding: 2 }}>{job.dieNumber || ""}</span></div>
-          <div style={{ border: "1px solid #999", marginTop: 2, height: 30, fontSize: 12, fontWeight: 700, padding: 2 }}><div className="l" style={{ fontSize: 8, textAlign: "center" }}>Blanket No.</div>{job.blanketNumber || ""}</div>
+          <div style={{ display: "flex", border: "1px solid #999", height: 32 }}><span className="vt l" style={{ fontWeight: 700, fontSize: 9, borderLeft: "1px solid #999", padding: "0 1px" }}>DIE#</span><span style={{ fontWeight: 700, fontSize: 12, padding: 2, flex: 1 }}>{X("dieNumber", job.dieNumber || "", { kind: "area", rows: 2, style: { fontSize: 11, minHeight: 26 }, label: "Die number" })}</span></div>
+          <div style={{ border: "1px solid #999", marginTop: 2, height: 30, fontSize: 12, fontWeight: 700, padding: 2 }}><div className="l" style={{ fontSize: 8, textAlign: "center" }}>Blanket No.</div>{X("blanketNumber", job.blanketNumber || "", { label: "Blanket number" })}</div>
         </td>
-        <td style={{ verticalAlign: "top" }}><Lines text={notes} min={4} /></td>
+        <td style={{ verticalAlign: "top" }}>{X("prepressNotes", <Lines text={notes} min={4} />, { kind: "area", rows: 4, label: "Pre-press notes" })}</td>
       </tr></tbody></table>
 
       {/* ── Stock / AA Charges / Vendor Information ── */}
@@ -208,7 +268,7 @@ export default function PrintJobTicketPage() {
         <tbody>
           <tr>
             <td className="hd" style={{ fontSize: 12 }}>Size</td><td className="hd" style={{ fontSize: 12 }}>Quantity</td>
-            <td className="hd" style={{ textAlign: "left", fontSize: 12 }}>Stock Description <b style={{ color: "#1d39a6", fontSize: 15 }}>FSC:</b> <span style={{ display: "inline-block", background: "#fff", width: "45%", height: 14, verticalAlign: "middle", fontWeight: 700, paddingLeft: 3 }}>{job.fscCertified ? "YES" : ""}</span></td>
+            <td className="hd" style={{ textAlign: "left", fontSize: 12 }}>Stock Description <b style={{ color: "#1d39a6", fontSize: 15 }}>FSC:</b> <span style={{ display: "inline-block", background: "#fff", width: "45%", height: 14, verticalAlign: "middle", fontWeight: 700, paddingLeft: 3 }}>{job.fscCertified ? "YES" : ""}</span>{edit && <button type="button" className="noprint" onClick={() => save({ fscCertified: !job.fscCertified })} style={{ marginLeft: 4, fontSize: 9, border: "1px solid #c99700", background: "#fff7c2", cursor: "pointer" }}>{job.fscCertified ? "Clear FSC" : "Mark FSC"}</button>}</td>
             <td className="hd" style={{ fontSize: 12 }}>AA Charges{job.aaCharges ? <><br /><b>${Number(job.aaCharges).toFixed(2)}</b></> : null}</td>
             <td className="hd" style={{ textAlign: "left", fontWeight: 700, fontSize: 12, background: "#fff", borderBottom: "1px solid #ccc" }}>Vendor Information</td>
           </tr>
@@ -216,11 +276,13 @@ export default function PrintJobTicketPage() {
             const row = i * 2 + k;
             return (
               <tr key={row} className="w">
-                <td style={{ textAlign: "center" }}>{k === 0 ? s?.size || "" : ""}</td>
-                <td style={{ textAlign: "center" }}>{k === 0 ? num(s?.qty) : ""}</td>
-                <td style={{ whiteSpace: "normal", height: "auto", wordBreak: "break-word", ...red(k === 0 ? s?.description : s?.detail) }}>{k === 0 ? s?.description || "" : s?.detail || ""}</td>
+                <td style={{ textAlign: "center" }}>{k === 0 ? X(`stock-size-${i}`, s?.size || "", { raw: stockBase()[i]?.size || "", label: `Stock ${i + 1} size`, onSave: (v) => saveStock(i, "size", v) }) : ""}</td>
+                <td style={{ textAlign: "center" }}>{k === 0 ? X(`stock-qty-${i}`, num(s?.qty), { raw: stockBase()[i]?.qty || "", label: `Stock ${i + 1} quantity`, onSave: (v) => saveStock(i, "qty", v) }) : ""}</td>
+                <td style={{ whiteSpace: "normal", height: "auto", wordBreak: "break-word", ...red(k === 0 ? s?.description : s?.detail) }}>{k === 0
+                  ? X(`stock-desc-${i}`, s?.description || "", { raw: stockBase()[i]?.description || "", label: `Stock ${i + 1} description`, onSave: (v) => saveStock(i, "description", v) })
+                  : X(`stock-detail-${i}`, s?.detail || "", { raw: stockBase()[i]?.detail || "", label: `Stock ${i + 1} second line`, onSave: (v) => saveStock(i, "detail", v) })}</td>
                 <td style={{ background: "#ececec", fontSize: 10, fontWeight: 400, borderBottom: k === 1 ? "2px solid #fff" : undefined }}>{i < 4 ? (k === 0 ? "Date:" : "Time:") : ""}</td>
-                {row === 0 && <td rowSpan={stock.length * 2} style={{ borderLeft: "1px solid #ccc", whiteSpace: "normal", verticalAlign: "top", fontSize: 11, padding: "2px 4px" }}>{vendor.join("\n").split(/\r?\n/).map((l, x) => <div key={x} style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", ...red(l) }}>{l}</div>)}</td>}
+                {row === 0 && <td rowSpan={stock.length * 2} style={{ borderLeft: "1px solid #ccc", whiteSpace: "normal", verticalAlign: "top", fontSize: 11, padding: "2px 4px" }}>{edit && X("vendorInfo", "", { kind: "area", rows: 3, style: { fontSize: 11, marginBottom: 3 }, label: "Vendor information" })}{(edit ? vendor.slice(job.vendorInfo ? 1 : 0) : vendor).join("\n").split(/\r?\n/).map((l, x) => <div key={x} style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", ...red(l) }}>{l}</div>)}</td>}
               </tr>
             );
           }))}
@@ -237,12 +299,20 @@ export default function PrintJobTicketPage() {
           </tr>
           {pressRows.map((r, i) => (
             <tr key={i} className="w">
+              {edit && i === 0 && !hasRuns ? <>
+                <td style={{ textAlign: "center" }}>{pressName(job.pressAssignment)}</td><td>{X("pressFormat", "", { label: "Form number or info" })}</td>
+                <td>{X("finalPressCount", "", { kind: "int", label: "Finish count" })}</td><td>{X("makeReadyCount", "", { kind: "int", label: "Make ready" })}</td>
+                <td>{X("runningSize", "", { label: "Running size" })}</td><td>{X("imposition", "", { label: "Imposition" })}</td>
+                <td>{X("numberUp", "", { kind: "int", label: "Number up" })}</td><td style={{ textAlign: "center" }}>{xx(job.inkFront, job.inkBack)}</td>
+                <td>{X("firstPassCount", "", { kind: "int", label: "First pass count" })}</td><td /><td>{X("pressmanInitials", "", { label: "Pressman initials" })}</td>
+              </> : <>
               <td style={{ textAlign: "center" }}>{r ? pressName(r.press) : ""}</td><td style={{ textAlign: "center" }}>{r?.formNumber || ""}</td>
               <td style={{ textAlign: "center" }}>{r ? num(r.finishCount) : ""}</td><td style={{ textAlign: "center" }}>{r ? num(r.makeReady) : ""}</td>
               <td style={{ textAlign: "center" }}>{r?.runningSize || ""}</td><td style={{ textAlign: "center" }}>{r?.imposition || ""}</td>
               <td style={{ textAlign: "center" }}>{r?.numberUp || ""}</td><td style={{ textAlign: "center" }}>{r ? xx(r.inkSpec) : ""}</td>
               <td style={{ textAlign: "center" }}>{r ? num(r.firstPassCount) : ""}</td><td style={{ textAlign: "center" }}>{r ? num(r.finalPressCount) : ""}</td><td style={{ textAlign: "center" }}>{r?.pressmanInitials || ""}</td>
-              <td style={{ border: 0, paddingLeft: 8, fontWeight: 400 }}>{BINDERY[i] && (() => { const [k, l, c] = BINDERY[i]; return <span style={{ display: "flex", alignItems: "center" }}><span className="box">{bOn(k, c) ? "X" : ""}</span><span style={{ width: 46, fontSize: 11.5 }}>{l}</span><span style={{ flex: 1, borderBottom: "1px solid #000", fontWeight: 700, fontSize: 10, textDecoration: bv[k] ? "underline" : undefined, whiteSpace: "normal", wordBreak: "break-word", lineHeight: 1.1, ...red(bv[k]) }}>{bv[k] || ""}</span></span>; })()}</td>
+              </>}
+              <td style={{ border: 0, paddingLeft: 8, fontWeight: 400 }}>{BINDERY[i] && (() => { const [k, l, c] = BINDERY[i]; return <span style={{ display: "flex", alignItems: "center" }}><span className={`box${c ? tc : ""}`} {...(c ? tog(c) : {})}>{bOn(k, c) ? "X" : ""}</span><span style={{ width: 46, fontSize: 11.5 }}>{l}</span><span style={{ flex: 1, borderBottom: "1px solid #000", fontWeight: 700, fontSize: 10, textDecoration: bv[k] && !edit ? "underline" : undefined, whiteSpace: "normal", wordBreak: "break-word", lineHeight: 1.1, ...red(bv[k]) }}>{X(`bind-${k}`, bv[k] || "", { raw: (job.binderyValues || {})[k] || (k === "other" ? bv.other || "" : ""), label: `${l} instructions`, onSave: (v) => saveBind(k, v) })}</span></span>; })()}</td>
             </tr>
           ))}
         </tbody>
@@ -251,9 +321,9 @@ export default function PrintJobTicketPage() {
       {/* ── Press + Bindery instructions ── */}
       <table style={{ marginTop: 6 }}><tbody><tr>
         <td style={{ width: "48%", verticalAlign: "top" }}><div className="l" style={{ fontSize: 11 }}>Press Instructions</div>
-          <div style={{ background: "#ffffc8", border: "1.5px solid #000", minHeight: 70 }}><Lines text={job.pressNotes} min={4} /></div></td>
+          <div style={{ background: "#ffffc8", border: "1.5px solid #000", minHeight: 70 }}>{X("pressNotes", <Lines text={job.pressNotes} min={4} />, { kind: "area", rows: 4, label: "Press instructions" })}</div></td>
         <td style={{ verticalAlign: "top", paddingLeft: 4 }}><div className="l" style={{ fontSize: 11 }}>Bindery Instructions</div>
-          <Lines text={job.binderyNotes} min={4} /></td>
+          {X("binderyNotes", <Lines text={job.binderyNotes} min={4} />, { kind: "area", rows: 4, label: "Bindery instructions" })}</td>
       </tr></tbody></table>
 
       {/* ── Samples / COD / Delivery ── */}
@@ -262,23 +332,23 @@ export default function PrintJobTicketPage() {
           {samples !== null && <div style={{ fontFamily: "'Arial Black', Arial, sans-serif", fontWeight: 900, fontSize: 17, textAlign: "center", lineHeight: 1.2 }}>MUST PUT <span style={{ fontSize: 26, WebkitTextStroke: "1px #000", color: "#bbb" }}>{samples || "__"}</span> SAMPLES<br />IN THIS JOB TICKET</div>}
           {cod && <div style={{ color: "#e00000", fontWeight: 900, fontStyle: "italic", fontSize: 64, lineHeight: 1, marginTop: 2 }}>COD</div>}
           {/* Invoicing instructions print here, like FileMaker (Carrie 12/2). */}
-          {job.invoiceInstructions && <div style={{ marginTop: 4 }}><Lines text={job.invoiceInstructions} lineStyle={{ fontSize: 11, minHeight: 14 }} /></div>}
-          <div style={{ marginTop: 4 }}><Lines text={job.generalNotes} min={2} upper={false} lineStyle={{ fontSize: 10.5, minHeight: 14 }} /></div>
+          {(job.invoiceInstructions || edit) && <div style={{ marginTop: 4 }}>{edit && <div className="l">Invoicing instructions</div>}{X("invoiceInstructions", <Lines text={job.invoiceInstructions} lineStyle={{ fontSize: 11, minHeight: 14 }} />, { kind: "area", rows: 2, style: { fontSize: 11 }, label: "Invoicing instructions" })}</div>}
+          <div style={{ marginTop: 4 }}>{edit && <div className="l">General notes</div>}{X("generalNotes", <Lines text={job.generalNotes} min={2} upper={false} lineStyle={{ fontSize: 10.5, minHeight: 14 }} />, { kind: "area", rows: 3, style: { fontSize: 10.5 }, label: "General notes" })}</div>
         </td>
         <td style={{ width: "21%", verticalAlign: "top", paddingLeft: 4 }}>
           <div style={{ display: "flex", fontSize: 10, color: "#555", textAlign: "center" }}><span style={{ width: "40%" }}>Delivery<br />QTY</span><span style={{ flex: 1, paddingTop: 11 }}>Packaging</span></div>
-          <table><tbody>{[0, 1, 2, 3].map((i) => <tr key={i}><td style={{ background: "#ececec", borderBottom: "1px solid #fff", borderRight: "1px solid #000", height: 16, width: "40%", fontWeight: 700, fontSize: 11, textAlign: "center" }}>{i === 0 ? num(job.deliveryQty) : ""}</td><td style={{ background: "#ececec", borderBottom: "1px solid #fff", fontWeight: 700, fontSize: 10 }}>{i === 0 ? job.deliveryPackaging || "" : ""}</td></tr>)}</tbody></table>
+          <table><tbody>{[0, 1, 2, 3].map((i) => <tr key={i}><td style={{ background: "#ececec", borderBottom: "1px solid #fff", borderRight: "1px solid #000", height: 16, width: "40%", fontWeight: 700, fontSize: 11, textAlign: "center" }}>{i === 0 ? X("deliveryQty", num(job.deliveryQty), { kind: "int", label: "Delivery quantity" }) : ""}</td><td style={{ background: "#ececec", borderBottom: "1px solid #fff", fontWeight: 700, fontSize: 10 }}>{i === 0 ? X("deliveryPackaging", job.deliveryPackaging || "", { label: "Packaging" }) : ""}</td></tr>)}</tbody></table>
           <div style={{ fontWeight: 900, fontStyle: "italic", fontSize: 13, marginTop: 4 }}>SAMPLES CHECKED</div>
           <div style={{ background: "#d9d9d9", border: "1px solid #000", height: 26, fontSize: 9, padding: 2 }}>By: {job.samplesChecked ? <b style={{ fontSize: 12 }}>✓</b> : ""}</div>
         </td>
         <td style={{ verticalAlign: "top", paddingLeft: 6 }}>
           <div className="l" style={{ fontSize: 11 }}>Delivery To:</div>
-          {[...deliveryTo, ...Array(Math.max(0, 6 - deliveryTo.length)).fill("")].map((l: string, i: number) => <div key={i} style={{ borderBottom: "1px solid #000", minHeight: 16, fontWeight: 700, fontSize: 12, textDecoration: l ? "underline" : undefined, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{l}</div>)}
+          {edit ? X("deliveryTo", "", { kind: "area", rows: 6, label: "Delivery to" }) : [...deliveryTo, ...Array(Math.max(0, 6 - deliveryTo.length)).fill("")].map((l: string, i: number) => <div key={i} style={{ borderBottom: "1px solid #000", minHeight: 16, fontWeight: 700, fontSize: 12, textDecoration: l ? "underline" : undefined, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{l}</div>)}
         </td>
       </tr>
       <tr><td colSpan={3} style={{ paddingTop: 4 }}><div style={{ display: "flex", gap: 6, alignItems: "flex-end" }}>
-        <div className="dot" style={{ flex: 2 }} /><span className="l" style={{ fontSize: 11 }}>Samples To</span><div className="dot" style={{ flex: 3, textTransform: "uppercase" }}>{job.samplesTo || ""}</div>
-        <span className="l" style={{ fontSize: 11 }}>QTY</span><div className="dot" style={{ width: 50 }}>{job.samplesQty || ""}</div>
+        <div className="dot" style={{ flex: 2 }} /><span className="l" style={{ fontSize: 11 }}>Samples To</span><div className="dot" style={{ flex: 3, textTransform: "uppercase" }}>{X("samplesTo", job.samplesTo || "", { label: "Samples to" })}</div>
+        <span className="l" style={{ fontSize: 11 }}>QTY</span><div className="dot" style={{ width: 50 }}>{X("samplesQty", job.samplesQty || "", { kind: "int", label: "Samples quantity" })}</div>
         <span style={{ fontSize: 11 }}><span className="box">{cod ? "X" : ""}</span>COD</span></div></td></tr>
       </tbody></table>
 
@@ -323,15 +393,23 @@ export default function PrintJobTicketPage() {
         .rd { display: inline-block; width: 11px; height: 11px; border: 1px solid #000; border-radius: 50%; margin: 0 3px 0 10px; vertical-align: -1px; position: relative; }
         .rd.on::after { content: ""; position: absolute; inset: 2px; background: #000; border-radius: 50%; }
         .vt { writing-mode: vertical-rl; transform: rotate(180deg); }
+        .tg { cursor: pointer; outline: 2px solid #c99700; outline-offset: 1px; }
+        .ed:focus { outline: 2px solid #15803d; background: #fff; }
+        .tk .dot:has(.ed), .tk .g td:has(.ed), .tk .w td:has(.ed) { overflow: visible; height: auto; }
       `}</style>
 
       <div className="noprint" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 0", borderBottom: "1px solid #ddd", marginBottom: 8 }}>
         <a href={`/dashboard/jobs/${jobId}`} style={{ color: "#15803d", fontSize: 14, textDecoration: "none" }}>&larr; Back to Job</a>
+        <button type="button" onClick={() => { setEdit((v) => !v); setStatus(""); }} aria-pressed={edit} style={{ background: edit ? "#fff7c2" : "#fff", color: "#000", padding: "8px 16px", borderRadius: 8, fontSize: 14, fontWeight: 700, border: "2px solid #c99700", cursor: "pointer" }}>{edit ? "Done editing" : "Edit this ticket"}</button>
         <span style={{ fontSize: 12, color: "#666" }}>Prints on 11 x 17 (ledger) · {copies === 1 ? <a href="?copies=3" style={{ color: "#15803d" }}>switch to 3 copies</a> : <>{copies} copies · <a href="?" style={{ color: "#15803d" }}>just 1</a></>}</span>
-        <button onClick={() => window.print()} style={{ background: "#15803d", color: "#fff", padding: "9px 22px", borderRadius: 8, fontSize: 14, fontWeight: 700, border: 0, cursor: "pointer" }}>{copies > 1 ? `Print ${copies} copies` : "Print Job Ticket"}</button>
+        <button onClick={() => { flushSync(() => setEdit(false)); window.print(); }} style={{ background: "#15803d", color: "#fff", padding: "9px 22px", borderRadius: 8, fontSize: 14, fontWeight: 700, border: 0, cursor: "pointer" }}>{copies > 1 ? `Print ${copies} copies` : "Print Job Ticket"}</button>
       </div>
 
-      {Array.from({ length: copies }, (_, n) => <div key={n} ref={n === 0 ? sheetRef : undefined} style={n < copies - 1 ? { breakAfter: "page", pageBreakAfter: "always" } : undefined}>{sheet}</div>)}
+      {edit && <div className="noprint" style={{ background: "#fff7c2", border: "1px solid #c99700", borderRadius: 6, padding: "6px 10px", marginBottom: 8, fontSize: 12.5 }}>
+        <b>Editing.</b> Type in any yellow box, or click a round or square box to check it. Each change saves when you click out of the box. {status && <b role="status" style={{ color: /did not save|already exists|can't/i.test(status) ? "#b00000" : "#15803d" }}>{status}</b>}
+        {(hasLines || hasRuns) && <div style={{ marginTop: 2, color: "#444" }}>{hasLines && hasRuns ? "Version rows and press runs" : hasLines ? "Version rows" : "Press runs"} are changed on the job page. Customer address and phone are changed on the customer.</div>}
+      </div>}
+      {Array.from({ length: edit ? 1 : copies }, (_, n) => <div key={n} ref={n === 0 ? sheetRef : undefined} style={n < (edit ? 1 : copies) - 1 ? { breakAfter: "page", pageBreakAfter: "always" } : undefined}>{sheet}</div>)}
 
       {/* ── Page 2: quote-request extras (not on the FileMaker ticket) ── */}
       {qr && (() => {
