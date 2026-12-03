@@ -708,7 +708,6 @@ The lead stays open in the pipeline — you're just telling Godzilla a human has
             </span>
           );
         })()}
-        <Input placeholder="Search company, market, owner, city, notes…" value={search} onChange={(e) => setSearch(e.target.value)} className="h-8 w-64 text-xs" />
         <Dropdown label="Who" all="All" allCount={inStage.length} selected={modeF} onChange={setModeF}
           options={MODE_FILTERS.map((m) => ({ key: m.key, label: m.label, count: f.mode[m.key] || 0 }))} />
         {showOriginToggle && (
@@ -733,6 +732,8 @@ The lead stays open in the pipeline — you're just telling Godzilla a human has
           <Dropdown label="State" all="All" allCount={inStage.length} single selected={stateF ? new Set([stateF]) : new Set()} onChange={(x) => setStateF([...x][0] || "")}
             options={f.states.map((st) => ({ key: st, label: st, count: inStage.filter((l) => (l.state || "").trim().toUpperCase() === st).length }))} />
         )}
+        {/* Benjy 12/2/26: search sits after the last filter (State), where it is easier to spot */}
+        <Input placeholder="Search company, market, owner, city, notes…" aria-label="Search the pipeline" value={search} onChange={(e) => setSearch(e.target.value)} className="h-8 w-72 border-gray-400 text-xs" />
         {anyFilter && (
           <button type="button" onClick={() => { setModeF(new Set()); setTypeF(new Set()); setRegionF(new Set()); setOwnerF(new Set()); setStateF(""); setSubF(new Set()); setContactF(new Set()); setTierF(new Set()); setIndustry(""); setOriginF(""); }}
             className="text-xs text-gray-500 hover:text-gray-800 hover:underline">Clear all</button>
