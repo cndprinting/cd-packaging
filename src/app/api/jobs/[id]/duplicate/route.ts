@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { nextJobNumber } from "@/lib/job-number";
 import { repJobGuard } from "@/lib/rep-scope";
 import { getSession } from "@/lib/session";
 import { isTester } from "@/lib/test-mode";
@@ -45,10 +46,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const existingOrderCollision = await prisma.order.findUnique({ where: { orderNumber: candidateOrder } });
     const orderNumber = existingOrderCollision ? `ORD-${ts}` : candidateOrder;
 
-    const jobCount = await prisma.job.count();
-    const candidateJob = `PKG-2026-${String(jobCount + 100).padStart(3, "0")}`;
-    const existingJobCollision = await prisma.job.findUnique({ where: { jobNumber: candidateJob } });
-    const jobNumber = wanted || (existingJobCollision ? `PKG-2026-${ts}` : candidateJob);
+    const jobNumber = wanted || await nextJobNumber(prisma);
 
     // Create new order linked to the same company
     const newOrder = await prisma.order.create({

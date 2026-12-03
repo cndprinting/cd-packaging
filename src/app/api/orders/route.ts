@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { nextJobNumber } from "@/lib/job-number";
 import { IS_FM_HISTORY } from "@/lib/fm-history";
 import { currentRepScope } from "@/lib/rep-scope";
 import { getSession } from "@/lib/session";
@@ -67,10 +68,9 @@ export async function POST(request: NextRequest) {
 
     // Create jobs for each item
     if (items && Array.isArray(items)) {
-      const jobCount = await prisma.job.count();
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
-        const jobNumber = `PKG-2026-${String(jobCount + i + 100).padStart(3, "0")}`;
+        const jobNumber = await nextJobNumber(prisma);
         await prisma.job.create({
           data: {
             jobNumber, orderId: order.id, name: item.name || `Item ${i + 1}`,

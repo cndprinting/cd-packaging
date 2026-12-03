@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { nextJobNumber } from "@/lib/job-number";
 import { repScope, repSeesQuote } from "@/lib/rep-scope";
 import { AR_STANDALONE } from "@/lib/ar";
 import { getSession } from "@/lib/session";
@@ -518,14 +519,12 @@ export async function PUT(request: NextRequest) {
       if (quote && !quote.parentQuoteId) {
         // Generate unique job and order numbers using timestamp to avoid collisions
         const ts = Date.now().toString().slice(-6);
-        const jobCount = await prisma.job.count();
-        const jobNumber = `PKG-2026-${String(jobCount + 200).padStart(3, "0")}`;
+        const jobNumber = await nextJobNumber(prisma);
         const orderCount = await prisma.order.count();
         const orderNumber = `ORD-${String(orderCount + 30000).padStart(5, "0")}`;
 
         // Verify uniqueness, fall back to timestamp if collision
-        const existingJob = await prisma.job.findUnique({ where: { jobNumber } });
-        const finalJobNumber = existingJob ? `PKG-2026-${ts}` : jobNumber;
+        const finalJobNumber = jobNumber;
         const existingOrder = await prisma.order.findUnique({ where: { orderNumber } });
         const finalOrderNumber = existingOrder ? `ORD-${ts}` : orderNumber;
 

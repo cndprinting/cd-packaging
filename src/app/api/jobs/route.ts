@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { nextJobNumber } from "@/lib/job-number";
 import { repScope, jobWhere } from "@/lib/rep-scope";
 import { getSession } from "@/lib/session";
 import { DEFAULT_TERMS, JOBS_LIVE_SINCE, TERMS, TERMS_SET_ROLES, draftDepositInvoice, setCustomerTerms, tellAccounting } from "@/lib/press-gate";
@@ -139,12 +140,6 @@ export async function GET(req: NextRequest) {
   }
 }
 
-async function nextJobNumber(prisma: any) {
-  const prefix = `PKG-${new Date().getFullYear()}-`;
-  const rows = await prisma.job.findMany({ where: { jobNumber: { startsWith: prefix } }, select: { jobNumber: true } });
-  const max = rows.reduce((m: number, r: any) => { const n = Number(String(r.jobNumber).slice(prefix.length)); return Number.isInteger(n) && n > m && n < 100000 ? n : m; }, 99);
-  return `${prefix}${String(max + 1).padStart(3, "0")}`;
-}
 
 // Create a job (Benjy 11/17). The customer comes from the Customers list (no
 // retyped names), or a new customer is set up from the billing info. The CSR may
@@ -201,7 +196,7 @@ export async function POST(request: NextRequest) {
     let jobNumber = t(b.jobNumber, 40).toUpperCase();
     if (jobNumber) {
       if (await prisma.job.findUnique({ where: { jobNumber }, select: { id: true } })) return NextResponse.json({ error: `Job ${jobNumber} already exists` }, { status: 409 });
-    } else jobNumber = await nextJobNumber(prisma);
+    } else jobNumber = await nextJobNumber(prisma, { digital: !!b.digital }); // 2027 on: FileMaker-style number, "-D" when the CSR ticks digital
 
     const orderCount = await prisma.order.count();
     const order = await prisma.order.create({ data: {

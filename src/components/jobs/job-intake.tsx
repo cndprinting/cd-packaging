@@ -16,7 +16,7 @@ export type IntakePrefill = Partial<{
   newCustomer: boolean; billingContact: string; billingEmail: string; billingPhone: string; billingAddress: string; taxExempt: boolean;
   estimateNumber: string; estimateFileName: string; jobName: string; specs: string; quantity: string; quotedPrice: string; productType: string;
   customerPO: string; dueDate: string; salesRepId: string; artworkStatus: string; artworkNotes: string; paymentTerms: string;
-  deliveryAddress: string; shippingNotes: string; specialNotes: string; jobNumber: string;
+  deliveryAddress: string; shippingNotes: string; specialNotes: string; jobNumber: string; digital: boolean;
 }>;
 
 const money = (n: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(n);
@@ -29,7 +29,7 @@ export function JobIntake({ mode, prefill = {}, onClose, onDone }: { mode: "hand
     quantity: prefill.quantity || "", quotedPrice: prefill.quotedPrice || "", productType: prefill.productType || "FOLDING_CARTON", customerPO: prefill.customerPO || "",
     dueDate: prefill.dueDate || "", salesRepId: prefill.salesRepId || "", artworkStatus: prefill.artworkStatus || "", artworkNotes: prefill.artworkNotes || "",
     paymentTerms: prefill.paymentTerms || "", saveTerms: false, deliveryAddress: prefill.deliveryAddress || prefill.customerAddress || "", shippingNotes: prefill.shippingNotes || "", specialNotes: prefill.specialNotes || "",
-    jobNumber: prefill.jobNumber || "", priority: "NORMAL", estimatedHours: "", hardProof: "internal", saveProof: false, // Kelsey 11/20: hard proofs are checked internally unless the customer wants to see them
+    jobNumber: prefill.jobNumber || "", digital: false, priority: "NORMAL", estimatedHours: "", hardProof: "internal", saveProof: false, // Kelsey 11/20: hard proofs are checked internally unless the customer wants to see them
   });
   const [proofOnFile, setProofOnFile] = useState<string | null>(null);
   const [reps, setReps] = useState<Rep[]>([]);
@@ -116,7 +116,7 @@ ${line}` : line }));
         const notes = [f.artworkNotes && `Artwork: ${f.artworkNotes}`, f.specialNotes && `Special instructions: ${f.specialNotes}`].filter(Boolean).join("\n");
         r = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
           name: f.jobName, description: f.jobName, estimateSpecs: f.specs, quantity: f.quantity, dueDate: f.dueDate || null, priority: f.priority, productType: f.productType,
-          estimatedHours: f.estimatedHours || null, jobNumber: f.jobNumber || null, estimateNumber: f.estimateNumber, customerPO: f.customerPO,
+          estimatedHours: f.estimatedHours || null, jobNumber: f.jobNumber || null, digital: f.digital, estimateNumber: f.estimateNumber, customerPO: f.customerPO,
           quotedPrice: f.quotedPrice, salesRepId: f.salesRepId || null, paymentTerms: f.paymentTerms || null, saveTerms: f.saveTerms || !onFile?.terms, artworkStatus: f.artworkStatus || null,
           hardProof: f.hardProof || null, saveProof: f.saveProof || !proofOnFile,
           deliveryTo: [f.deliveryAddress, f.shippingNotes && `Shipping: ${f.shippingNotes}`].filter(Boolean).join("\n"), generalNotes: notes,
@@ -210,7 +210,8 @@ ${line}` : line }));
               <label className="col-span-2 block"><span className="text-gray-600">Anything else agreed with the customer</span><textarea value={f.specialNotes} onChange={(e) => set("specialNotes", e.target.value)} rows={2} className={areaCls} /></label>
               <label className="block"><span className="text-gray-600">Sales rep</span><select value={f.salesRepId} onChange={(e) => set("salesRepId", e.target.value)} className={inputCls}><option value="">{mode === "handoff" ? "Me" : "None / house"}</option>{reps.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
               {mode === "job" && <>
-                <label className="block"><span className="text-gray-600">Job # <span className="text-gray-400">(FileMaker #, or blank)</span></span><Input value={f.jobNumber} onChange={(e) => set("jobNumber", e.target.value)} autoComplete="off" /></label>
+                <label className="block"><span className="text-gray-600">Job # <span className="text-gray-400">(FileMaker # through Dec 31; from January leave blank for the next number)</span></span><Input value={f.jobNumber} onChange={(e) => set("jobNumber", e.target.value)} autoComplete="off" />
+                  <span className="mt-1 flex items-center gap-1.5 text-xs text-gray-700"><input type="checkbox" checked={f.digital} onChange={(e) => set("digital", e.target.checked)} />Digital press job (adds -D to the number Godzilla assigns)</span></label>
                 <label className="block"><span className="text-gray-600">Priority</span><select value={f.priority} onChange={(e) => set("priority", e.target.value)} className={inputCls}><option value="LOW">Low</option><option value="NORMAL">Normal</option><option value="HIGH">High</option><option value="URGENT">Urgent</option></select></label>
                 <label className="block"><span className="text-gray-600">Estimated hours <span className="text-gray-400">(optional)</span></span><Input value={f.estimatedHours} onChange={(e) => set("estimatedHours", e.target.value)} inputMode="decimal" /></label>
               </>}

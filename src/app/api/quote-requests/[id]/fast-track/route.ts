@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { nextJobNumber } from "@/lib/job-number";
 import { getSession } from "@/lib/session";
 
 // Fast-track a quote request into a placeholder job, bypassing the estimator.
@@ -44,10 +45,7 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
     const existingOrder = await prisma.order.findUnique({ where: { orderNumber: candidateOrder } });
     const orderNumber = existingOrder ? `ORD-${ts}` : candidateOrder;
 
-    const jobCount = await prisma.job.count();
-    const candidateJob = `PKG-2026-${String(jobCount + 100).padStart(3, "0")}`;
-    const existingJob = await prisma.job.findUnique({ where: { jobNumber: candidateJob } });
-    const jobNumber = existingJob ? `PKG-2026-${ts}` : candidateJob;
+    const jobNumber = await nextJobNumber(prisma);
 
     const order = await prisma.order.create({
       data: {
