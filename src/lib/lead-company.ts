@@ -56,13 +56,13 @@ export function archivedMessage(c: { name: string; archivedReason?: string | nul
 const slugify = (s: string) => s.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "customer";
 
 /** Link a lead to its customer record, creating the record only if no match exists. */
-export async function linkLeadToCompany(prisma: any, lead: { id: string; companyName: string; companyId?: string | null; website?: string | null; endMarket?: string | null }) {
+export async function linkLeadToCompany(prisma: any, lead: { id: string; companyName: string; companyId?: string | null; website?: string | null; endMarket?: string | null; city?: string | null; state?: string | null }) {
   if (lead.companyId) return lead.companyId;
   let company = await findCompanyByName(prisma, lead.companyName);
   if (!company) {
     let slug = slugify(lead.companyName);
     if (await prisma.company.findUnique({ where: { slug } })) slug = `${slug}-${Date.now().toString().slice(-4)}`;
-    company = await prisma.company.create({ data: { name: lead.companyName, slug, type: "customer", website: lead.website || null, industry: lead.endMarket || null } });
+    company = await prisma.company.create({ data: { name: lead.companyName, slug, type: "customer", website: lead.website || null, industry: lead.endMarket || null, city: lead.city || null, state: lead.state || null } });
   }
   await prisma.lead.update({ where: { id: lead.id }, data: { companyId: company.id } });
   // Prototypes asked for on the lead belong to the customer now too.
@@ -70,6 +70,24 @@ export async function linkLeadToCompany(prisma: any, lead: { id: string; company
   // The lead's files belong to the customer now (Benjy 8/5).
   await prisma.attachment.updateMany({ where: { leadId: lead.id, companyId: null }, data: { companyId: company.id } });
   return company.id as string;
+}
+
+// The other direction (Benjy 12/3/26): every card on the Customer tab has a record in
+// the Customers module. Moving a card there already links it; this catches a card that
+// got to Customer another way (a script, a failed link) the next time the funnel loads.
+// A card whose customer already has a card, or is archived, is left for a person.
+export async function linkCustomerCards(prisma: any) {
+  const loose = await prisma.lead.findMany({ where: { pipelineStage: "CUSTOMER", companyId: null }, select: { id: true, companyName: true, companyId: true, website: true, endMarket: true, city: true, state: true }, take: 25 });
+  for (const l of loose) {
+    try {
+      const co: any = await findCompanyByName(prisma, l.companyName);
+      if (co) {
+        if (co.isActive === false) continue;
+        if (await prisma.lead.findFirst({ where: { companyId: co.id }, select: { id: true } })) continue;
+      }
+      await linkLeadToCompany(prisma, l);
+    } catch (e) { console.error("[Godzilla] link customer card failed", l.companyName, e); }
+  }
 }
 
 // One customer list (Benjy 12/2/26): every active customer has its card on the

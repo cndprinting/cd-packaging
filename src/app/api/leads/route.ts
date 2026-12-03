@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { leadMode, leadStage, leadType, leadRegion, leadOrigin, isStalled } from "@/lib/lead-view";
 import { validateField, normalizeField, VALIDATED_FIELDS, type FieldName } from "@/lib/lead-validate";
-import { linkLeadToCompany, similarRecords, normCompany, keyWord, findCompanyByName, archivedMessage, ensureCustomerCards } from "@/lib/lead-company";
+import { linkLeadToCompany, similarRecords, normCompany, keyWord, findCompanyByName, archivedMessage, ensureCustomerCards, linkCustomerCards } from "@/lib/lead-company";
 
 // Sales pipeline API (Benjy 6/26) — proprietary CRM, gated by the per-user
 // pipelineAccess flag (not a role). Managers (Benjy/Nitay/Albert) see all.
@@ -43,6 +43,7 @@ export async function GET(request: NextRequest) {
   // payload down ~75%. intakeRaw is selected only because the lead-type
   // derivation needs it, then stripped from the response below.
   try { await ensureCustomerCards(prisma); } catch (e) { console.error("[Godzilla] customer cards sync failed", e); }
+  try { await linkCustomerCards(prisma); } catch (e) { console.error("[Godzilla] customer card link failed", e); }
   const rows = await prisma.lead.findMany({
     // Always A-Z by company (Benjy + Simon 10/21): ordering by activity
     // reshuffled the list every day, so cold callers lost their place.
