@@ -197,7 +197,7 @@ async function nextNumber(prisma: any): Promise<string> {
 /**
  * Called by the Stripe webhook for a website order's Checkout session (metadata.webOrder = "flex").
  * Safe to call more than once for the same session: Stripe repeats events.
- *   payment_status "paid"            -> lead + paid invoice + notices
+ *   payment_status "paid"            -> lead + paid invoice + CSR queue item + notices
  *   anything else (a bank transfer that has not settled yet) -> lead only, marked as settling
  */
 export async function completeWebOrder(prisma: any, s: any): Promise<{ ref: string; state: string; invoiceNumber?: string; leadId?: string }> {
@@ -269,6 +269,32 @@ export async function completeWebOrder(prisma: any, s: any): Promise<{ ref: stri
   });
   await prisma.invoice.update({ where: { id: inv.id }, data: { stripeSessionId: s.id, stripePaymentId: s.payment_intent || null } }).catch(() => {});
 
+  // 2b. The CSR queue (Benjy 11/23/26): the order waits there like any won job, marked paid online, so the
+  // CSR creates the job ticket the usual way. Once per order. When the ticket is created the paid invoice
+  // above is attached to the job (linkWebOrderInvoice), so no deposit invoice is drafted on top of it.
+  let queued = false;
+  try {
+    const key = `web:${ref}`;
+    if (!(await prisma.jobHandoff.findUnique({ where: { sourceMsgId: key } }))) {
+      const co = company ? await prisma.company.findFirst({ where: { name: { equals: company, mode: "insensitive" } }, select: { id: true } }) : null;
+      await prisma.jobHandoff.create({ data: {
+        status: "submitted", source: "website", sourceMsgId: key, leadId: lead.id, companyId: co?.id || null, customerName: customer,
+        submittedByName: "Website checkout", estimateNumber: `Web ${ref}`.slice(0, 60), jobName: what.slice(0, 200),
+        specs: lines.map(([k, v]) => `${k}: ${v}`).join("\n").slice(0, 4000),
+        quantity: spec ? Math.round(Number(spec.args.quantity)) : null, quotedPrice: subtotal,
+        productType: "FLEXIBLE_PACKAGING",
+        artworkStatus: m.fileUrl ? "ready" : "coming",
+        artworkNotes: m.fileUrl ? `Proof approved by the customer on the website: ${m.fileUrl}` : "No file came with the order. Ask the customer for print-ready artwork.",
+        newCustomer: !co, billingContact: name || null, billingEmail: email || null, billingPhone: phone || null,
+        billingAddress: m.shipTo ? `${m.shipTo} (delivery address; confirm billing address)`.slice(0, 500) : null,
+        taxExempt: false, paymentTerms: "prepaid", deliveryAddress: (m.shipTo || "See the lead").slice(0, 500),
+        shippingNotes: "Shipping was NOT charged at checkout. Bill freight when the order ships.",
+        specialNotes: `PAID IN FULL ONLINE on ${when}: invoice ${inv.invoiceNumber}, ${money(total)}, reference ${ref}. Do not send a deposit invoice.${m.notes ? ` Customer note: ${m.notes}` : ""}`.slice(0, 2000),
+      } });
+      queued = true;
+    }
+  } catch (e) { console.error("[Godzilla WEB ORDER] could not add the order to the CSR queue:", e); }
+
   // 3. Notices. A failed email never undoes a paid order.
   const money2 = [["Order total", money(total)], ...(taxAmount ? [["Florida sales tax (included)", money(taxAmount)] as [string, string]] : []),
     [method === "card" ? "Charged to card (with 3% surcharge)" : "Paid by bank transfer", money(charged || total)]] as [string, string][];
@@ -280,8 +306,36 @@ export async function completeWebOrder(prisma: any, s: any): Promise<{ ref: stri
        <p>${esc(name)}${email ? ` · ${esc(email)}` : ""}${phone ? ` · ${esc(phone)}` : ""}${m.shipTo ? `<br>Ship to: ${esc(m.shipTo)}` : ""}${m.notes ? `<br>Customer note: ${esc(m.notes)}` : ""}</p>
        <p>${m.fileUrl ? `<a href="${esc(m.fileUrl)}">Artwork the customer uploaded</a>` : "No artwork came with the order. Someone needs to ask the customer for print-ready files."}</p>
        <p>The price is agreed and paid, so this skips quoting: the next step is the proof. Shipping was not charged and is billed when the order ships. Jessica is not working this lead.</p>
-       <p><a href="${BASE_URL}/dashboard/pipeline">Open the pipeline</a></p>`) });
+       <p>${queued ? `It is in the <a href="${BASE_URL}/dashboard/csr-queue">CSR queue</a>, marked paid online, waiting for a job ticket.` : "It could NOT be added to the CSR queue automatically. Someone needs to enter the job by hand."} <a href="${BASE_URL}/dashboard/pipeline">Open the pipeline</a></p>`) });
   } catch (e) { console.error("[Godzilla WEB ORDER] owner notice failed:", e); }
+  // The CSRs, the same way they hear about any job waiting for a ticket.
+  if (queued) {
+    try {
+      const csrs = await prisma.user.findMany({ where: { role: "CSR", isActive: true }, select: { email: true } });
+      const to = csrs.map((u: any) => u.email).filter(Boolean);
+      if (to.length) {
+        const { agentSend } = await import("@/lib/agent/agent");
+        await agentSend({ to, subject: `New job to enter (paid online): ${customer}, ${what}`, body: wrap(
+          `<p><strong>${esc(customer)}</strong> ordered on the website and paid in full. It is in the CSR queue, ready for a job ticket.</p>
+           ${table(lines)}
+           <p>Invoice ${esc(inv.invoiceNumber)} is already paid, so no deposit invoice is needed. Shipping was not charged: it is billed when the order ships.</p>
+           <p><a href="${BASE_URL}/dashboard/csr-queue">Open the CSR queue</a></p>`) });
+      }
+    } catch (e) { console.error("[Godzilla WEB ORDER] CSR notice failed:", e); }
+  }
+  // Accounting: where this paid invoice came from, and that there is nothing to do on it.
+  try {
+    const acct = await prisma.user.findMany({ where: { role: "ACCOUNTING", isActive: true }, select: { email: true } });
+    const to = acct.map((u: any) => u.email).filter(Boolean);
+    if (to.length) {
+      const { sendEmail } = await import("@/lib/email/graph-client");
+      await sendEmail({ from: AR_FROM, to, subject: `Website order paid: ${customer}, invoice ${inv.invoiceNumber}, ${money(total)}`, body: wrap(
+        `<p><strong>${esc(customer)}</strong> ordered on the website and paid in full at checkout. Invoice <strong>${esc(inv.invoiceNumber)}</strong> was created already paid, with the Stripe payment on it. There is nothing to approve, send or collect.</p>
+         ${table([["Order", what], ...money2, ["Website reference", ref]])}
+         <p>Shipping was not charged at checkout. It still needs to be billed when the order ships.</p>
+         <p><a href="${BASE_URL}/dashboard/invoices">Open Invoices</a> (website orders carry a "Website" tag)</p>`) });
+    }
+  } catch (e) { console.error("[Godzilla WEB ORDER] accounting notice failed:", e); }
   if (email) {
     try {
       const { sendEmail } = await import("@/lib/email/graph-client");
@@ -295,6 +349,19 @@ export async function completeWebOrder(prisma: any, s: any): Promise<{ ref: stri
     } catch (e) { console.error("[Godzilla WEB ORDER] customer receipt failed:", e); }
   }
   return { ref, state: "recorded", invoiceNumber: inv.invoiceNumber, leadId: lead.id };
+}
+
+/** Called when a CSR creates the job ticket from a CSR-queue item. If the item is a paid website order, its
+ *  paid invoice is attached to the new job (and to the customer record), so the job shows as paid and the
+ *  usual deposit invoice is NOT drafted on top of it. Does nothing for every other kind of queue item. */
+export async function linkWebOrderInvoice(prisma: any, handoffId: string, job: { id: string; orderId?: string | null }, companyId?: string | null): Promise<string | null> {
+  const h = await prisma.jobHandoff.findUnique({ where: { id: handoffId }, select: { source: true, sourceMsgId: true } });
+  if (!h || h.source !== "website" || !String(h.sourceMsgId || "").startsWith("web:")) return null;
+  const ref = String(h.sourceMsgId).slice(4);
+  const inv = await prisma.invoice.findFirst({ where: { createdBy: "Website checkout", description: { startsWith: `Online order ${ref} ` }, jobId: null, status: { not: "cancelled" } } });
+  if (!inv) return null;
+  await prisma.invoice.update({ where: { id: inv.id }, data: { jobId: job.id, orderId: job.orderId || null, companyId: inv.companyId || companyId || null } });
+  return inv.invoiceNumber;
 }
 
 /** A bank transfer that failed after the order was placed. */
