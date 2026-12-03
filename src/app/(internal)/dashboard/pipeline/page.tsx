@@ -994,10 +994,6 @@ The lead stays open in the pipeline — you're just telling Godzilla a human has
                         <a href={`/dashboard/csr-queue?handoff=1&leadId=${encodeURIComponent(l.id)}${(l as any).companyId ? `&companyId=${encodeURIComponent((l as any).companyId)}` : ""}&customer=${encodeURIComponent(l.companyName || "")}&contact=${encodeURIComponent(l.contactName || "")}&email=${encodeURIComponent(l.contactEmail || "")}`}
                           className="w-fit rounded-md bg-brand-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-brand-700">Won it? Send to CSR</a>
                       )}
-                      {/* Benjy 12/2/26: the customer's jobs, one click from the open card */}
-                      {l.pipelineStage === "CUSTOMER" && l.companyId && (
-                        <Link href={`/dashboard/customers/${l.companyId}#jobs`} className="w-fit rounded-md border border-brand-600 px-2 py-1 text-[11px] font-medium text-brand-700 hover:bg-brand-50">View jobs (open and past)</Link>
-                      )}
                       {/* Outreach + agent skip live here too (Benjy 9/23): the
                           Summary view hides the Outreach column, and the skip
                           switch must never be more than one click away. */}
@@ -1030,6 +1026,13 @@ The lead stays open in the pipeline — you're just telling Godzilla a human has
                       </label>
                         </div>
                       </div>
+                      {/* Benjy 12/2/26: the customer's jobs get their own strip, one click to the customer page */}
+                      {l.pipelineStage === "CUSTOMER" && l.companyId && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-3 rounded-md border border-brand-200 bg-brand-50/60 px-3 py-2">
+                          <div><span className="text-sm font-semibold text-gray-900">Jobs</span><span className="ml-2 text-xs text-gray-600">Open and past jobs for this customer, with dates and prices.</span></div>
+                          <Link href={`/dashboard/customers/${l.companyId}#jobs`} className="rounded-md bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700">View jobs</Link>
+                        </div>
+                      )}
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-3">
                         {/* Company name is editable here (Albert via Benjy 10/6): typos and renamed companies. */}
                         {([["companyName", "Company name"], ["website", "Website"], ["city", "City"]] as const).map(([f, label]) => {
