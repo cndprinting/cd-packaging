@@ -937,7 +937,7 @@ The lead stays open in the pipeline — you're just telling Godzilla a human has
                         ))}
                       </select>
                       {l.pipelineStage === "CUSTOMER" && (l.companyId
-                        ? <Link href={`/dashboard/customers`} className="text-xs text-brand-600 hover:underline inline-flex items-center gap-1"><Link2 className="h-3 w-3" />Customer</Link>
+                        ? <Link href={`/dashboard/customers/${l.companyId}#jobs`} title="Open, past and current jobs for this customer" className="text-xs text-brand-600 hover:underline inline-flex items-center gap-1"><Link2 className="h-3 w-3" />Jobs</Link>
                         : <button onClick={() => convert(l.id)} className="text-xs text-brand-600 hover:underline">Link customer</button>)}
                     </div>
                   </td>

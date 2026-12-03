@@ -33,9 +33,14 @@ interface CompanyDetail {
   activeJobs: number;
   totalOrders: number;
   totalQuotes: number;
+  lastOrder?: string | null;
+  jobs?: CustJob[];
   contacts: { id: string; name: string; email: string | null; phone: string | null; title: string | null }[];
   orders: { id: string; orderNumber: string; status: string; priority: string; dueDate: string | null; createdAt: string; totalAmount: number | null; jobs: { id: string; jobNumber: string; name: string; status: string; quantity: number }[] }[];
 }
+
+interface CustJob { id: string; jobNumber: string; name: string; quantity: number; price: number | null; entered: string | null; due: string | null; open: boolean; status: string }
+const mdy = (d: string | null | undefined) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "2-digit", day: "2-digit", year: "2-digit" }) : "");
 
 interface Quote {
   id: string;
@@ -115,8 +120,8 @@ export default function CustomerDetailPage() {
           <p className="text-xs text-gray-500">Total Revenue</p>
         </Card>
         <Card className="p-4 text-center">
-          <p className="text-2xl font-bold text-gray-900">{company.totalOrders}</p>
-          <p className="text-xs text-gray-500">Orders</p>
+          <p className="text-2xl font-bold text-gray-900">{mdy(company.lastOrder) || "-"}</p>
+          <p className="text-xs text-gray-500">Last order</p>
         </Card>
         <Card className="p-4 text-center">
           <p className="text-2xl font-bold text-gray-900">{company.totalJobs}</p>
@@ -124,13 +129,16 @@ export default function CustomerDetailPage() {
         </Card>
         <Card className="p-4 text-center">
           <p className="text-2xl font-bold text-green-600">{company.activeJobs}</p>
-          <p className="text-xs text-gray-500">Active Jobs</p>
+          <p className="text-xs text-gray-500">Open jobs</p>
         </Card>
         <Card className="p-4 text-center">
           <p className="text-2xl font-bold text-blue-600">{company.totalQuotes}</p>
           <p className="text-xs text-gray-500">Quotes</p>
         </Card>
       </div>
+
+      {/* Jobs: open ones, then the history, right under the numbers (Benjy 12/2/26) */}
+      <CustomerJobs jobs={company.jobs || []} />
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         {/* Company Info */}
@@ -223,49 +231,11 @@ export default function CustomerDetailPage() {
         </Card>
       )}
 
-      {/* Orders & Jobs */}
-      {company.orders.length > 0 && (
-        <Card>
-          <CardHeader><CardTitle className="text-base flex items-center gap-2"><Package className="h-4 w-4 text-brand-600" /> Orders & Jobs</CardTitle></CardHeader>
-          <CardContent>
-            <div className="space-y-4">
-              {company.orders.map((order) => (
-                <div key={order.id} className="border border-gray-200 rounded-lg p-4">
-                  <div className="flex items-center justify-between mb-3">
-                    <div className="flex items-center gap-3">
-                      <Link href={`/dashboard/orders/${order.id}`} className="font-mono font-medium text-brand-600 hover:underline">{order.orderNumber}</Link>
-                      <Badge className={getStatusColor(order.status)}>{getStatusLabel(order.status)}</Badge>
-                    </div>
-                    <span className="text-sm text-gray-500">{formatDate(order.createdAt)}</span>
-                  </div>
-                  {order.jobs.length > 0 && (
-                    <div className="space-y-1">
-                      {order.jobs.map((job) => (
-                        <Link key={job.id} href={`/dashboard/jobs/${job.id}`} className="flex items-center justify-between py-1.5 px-3 bg-gray-50 rounded hover:bg-gray-100 transition-colors">
-                          <div className="flex items-center gap-3">
-                            <span className="font-mono text-xs text-gray-500">{job.jobNumber}</span>
-                            <span className="text-sm text-gray-900">{job.name}</span>
-                          </div>
-                          <div className="flex items-center gap-3">
-                            <span className="text-xs text-gray-500">{job.quantity.toLocaleString()} units</span>
-                            <Badge className={`${getStatusColor(job.status)} text-[10px]`}>{getStatusLabel(job.status)}</Badge>
-                          </div>
-                        </Link>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
       {/* Die Inventory */}
       <DieInventory customerName={company.name} />
 
       {/* Empty state */}
-      {company.orders.length === 0 && quotes.length === 0 && (
+      {(company.jobs || []).length === 0 && quotes.length === 0 && (
         <Card className="p-8 text-center">
           <Clock className="h-10 w-10 text-gray-300 mx-auto mb-3" />
           <p className="text-gray-500">No orders or quotes yet for this customer</p>
@@ -326,6 +296,63 @@ function DieInventory({ customerName }: { customerName: string }) {
             ))}
           </TableBody>
         </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
+
+// A customer's jobs in one compact table: open jobs first, then every past job, newest
+// first. 15 rows show until "Show all"; the box searches job number and job name.
+function CustomerJobs({ jobs }: { jobs: CustJob[] }) {
+  const [q, setQ] = useState("");
+  const [all, setAll] = useState(false);
+  useEffect(() => { if (jobs.length && window.location.hash === "#jobs") document.getElementById("jobs")?.scrollIntoView({ block: "start" }); }, [jobs.length]);
+  if (!jobs.length) return null;
+  const open = jobs.filter((j) => j.open);
+  const t = q.trim().toLowerCase();
+  const past = jobs.filter((j) => !j.open && (!t || j.jobNumber.toLowerCase().includes(t) || (j.name || "").toLowerCase().includes(t)));
+  const pastTotal = jobs.length - open.length;
+  const shown = all || t ? past : past.slice(0, 15);
+  const money = (n: number | null) => (n == null ? "-" : `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  const Table = ({ rows }: { rows: CustJob[] }) => (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead className="border-b border-gray-100 text-left text-xs uppercase tracking-wide text-gray-500">
+          <tr><th className="px-3 py-2">Job #</th><th className="px-3 py-2">Job</th><th className="px-3 py-2 text-right">Qty</th><th className="px-3 py-2">Entered</th><th className="px-3 py-2">Due</th><th className="px-3 py-2 text-right">Price</th><th className="px-3 py-2">Status</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((j) => (
+            <tr key={j.id} className="border-b border-gray-50 hover:bg-gray-50">
+              <td className="whitespace-nowrap px-3 py-1.5"><Link href={`/dashboard/jobs/${j.id}`} className="font-mono text-xs font-medium text-brand-700 hover:underline">{j.jobNumber}</Link></td>
+              <td className="max-w-[420px] truncate px-3 py-1.5"><Link href={`/dashboard/jobs/${j.id}`} className="text-gray-900 hover:underline">{j.name}</Link></td>
+              <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-gray-700">{(j.quantity || 0).toLocaleString()}</td>
+              <td className="whitespace-nowrap px-3 py-1.5 text-gray-700">{mdy(j.entered)}</td>
+              <td className="whitespace-nowrap px-3 py-1.5 text-gray-700">{mdy(j.due) || "-"}</td>
+              <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-gray-700">{money(j.price)}</td>
+              <td className="whitespace-nowrap px-3 py-1.5"><span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs font-medium text-gray-700">{j.status}</span></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+  return (
+    <Card id="jobs" className="scroll-mt-20">
+      <CardHeader><CardTitle className="text-base flex items-center gap-2"><Package className="h-4 w-4 text-brand-600" /> Jobs</CardTitle></CardHeader>
+      <CardContent className="space-y-5">
+        <div>
+          <p className="mb-1 text-sm font-semibold text-gray-900">Open jobs ({open.length})</p>
+          {open.length ? <Table rows={open} /> : <p className="text-sm text-gray-500">No open jobs.</p>}
+        </div>
+        <div>
+          <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-semibold text-gray-900">Past jobs ({pastTotal.toLocaleString()})</p>
+            {pastTotal > 15 && <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search job # or job name" aria-label="Search this customer's past jobs" className="h-8 w-64 rounded-md border border-gray-300 px-2 text-sm" />}
+          </div>
+          {pastTotal === 0 ? <p className="text-sm text-gray-500">No past jobs.</p> : past.length === 0 ? <p className="text-sm text-gray-500">No past jobs match.</p> : <Table rows={shown} />}
+          {!all && !t && past.length > 15 && <button type="button" onClick={() => setAll(true)} className="mt-2 text-sm font-medium text-brand-700 hover:underline">Show all {past.length.toLocaleString()}</button>}
+        </div>
       </CardContent>
     </Card>
   );

@@ -33,6 +33,16 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     const totalRevenue = company.orders.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
     const totalJobs = company.orders.reduce((sum, o) => sum + o.jobs.length, 0);
     const activeJobs = company.orders.reduce((sum, o) => sum + o.jobs.filter(j => j.status !== "DELIVERED" && j.status !== "INVOICED").length, 0);
+    // One flat list of this customer's jobs for the page (Benjy 12/2/26): open ones first, then history.
+    const DONE = ["SHIPPED", "DELIVERED", "INVOICED"];
+    const day = (d: Date | null | undefined) => (d ? d.toISOString().split("T")[0] : null);
+    const jobs = company.orders.flatMap((o) => o.jobs.filter((j) => !j.isTest).map((j) => ({
+      id: j.id, jobNumber: j.jobNumber, name: j.name, quantity: j.quantity, price: j.quotedPrice ?? null,
+      entered: day(j.enteredDate || j.createdAt), due: day(j.dueDate), open: !DONE.includes(j.status),
+      // Darrin's words: DEL once it is delivered, his WIP status while it is open, New before he routes it.
+      status: DONE.includes(j.status) ? "DEL" : j.status === "PACKED" ? "COMP" : j.routeStatus || "New",
+    }))).sort((a, b) => (b.entered || "").localeCompare(a.entered || ""));
+    const lastOrder = jobs[0]?.entered || null;
 
     return NextResponse.json({
       company: {
@@ -42,6 +52,8 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
         activeJobs,
         totalOrders: company.orders.length,
         totalQuotes: quotes.length,
+        orders: [], // the page uses the flat job list now; thousands of order rows are not sent
+        jobs, lastOrder,
       },
       quotes: quotes.map(q => ({
         id: q.id,
