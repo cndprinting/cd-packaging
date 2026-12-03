@@ -34,13 +34,17 @@ const BINDERY: [string, string, string][] = [
 ];
 const JOB_TYPES: [string, string][] = [["NEW_ORDER", "New Order"], ["EXACT_REPRINT", "Exact Reprint"], ["REPRINT_WITH_CHANGES", "Reprint With Changes"], ["REPRINT_NEW_FILE", "Reprint New File Supplied"]];
 
-// Notes anywhere: every line prints and wraps (nothing cut off); a line that starts with ** prints red.
+// Notes anywhere: every line prints and wraps (nothing cut off). A line that starts with ** prints red,
+// one that starts with ## prints large, **## (or ##**) does both (Carrie 12/3/26: color and size of type).
+const MARK = /^\s*(\*\*|##)+\s*/;
+const isRed = (l: string) => /^\s*(##)?\*\*/.test(l);
+const isBig = (l: string) => /^\s*(\*\*)?##/.test(l);
 function Lines({ text, min = 0, lineStyle, upper = true }: { text?: string | null; min?: number; lineStyle?: React.CSSProperties; upper?: boolean }) {
   const lines = String(text || "").split(/\r?\n/);
   while (lines.length < min) lines.push("");
-  return <>{lines.map((l, i) => <div key={i} style={{ borderBottom: "1px dotted #333", minHeight: 17, fontWeight: 700, fontSize: 12, paddingLeft: 2, whiteSpace: "pre-wrap", wordBreak: "break-word", textTransform: upper ? "uppercase" : undefined, color: /^\s*\*\*/.test(l) ? "#d00000" : undefined, ...lineStyle }}>{l}</div>)}</>;
+  return <>{lines.map((l, i) => <div key={i} style={{ borderBottom: "1px dotted #333", minHeight: 17, fontWeight: 700, fontSize: 12, paddingLeft: 2, whiteSpace: "pre-wrap", wordBreak: "break-word", textTransform: upper ? "uppercase" : undefined, color: isRed(l) ? "#d00000" : undefined, ...lineStyle, ...(isBig(l) ? { fontSize: 17, minHeight: 23 } : {}) }}>{l.replace(MARK, "")}</div>)}</>;
 }
-const red = (t: any) => (/^\s*\*\*/.test(String(t || "")) ? { color: "#d00000" } : {});
+const red = (t: any) => ({ ...(isRed(String(t || "")) ? { color: "#d00000" } : {}), ...(isBig(String(t || "")) ? { fontSize: 16 } : {}) });
 
 export default function PrintJobTicketPage() {
   const { id: jobId } = useParams<{ id: string }>();

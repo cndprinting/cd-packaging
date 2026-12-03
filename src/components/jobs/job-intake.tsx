@@ -5,7 +5,7 @@
 //                  be sent until her checklist is complete.
 //  mode "job":     a CSR enters the job (fresh, or from a sales handoff).
 // Either way it can start from Mary's estimate: AI reads it and fills the form.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, X, CheckCircle2, Circle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,7 +16,7 @@ export type IntakePrefill = Partial<{
   newCustomer: boolean; billingContact: string; billingEmail: string; billingPhone: string; billingAddress: string; taxExempt: boolean;
   estimateNumber: string; estimateFileName: string; jobName: string; specs: string; quantity: string; quotedPrice: string; productType: string;
   customerPO: string; dueDate: string; salesRepId: string; artworkStatus: string; artworkNotes: string; paymentTerms: string;
-  deliveryAddress: string; shippingNotes: string; specialNotes: string; jobNumber: string; digital: boolean;
+  deliveryAddress: string; shippingNotes: string; specialNotes: string; jobNumber: string; digital: boolean; pressCheck?: boolean;
 }>;
 
 const money = (n: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(n);
@@ -29,7 +29,7 @@ export function JobIntake({ mode, prefill = {}, onClose, onDone }: { mode: "hand
     quantity: prefill.quantity || "", quotedPrice: prefill.quotedPrice || "", productType: prefill.productType || "FOLDING_CARTON", customerPO: prefill.customerPO || "",
     dueDate: prefill.dueDate || "", salesRepId: prefill.salesRepId || "", artworkStatus: prefill.artworkStatus || "", artworkNotes: prefill.artworkNotes || "",
     paymentTerms: prefill.paymentTerms || "", saveTerms: false, deliveryAddress: prefill.deliveryAddress || prefill.customerAddress || "", shippingNotes: prefill.shippingNotes || "", specialNotes: prefill.specialNotes || "",
-    jobNumber: prefill.jobNumber || "", digital: false, priority: "NORMAL", estimatedHours: "", hardProof: "internal", saveProof: false, // Kelsey 11/20: hard proofs are checked internally unless the customer wants to see them
+    jobNumber: prefill.jobNumber || "", digital: false, pressCheck: false, priority: "NORMAL", estimatedHours: "", hardProof: "internal", saveProof: false, // Kelsey 11/20: hard proofs are checked internally unless the customer wants to see them
   });
   const [proofOnFile, setProofOnFile] = useState<string | null>(null);
   const [reps, setReps] = useState<Rep[]>([]);
@@ -40,6 +40,27 @@ export function JobIntake({ mode, prefill = {}, onClose, onDone }: { mode: "hand
   // The customer's terms on file (Benjy 11/18): they fill in the job; sales can't change them.
   const [onFile, setOnFile] = useState<{ terms: string | null; by: string | null; at: string | null } | null>(null);
   const set = (k: keyof typeof f, v: unknown) => setF((p) => ({ ...p, [k]: v }));
+  // Carrie 12/3/26: she lost a nearly finished job three times when the form closed. What is
+  // typed is now kept on this computer until the job is entered, and comes back when the
+  // form is opened again. Clicking outside the form no longer closes it.
+  const draftKey = `gz-job-draft:${mode}:${prefill.handoffId || prefill.leadId || "new"}`;
+  const [restored, setRestored] = useState<string | null>(null);
+  const loadedDraft = useRef(false);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(draftKey);
+      if (raw) { const d = JSON.parse(raw); if (d?.f && (d.f.jobName || d.f.customerName || d.f.specs)) { setF((p) => ({ ...p, ...d.f })); setRestored(d.at || ""); } }
+    } catch {}
+    loadedDraft.current = true;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!loadedDraft.current) return;
+    if (!(f.jobName || f.customerName || f.specs || f.quantity)) return;
+    try { localStorage.setItem(draftKey, JSON.stringify({ f, at: new Date().toISOString() })); } catch {}
+  }, [f, draftKey]);
+  const clearDraft = () => { try { localStorage.removeItem(draftKey); } catch {} };
+  const startOver = () => { clearDraft(); setRestored(null); onClose(); };
   // Reps for the dropdown, even when the customer is already filled in.
   useEffect(() => { fetch("/api/payments/customers?q=%23%23none%23%23").then((r) => r.json()).then((d) => { if (d.reps) setReps(d.reps); }).catch(() => {}); }, []);
 
@@ -116,7 +137,7 @@ ${line}` : line }));
         const notes = [f.artworkNotes && `Artwork: ${f.artworkNotes}`, f.specialNotes && `Special instructions: ${f.specialNotes}`].filter(Boolean).join("\n");
         r = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
           name: f.jobName, description: f.jobName, estimateSpecs: f.specs, quantity: f.quantity, dueDate: f.dueDate || null, priority: f.priority, productType: f.productType,
-          estimatedHours: f.estimatedHours || null, jobNumber: f.jobNumber || null, digital: f.digital, estimateNumber: f.estimateNumber, customerPO: f.customerPO,
+          estimatedHours: f.estimatedHours || null, jobNumber: f.jobNumber || null, digital: f.digital, pressCheck: !!f.pressCheck, estimateNumber: f.estimateNumber, customerPO: f.customerPO,
           quotedPrice: f.quotedPrice, salesRepId: f.salesRepId || null, paymentTerms: f.paymentTerms || null, saveTerms: f.saveTerms || !onFile?.terms, artworkStatus: f.artworkStatus || null,
           hardProof: f.hardProof || null, saveProof: f.saveProof || !proofOnFile,
           deliveryTo: [f.deliveryAddress, f.shippingNotes && `Shipping: ${f.shippingNotes}`].filter(Boolean).join("\n"), generalNotes: notes,
@@ -126,18 +147,20 @@ ${line}` : line }));
       }
       const d = await r.json();
       if (!r.ok) { setErr(d.error || "Could not save"); return; }
+      clearDraft();
       onDone(mode === "handoff" ? `Sent to Customer Service: ${f.customerName}, ${f.jobName}` : `Job ${d.job.jobNumber} entered for ${d.job.companyName}.${d.depositInvoice ? ` Deposit invoice ${d.depositInvoice} drafted for accounting.` : ""}`);
     } catch { setErr("Could not save"); }
     finally { setBusy(false); }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
       <div className="max-h-[94vh] w-full max-w-3xl overflow-y-auto rounded-lg bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <h2 className="font-semibold text-gray-900">{mode === "handoff" ? "Send a won job to Customer Service" : prefill.handoffId ? "Enter job from sales handoff" : "New job"}</h2>
-          <button onClick={onClose}><X className="h-4 w-4 text-gray-400" /></button>
+          <button onClick={onClose} aria-label="Close (what you typed is kept)" title="Close. What you typed is kept."><X className="h-4 w-4 text-gray-400" /></button>
         </div>
+        {restored !== null && <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md bg-emerald-50 px-3 py-2 text-xs text-emerald-900"><span>Picked up where you left off{restored ? ` (saved ${new Date(restored).toLocaleString("en-US", { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" })})` : ""}.</span><button type="button" onClick={startOver} className="font-medium underline">Throw it away and start over</button></div>}
 
         <div className="mt-3"><EstimateReader onRead={onRead} /></div>
         {read && read.quantities.length > 1 && (
@@ -211,7 +234,8 @@ ${line}` : line }));
               <label className="block"><span className="text-gray-600">Sales rep</span><select value={f.salesRepId} onChange={(e) => set("salesRepId", e.target.value)} className={inputCls}><option value="">{mode === "handoff" ? "Me" : "None / house"}</option>{reps.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
               {mode === "job" && <>
                 <label className="block"><span className="text-gray-600">Job # <span className="text-gray-400">(FileMaker # through Dec 31; from January leave blank for the next number)</span></span><Input value={f.jobNumber} onChange={(e) => set("jobNumber", e.target.value)} autoComplete="off" />
-                  <span className="mt-1 flex items-center gap-1.5 text-xs text-gray-700"><input type="checkbox" checked={f.digital} onChange={(e) => set("digital", e.target.checked)} />Digital press job (adds -D to the number Godzilla assigns)</span></label>
+                  <span className="mt-1 flex items-center gap-1.5 text-xs text-gray-700"><input type="checkbox" checked={f.digital} onChange={(e) => set("digital", e.target.checked)} />Digital press job (adds -D to the number Godzilla assigns)</span>
+                  <span className="mt-1 flex items-center gap-1.5 text-xs text-gray-700"><input type="checkbox" checked={!!f.pressCheck} onChange={(e) => set("pressCheck", e.target.checked)} />Press check</span></label>
                 <label className="block"><span className="text-gray-600">Priority</span><select value={f.priority} onChange={(e) => set("priority", e.target.value)} className={inputCls}><option value="LOW">Low</option><option value="NORMAL">Normal</option><option value="HIGH">High</option><option value="URGENT">Urgent</option></select></label>
                 <label className="block"><span className="text-gray-600">Estimated hours <span className="text-gray-400">(optional)</span></span><Input value={f.estimatedHours} onChange={(e) => set("estimatedHours", e.target.value)} inputMode="decimal" /></label>
               </>}
@@ -226,7 +250,8 @@ ${line}` : line }));
             {mode === "job" && f.paymentTerms !== "net30" && f.paymentTerms !== "cod" && Number(f.quotedPrice) > 0 && <div className="rounded-md bg-sky-50 p-3 text-xs text-sky-900">Entering this job drafts the {f.paymentTerms === "prepaid" ? "prepaid" : "50% deposit"} invoice for accounting. It can't go to press until that's paid and a proof is approved.</div>}
             {err && <div className="rounded-md bg-red-50 p-2 text-xs text-red-700">{err}</div>}
             <Button className="w-full" onClick={submit} disabled={busy || !ready}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : mode === "handoff" ? "Send to Customer Service" : "Enter job"}</Button>
-            <Button variant="outline" className="w-full" onClick={onClose}>Cancel</Button>
+            <Button variant="outline" className="w-full" onClick={onClose}>Close for now</Button>
+            <p className="text-center text-[11px] text-gray-500">What you typed is kept on this computer until the job is entered.</p>
           </div>
         </div>
       </div>

@@ -216,7 +216,7 @@ export async function POST(request: NextRequest) {
         quotedPrice: Number(b.quotedPrice) > 0 ? Math.round(Number(b.quotedPrice) * 100) / 100 : null,
         salesRepId: salesRep?.id || null, repName: salesRep?.name || null, csrId: session.role === "CSR" ? session.id : null,
         contactName: t(b.contactName, 120) || null, deliveryTo: t(b.deliveryTo, 500) || null,
-        generalNotes: t(b.generalNotes, 4000) || null, enteredDate: new Date(),
+        generalNotes: t(b.generalNotes, 4000) || null, enteredDate: new Date(), pressCheck: !!b.pressCheck,
         paymentTerms: terms, artworkStatus: ["ready", "coming", "design", "reprint"].includes(b.artworkStatus) ? b.artworkStatus : null,
         jobType: b.artworkStatus === "reprint" ? "EXACT_REPRINT" : "NEW_ORDER", handoffId: b.handoffId || null,
         hardProof: ["customer", "internal", "none"].includes(b.hardProof) ? b.hardProof : null,

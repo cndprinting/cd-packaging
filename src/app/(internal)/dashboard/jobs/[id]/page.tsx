@@ -983,7 +983,7 @@ export default function JobDetailPage() {
         <CardContent>
           <textarea
             defaultValue={job.generalNotes || ""}
-            placeholder="Critical info everyone on this job needs to see: deadlines, mask pin #s, customer quirks, quality warnings, cross-department coordination... Start a line with ** to print it in red."
+            placeholder="Critical info everyone on this job needs to see: deadlines, mask pin #s, customer quirks, quality warnings, cross-department coordination... Start a line with ** to print it in red, ## to print it large, **## for both."
             rows={3}
             className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
             onBlur={(e) => updateJobField("generalNotes", e.target.value)}
@@ -1091,7 +1091,7 @@ export default function JobDetailPage() {
             </div>
 
             {/* Page info line — # Pages / Self Cover / Plus Cover */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-4 items-end">
               <div>
                 <SectionLabel># Pages</SectionLabel>
                 <Input
@@ -1101,11 +1101,9 @@ export default function JobDetailPage() {
                   onBlur={(e) => updateJobField("numPages", parseInt(e.target.value) || 0)}
                 />
               </div>
-              <div className="flex items-center gap-4 pb-2">
+              <div className="flex items-center gap-4 pb-2 md:col-span-2">
                 <Checkbox label="Self Cover" checked={job.softCover || false} onChange={(v) => updateJobField("softCover", v)} />
                 <Checkbox label="Plus Cover" checked={job.plusCover || false} onChange={(v) => updateJobField("plusCover", v)} />
-                {/* Moved up from Dates & Assignment so CSRs see it (Carrie 12/2). Prints checked on the ticket. */}
-                <Checkbox label="Press Check" checked={job.pressCheck || false} onChange={(v) => updateJobField("pressCheck", v)} />
               </div>
               <div className="md:col-span-2">
                 <SectionLabel>Job Type</SectionLabel>
@@ -1115,6 +1113,11 @@ export default function JobDetailPage() {
                   options={JOB_TYPE_OPTIONS}
                 />
               </div>
+            </div>
+
+            {/* Press Check on its own line (Carrie 12/3/26): next to the cover boxes it was squeezed under Job Type and could not be seen. Prints checked on the ticket. */}
+            <div className="rounded-md border border-gray-200 bg-gray-50 px-3 py-2">
+              <Checkbox label="Press Check" checked={job.pressCheck || false} onChange={(v) => updateJobField("pressCheck", v)} />
             </div>
 
             <div>
@@ -1159,12 +1162,12 @@ export default function JobDetailPage() {
               </div>
               <div>
                 <SectionLabel>Ink Front</SectionLabel>
-                <Input defaultValue={job.inkFront || ""} placeholder='e.g. 4/0 CMYK'
+                <textarea defaultValue={job.inkFront || ""} placeholder='e.g. 4/0 CMYK' rows={3} aria-label="Ink front" className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
                   onBlur={(e) => updateJobField("inkFront", e.target.value)} />
               </div>
               <div>
                 <SectionLabel>Ink Back</SectionLabel>
-                <Input defaultValue={job.inkBack || ""} placeholder='e.g. 1/0 Black'
+                <textarea defaultValue={job.inkBack || ""} placeholder='e.g. 1/0 Black' rows={3} aria-label="Ink back" className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
                   onBlur={(e) => updateJobField("inkBack", e.target.value)} />
               </div>
             </div>
@@ -1439,21 +1442,24 @@ export default function JobDetailPage() {
             </div>
             <div>
               <SectionLabel>Die #</SectionLabel>
-              <Input
+              <textarea
                 defaultValue={job.dieNumber || ""}
-                placeholder="Die #..."
+                placeholder="Die # and any die notes..."
+                rows={3} aria-label="Die number and notes"
+                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
                 onBlur={(e) => updateJobField("dieNumber", e.target.value)}
               />
             </div>
-            <div />
 
             {/* Flat Size + Finished Size + Inks moved to Job Info pane (Mike Metroka 5/1/26) */}
 
             <div>
               <SectionLabel>Varnish / Coating</SectionLabel>
-              <Input
+              <textarea
                 defaultValue={job.varnish || ""}
                 placeholder="e.g. Aqueous Gloss"
+                rows={3} aria-label="Varnish or coating"
+                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
                 onBlur={(e) => updateJobField("varnish", e.target.value)}
               />
             </div>
@@ -1488,7 +1494,7 @@ export default function JobDetailPage() {
           <CardContent>
             <textarea
               defaultValue={job.prepressNotes || ""}
-              placeholder="Notes for Michael/Kevin — proof rounds, structural design, plate requirements, trapping... Start a line with ** to print it in red."
+              placeholder="Notes for Michael/Kevin — proof rounds, structural design, plate requirements, trapping... Start a line with ** to print it in red, ## to print it large, **## for both."
               rows={3}
               className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
               onBlur={(e) => updateJobField("prepressNotes", e.target.value)}
@@ -1517,12 +1523,12 @@ export default function JobDetailPage() {
                   <Select value={newPurchase.category} onChange={(e) => setNewPurchase((p) => ({ ...p, category: e.target.value }))} options={PURCHASE_CATEGORIES} />
                 </div>
                 <div>
-                  <SectionLabel>Description</SectionLabel>
-                  <Input value={newPurchase.description} onChange={(e) => setNewPurchase((p) => ({ ...p, description: e.target.value }))} placeholder="Description..." />
-                </div>
-                <div>
                   <SectionLabel>Vendor</SectionLabel>
                   <Input value={newPurchase.vendor} onChange={(e) => setNewPurchase((p) => ({ ...p, vendor: e.target.value }))} placeholder="Vendor..." />
+                </div>
+                <div>
+                  <SectionLabel>Description</SectionLabel>
+                  <Input value={newPurchase.description} onChange={(e) => setNewPurchase((p) => ({ ...p, description: e.target.value }))} placeholder="Description..." />
                 </div>
                 <div>
                   <SectionLabel>Est. Cost</SectionLabel>
@@ -1542,8 +1548,8 @@ export default function JobDetailPage() {
                 <thead>
                   <tr className="border-b border-gray-200 text-left">
                     <th className="pb-2 font-medium text-gray-500 text-xs uppercase tracking-wide">Category</th>
-                    <th className="pb-2 font-medium text-gray-500 text-xs uppercase tracking-wide">Description</th>
                     <th className="pb-2 font-medium text-gray-500 text-xs uppercase tracking-wide">Vendor</th>
+                    <th className="pb-2 font-medium text-gray-500 text-xs uppercase tracking-wide">Description</th>
                     <th className="pb-2 font-medium text-gray-500 text-xs uppercase tracking-wide">Est. Cost</th>
                     <th className="pb-2 font-medium text-gray-500 text-xs uppercase tracking-wide">Status</th>
                     <th className="pb-2 font-medium text-gray-500 text-xs uppercase tracking-wide">Actions</th>
@@ -1555,8 +1561,8 @@ export default function JobDetailPage() {
                       <td className="py-2.5 pr-3">
                         <Badge variant="secondary">{PURCHASE_CATEGORIES.find((c) => c.value === p.category)?.label || p.category}</Badge>
                       </td>
-                      <td className="py-2.5 pr-3 text-gray-700">{p.description || "--"}</td>
                       <td className="py-2.5 pr-3 text-gray-700">{p.vendor || "--"}</td>
+                      <td className="py-2.5 pr-3 text-gray-700">{p.description || "--"}</td>
                       <td className="py-2.5 pr-3 text-gray-700">{p.estCost ? `$${Number(p.estCost).toFixed(2)}` : "--"}</td>
                       <td className="py-2.5 pr-3">
                         <Badge className={
@@ -1592,8 +1598,12 @@ export default function JobDetailPage() {
           ) : (
             <p className="text-sm text-gray-400 text-center py-6">No outside purchases. Click &quot;Add Purchase&quot; to add one.</p>
           )}
+          <p className="mt-3 text-xs text-gray-600">To make and print the vendor&apos;s purchase order, use <b>Outside purchase orders</b> just below.</p>
         </CardContent>
       </Card>
+
+      {/* Outside purchase orders (Carrie 12/1/26), moved up next to the purchases so the PO is easy to find (Carrie 12/3/26) */}
+      <JobPurchaseOrders jobId={job.id} />
 
       {/* ================================================================= */}
       {/* 5. PRESS INFORMATION                                              */}
@@ -1736,7 +1746,7 @@ export default function JobDetailPage() {
             <SectionLabel>Press Notes</SectionLabel>
             <textarea
               defaultValue={job.pressNotes || ""}
-              placeholder="Press notes, special instructions... Start a line with ** to print it in red."
+              placeholder="Press notes, special instructions... Start a line with ** to print it in red, ## to print it large, **## for both."
               rows={3}
               className="flex w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors resize-y"
               onBlur={(e) => updateJobField("pressNotes", e.target.value)}
@@ -1759,7 +1769,7 @@ export default function JobDetailPage() {
             <textarea
               defaultValue={job.binderyNotes || ""}
               rows={3}
-              placeholder="Special bindery instructions... Start a line with ** to print it in red."
+              placeholder="Special bindery instructions... Start a line with ** to print it in red, ## to print it large, **## for both."
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
               onBlur={(e) => updateJobField("binderyNotes", e.target.value)}
             />
@@ -1983,7 +1993,7 @@ export default function JobDetailPage() {
               <SectionLabel>Vendor Information</SectionLabel>
               <textarea
                 defaultValue={job.vendorInfo || ""}
-                placeholder="Vendor notes, contact info... Start a line with ** to print it in red."
+                placeholder="Vendor notes, contact info... Start a line with ** to print it in red, ## to print it large, **## for both."
                 rows={6}
                 className="flex w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors resize-y"
                 onBlur={(e) => updateJobField("vendorInfo", e.target.value)}
@@ -1992,9 +2002,6 @@ export default function JobDetailPage() {
           </div>
         </CardContent>
       </Card>
-
-      {/* Outside purchase orders (Carrie 12/1/26) */}
-      <JobPurchaseOrders jobId={job.id} />
 
       {/* ================================================================= */}
       {/* SHIPMENT / COMMENTS                                              */}
