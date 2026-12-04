@@ -632,6 +632,7 @@ model Job {
   alerts           Alert[]
   timeEntries      TimeEntry[]
   purchases        PurchaseFlag[]
+  purchaseOrders   PurchaseOrder[]
   lineItems        JobLineItem[]
   pressRuns        PressRun[]
   productType      ProductType @default(FOLDING_CARTON)
@@ -649,6 +650,17 @@ model Job {
   lastJobNumber    String?   // reference to previous job for reprints
   customerPO       String?
   estimateNumber   String?
+  // 12/4/26 (Denise): the estimate this ticket came from, as a real link. One estimate
+  // can feed several tickets; a ticket can have none (samples, business cards).
+  quoteId          String?
+  quote            Quote?    @relation("JobEstimate", fields: [quoteId], references: [id], onDelete: SetNull)
+  // 12/4/26: pre-press is the CSR's job now; one tick unlocks Send to press.
+  proofApprovedAt  DateTime?
+  proofApprovedBy  String?
+  // 12/4/26 (Suzanne): cancelled tickets are archived, never deleted.
+  archivedAt       DateTime?
+  archivedBy       String?
+  archivedReason   String?
   // Payment terms + press gate (Benjy 11/17, from Carrie's procedure): a job
   // can't go to press until a proof is approved AND, for deposit/prepaid terms,
   // the deposit is paid on the linked invoice.
@@ -783,6 +795,7 @@ model Job {
   @@index([status])
   @@index([dueDate])
   @@index([jobNumber])
+  @@index([quoteId])
 }
 
 model JobStage {
@@ -940,8 +953,18 @@ model PurchaseOrder {
   lines         Json?     // [{ qty, description, unitCost, amount }] up to 5
   createdBy     String?
   updatedAt     DateTime? @updatedAt
+  // Demo feedback 12/4/26: the PO module is C&D's one purchasing system. A PO can
+  // belong to a job (outside services, job paper) or to nothing (supplies, materials).
+  job           Job?      @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  vendorCompanyId String? // the vendor's record in Vendors, when picked from the list
+  category      String?   // outside_service | paper | ink | die | materials | supplies | other
+  actualAmount  Float?    // what the vendor actually billed, entered at receiving
+  vendorInvoiceNumber String?
+  receivedBy    String?
+  services      PurchaseFlag[]
 
   @@index([jobId])
+  @@index([status])
 }
 
 // ─── PRODUCTION ──────────────────────────────────────────
@@ -1183,11 +1206,16 @@ model PurchaseFlag {
   orderedDate  DateTime?
   receivedDate DateTime?
   notes        String?
+  // 12/4/26: the PO that covers this line. The PO is the record of what was ordered,
+  // committed and billed; this line only keeps the estimate.
+  purchaseOrderId String?
+  purchaseOrder   PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
   @@index([jobId])
   @@index([status])
+  @@index([purchaseOrderId])
 }
 
 // ─── QUOTES ──────────────────────────────────────────────
@@ -1263,6 +1291,10 @@ model Quote {
   vendorQuoteFileName  String?
   vendorQuoteNotes     String?    // vendor's notes (lead time, MOQ, etc.)
   vendorQuoteUploadedAt DateTime?
+  // 12/4/26: Mary's E&M estimates are stored here too (source "em") so a ticket can
+  // link to its estimate. Their numbers are E&M's, never job numbers.
+  source        String      @default("godzilla") // godzilla | em
+  jobs          Job[]       @relation("JobEstimate")
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
 
@@ -1580,6 +1612,8 @@ model Invoice {
   sentAt          DateTime?                     // first time it was emailed to the customer; reminders never go out before this
   shipping        Float     @default(0)         // postage / freight, stated separately, not taxed (Denise 11/10)
   lines           Json?                         // [{qty, description, amount}] line items (Denise 11/24)
+  quoteId         String?                       // the estimate this invoice was billed from (snapshot, 12/4/26)
+  estimateNumber  String?                       // its number at the time, kept even if the estimate is revised
   depositFlat     Boolean   @default(false)     // deposit is a flat $ amount, not a % (Denise 11/24)
   poNumber        String?                       // customer's purchase order (Jennifer 11/12)
   department      String?                       // production department code: Komori, Digital, ASI, Bindery, Mailing... (Jennifer 11/12)

@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
     if (jq.length < 2) return NextResponse.json({ jobs: [] });
     const found = await prisma.job.findMany({
       // Loaded FileMaker jobs count too (Shayla 12/4/26): in December they are the jobs going out the door.
-      where: { isTest: false, ...jobWhere(sc), AND: [{ OR: [{ createdAt: { gte: LIVE }, status: { notIn: ["DELIVERED", "INVOICED"] as any } }, { source: "filemaker" }] }], OR: [{ jobNumber: { contains: jq, mode: "insensitive" } }, { name: { contains: jq, mode: "insensitive" } }, { order: { company: { name: { contains: jq, mode: "insensitive" } } } }] },
+      where: { isTest: false, archivedAt: null, ...jobWhere(sc), AND: [{ OR: [{ createdAt: { gte: LIVE }, status: { notIn: ["DELIVERED", "INVOICED"] as any } }, { source: "filemaker" }] }], OR: [{ jobNumber: { contains: jq, mode: "insensitive" } }, { name: { contains: jq, mode: "insensitive" } }, { order: { company: { name: { contains: jq, mode: "insensitive" } } } }] },
       select: { id: true, jobNumber: true, name: true, quantity: true, dueDate: true, deliveryTo: true, generalNotes: true, contactName: true, customerPO: true, order: { select: { companyId: true, poNumber: true, company: { select: { name: true, address: true, city: true, state: true, zip: true, contacts: { select: { name: true, email: true }, orderBy: { isPrimary: "desc" }, take: 3 } } } } } } as any,
       orderBy: { createdAt: "desc" }, take: 8,
     });
@@ -67,7 +67,7 @@ export async function GET(request: NextRequest) {
   const invs = invIds.length ? await prisma.invoice.findMany({ where: { id: { in: invIds } }, select: { id: true, status: true, total: true, paidAmount: true } }) : [];
   const invMap = new Map(invs.map((i: any) => [i.id, i]));
   const ready = await prisma.job.findMany({
-    where: { status: "PACKED" as any, createdAt: { gte: JOBS_LIVE_SINCE }, isTest: false, ...jobWhere(sc) },
+    where: { status: "PACKED" as any, createdAt: { gte: JOBS_LIVE_SINCE }, isTest: false, archivedAt: null, ...jobWhere(sc) },
     // What Shayla reads off the job ticket (11/18): deliver-to, shipping instructions, contact, PO.
     select: { id: true, jobNumber: true, name: true, quantity: true, dueDate: true, deliveryTo: true, generalNotes: true, contactName: true, customerPO: true, order: { select: { companyId: true, poNumber: true, company: { select: { name: true, address: true, city: true, state: true, zip: true, contacts: { select: { name: true, email: true }, orderBy: { isPrimary: "desc" }, take: 3 } } } } } } as any,
     orderBy: { dueDate: "asc" }, take: 100,

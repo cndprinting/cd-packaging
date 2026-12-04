@@ -60,14 +60,14 @@ export type PaymentState = {
 };
 
 export async function paymentState(prisma: any, jobId: string): Promise<PaymentState | null> {
-  const job = await prisma.job.findUnique({ where: { id: jobId }, select: { id: true, paymentTerms: true, createdAt: true, pressOverride: true, hardProof: true, order: { select: { company: { select: { hardProofDefault: true } } } } } as any }) as any;
+  const job = await prisma.job.findUnique({ where: { id: jobId }, select: { id: true, paymentTerms: true, createdAt: true, pressOverride: true, hardProof: true, proofApprovedAt: true, order: { select: { company: { select: { hardProofDefault: true } } } } } as any }) as any;
   if (!job) return null;
   const invs = await prisma.invoice.findMany({ where: { jobId, status: { not: "cancelled" } }, orderBy: { createdAt: "asc" } });
   const approvedProofs = await prisma.proof.findMany({ where: { jobId, status: "APPROVED" }, select: { kind: true } });
   const live = new Date(job.createdAt) >= JOBS_LIVE_SINCE;
   // Live jobs need the FINAL proof: the hard proof, or the PDF when the job is PDF-only (Mike 11/19).
   const { proofsDone } = await import("@/lib/proofs");
-  const proofApproved = live ? proofsDone(job, approvedProofs) : approvedProofs.length > 0;
+  const proofApproved = live ? proofsDone(job, approvedProofs) : (approvedProofs.length > 0 || !!job.proofApprovedAt);
   const terms = job.paymentTerms || (live ? DEFAULT_TERMS : null);
   const depositRequired = live && (terms === "deposit50" || terms === "prepaid");
   const real = invs.filter((i: any) => i.status !== "draft");
@@ -75,7 +75,7 @@ export async function paymentState(prisma: any, jobId: string): Promise<PaymentS
     : terms === "prepaid" ? real.length > 0 && real.every((i: any) => i.status === "paid" || rem(i) <= 0)
     : real.some((i: any) => i.depositPaid || i.status === "paid" || i.status === "deposit_paid");
   const waitingOn: string[] = [];
-  if (!proofApproved) waitingOn.push(approvedProofs.length ? "hard proof" : "proof approval");
+  if (!proofApproved) waitingOn.push("proof approval");
   if (!depositPaid) waitingOn.push(terms === "prepaid" ? "payment in full" : "50% deposit");
   return {
     terms, termsLabel: terms ? TERMS[terms] || terms : "Not set", live,
@@ -143,7 +143,9 @@ export async function draftDepositInvoice(prisma: any, jobId: string, opts: { by
     invoiceNumber: await nextInvoiceNumber(prisma), status: "draft", kind: "prebill",
     customerName: co?.name || "Customer", companyId: co?.id || null, jobId: job.id, orderId: job.orderId,
     contactEmail: opts.contactEmail || co?.contacts?.find((c: any) => c.email)?.email || null,
-    description: `Job ${job.jobNumber} · ${job.name}`, poNumber: job.customerPO || null,
+    description: `Job ${job.jobNumber}${job.estimateNumber ? ` · Est. ${job.estimateNumber}` : ""} · ${job.name}`, poNumber: job.customerPO || null,
+    // The estimate it bills from, as it stood (Denise 12/4/26).
+    quoteId: job.quoteId || null, estimateNumber: job.estimateNumber || null,
     subtotal, taxRate: opts.taxExempt ? 0 : 7, taxAmount, shipping: 0, total,
     depositPercent, depositAmount: round2(total * depositPercent / 100),
     dueDate: new Date(Date.now() + 7 * 86400e3), payToken: newPayToken(),
@@ -159,7 +161,7 @@ export async function draftDepositInvoice(prisma: any, jobId: string, opts: { by
       const { sendEmail } = await import("@/lib/email/graph-client");
       const from = opts.byEmail && opts.byEmail.endsWith("@cndprinting.com") ? opts.byEmail : AR_FROM;
       const money = (n: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(n);
-      await sendEmail({ from, to, subject: `Deposit invoice ready: ${co?.name || ""} job ${job.jobNumber}`, body: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;"><p>New job entered by ${opts.byName}. The ${depositPercent === 100 ? "prepaid" : "50% deposit"} invoice is drafted in Godzilla and ready for you to review and send.</p><p><b>${co?.name || ""}</b><br>Job ${job.jobNumber}: ${job.name}<br>Total ${money(total)}, ${depositPercent === 100 ? "due in full" : `deposit ${money(round2(total * depositPercent / 100))}`}<br>Invoice ${inv.invoiceNumber} (draft)</p><p><a href="https://packaging.cndprinting.com/dashboard/invoices">Open Invoices in Godzilla</a></p></div>` });
+      await sendEmail({ from, to, subject: `Deposit invoice ready: ${co?.name || ""} job ${job.jobNumber}`, body: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;"><p>New job entered by ${opts.byName}. The ${depositPercent === 100 ? "prepaid" : "50% deposit"} invoice is drafted in Godzilla and ready for you to review and send.</p><p><b>${co?.name || ""}</b><br>Job ${job.jobNumber}: ${job.name}${job.estimateNumber ? `<br>Estimate ${job.estimateNumber}` : ""}<br>Total ${money(total)}, ${depositPercent === 100 ? "due in full" : `deposit ${money(round2(total * depositPercent / 100))}`}<br>Invoice ${inv.invoiceNumber} (draft)</p><p><a href="https://packaging.cndprinting.com/dashboard/invoices">Open Invoices in Godzilla</a></p></div>` });
     }
   } catch { /* the draft exists either way */ }
   return inv;

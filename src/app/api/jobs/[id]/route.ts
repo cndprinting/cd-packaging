@@ -191,6 +191,12 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       include: { order: { include: { company: true } } },
     });
 
+    // The estimate # is a real link (Denise 12/4/26): typing it on the ticket links the estimate.
+    if (updates.estimateNumber !== undefined) {
+      const { linkEstimate } = await import("@/lib/estimates");
+      await linkEstimate(prisma, id, updates.estimateNumber, { by: session.name }).catch((e) => console.error("estimate link failed", e));
+    }
+
     // Audit trail — log what changed
     const changedFields = Object.keys(updateData).join(", ");
     await prisma.activityLog.create({
@@ -204,27 +210,11 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   }
 }
 
-export async function DELETE(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  try {
-    const session = await getSession();
-    const deleteRoles = ["OWNER", "GM", "ADMIN", "PRODUCTION_MANAGER", "SENIOR_PLANT_MANAGER"];
-    if (!session || !deleteRoles.includes(session.role)) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
-    }
-
-    const { id } = await params;
-    const prismaModule = await import("@/lib/prisma");
-    const prisma = prismaModule.default;
-    if (!prisma) return NextResponse.json({ error: "Database not configured" }, { status: 500 });
-
-    const job = await prisma.job.findUnique({ where: { id } });
-    await prisma.activityLog.create({
-      data: { orderId: job?.orderId, userId: session.id, action: "JOB_DELETED", details: `Deleted job ${job?.jobNumber}: ${job?.name}` },
-    }).catch(() => {});
-    await prisma.job.delete({ where: { id } });
-    return NextResponse.json({ ok: true });
-  } catch (error) {
-    console.error("Job DELETE error:", error);
-    return NextResponse.json({ error: "Failed to delete job" }, { status: 500 });
-  }
+// Cancelled tickets are archived, never deleted (Suzanne 12/4/26): the ticket, its
+// history and everything linked to it stay, findable in Previous Jobs as Cancelled.
+// DELETE ?reason=  -> archive.   POST /api/jobs/[id]/archive { restore: true } brings it back.
+export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const { archiveJob } = await import("@/lib/job-archive");
+  return archiveJob(id, request.nextUrl.searchParams.get("reason") || "");
 }

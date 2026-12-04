@@ -91,7 +91,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         // Contact / reference
         contactName: sourceJob.contactName,
         customerPO: null, // new job gets new PO
-        estimateNumber: sourceJob.estimateNumber,
+        estimateNumber: sourceJob.estimateNumber, quoteId: (sourceJob as any).quoteId || null, // same estimate as the job it copies (12/4/26)
         repName: sourceJob.repName,
         numPages: sourceJob.numPages,
 

@@ -18,6 +18,8 @@ interface JobCostData {
   status: string;
   estimatedCost: number;
   actualCost: number;
+  outsideEst: number | null;   // outside services & purchases: estimated on the job's lines
+  outsideCost: number | null;  // billed where received, PO total where still open (12/4/26)
   variance: number;
   variancePct: number;
   dueDate: string;
@@ -32,7 +34,9 @@ export default function JobCostingPage() {
     Promise.all([
       fetch("/api/jobs").then(r => r.json()),
       fetch("/api/paper-usage").then(r => r.json()),
-    ]).then(([jd, pd]) => {
+      fetch("/api/purchase-orders?costs=1").then(r => r.json()).catch(() => ({})),
+    ]).then(([jd, pd, cd]) => {
+      const poCosts: Record<string, any> = cd.costs || {};
       const allJobs = jd.jobs || [];
       const paperRecords = pd.records || [];
 
@@ -45,12 +49,16 @@ export default function JobCostingPage() {
       }
 
       const costData: JobCostData[] = allJobs
-        .filter((j: any) => ["DELIVERED", "INVOICED", "SHIPPED", "PACKED"].includes(j.status))
+        .filter((j: any) => ["DELIVERED", "INVOICED", "SHIPPED", "PACKED"].includes(j.status) || poCosts[j.id])
         .map((j: any) => {
-          const estimatedCost = j.quotedPrice || j.estimatedCost || 0;
+          // Plus what was bought for the job on POs (each PO counted once).
+          const oc = poCosts[j.id];
+          // Estimated cost: any cost estimate on the job plus the outside services estimated on
+          // its lines, so outside costs compare like for like (the sale price is not a cost).
+          const estimatedCost = (Number(j.estimatedCost) || 0) + (oc?.estimated || 0);
           // Actual cost from real paper usage data
           const actualPaperCost = paperCostByJob.get(j.jobNumber) || 0;
-          const actualCost = actualPaperCost;
+          const actualCost = actualPaperCost + (oc?.current || 0);
           const variance = estimatedCost - actualCost;
           const variancePct = estimatedCost > 0 ? (variance / estimatedCost) * 100 : 0;
 
@@ -63,6 +71,8 @@ export default function JobCostingPage() {
             status: j.status,
             estimatedCost: Math.round(estimatedCost * 100) / 100,
             actualCost: Math.round(actualCost * 100) / 100,
+            outsideEst: oc ? oc.estimated : null,
+            outsideCost: oc ? oc.current : null,
             variance: Math.round(variance * 100) / 100,
             variancePct: Math.round(variancePct * 10) / 10,
             dueDate: j.dueDate || "",
@@ -93,7 +103,7 @@ export default function JobCostingPage() {
           </Link>
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Job Costing</h1>
-            <p className="text-sm text-gray-500">Estimated vs actual costs on completed jobs</p>
+            <p className="text-sm text-gray-500">Estimated vs actual costs on completed jobs and jobs with POs. Actual = paper used + what was bought on POs (billed where received, PO total where still open).</p>
           </div>
         </div>
         <Button variant="outline" onClick={() => window.print()}>Print Report</Button>
@@ -129,6 +139,8 @@ export default function JobCostingPage() {
               <TableHead>Job Name</TableHead>
               <TableHead>Customer</TableHead>
               <TableHead className="text-right">Estimated</TableHead>
+              <TableHead className="text-right">Outside est.</TableHead>
+              <TableHead className="text-right">Outside actual</TableHead>
               <TableHead className="text-right">Actual</TableHead>
               <TableHead className="text-right">Variance</TableHead>
               <TableHead className="text-right">%</TableHead>
@@ -142,6 +154,8 @@ export default function JobCostingPage() {
                 <TableCell className="font-medium">{j.name}</TableCell>
                 <TableCell className="text-gray-600">{j.companyName}</TableCell>
                 <TableCell className="text-right">{formatCurrency(j.estimatedCost)}</TableCell>
+                <TableCell className="text-right text-gray-600">{j.outsideEst === null ? "" : formatCurrency(j.outsideEst)}</TableCell>
+                <TableCell className={`text-right ${j.outsideEst && j.outsideCost !== null && j.outsideCost > j.outsideEst ? "text-red-600" : "text-gray-600"}`}>{j.outsideCost === null ? "" : formatCurrency(j.outsideCost)}</TableCell>
                 <TableCell className="text-right">{formatCurrency(j.actualCost)}</TableCell>
                 <TableCell className={`text-right font-medium ${j.variance >= 0 ? "text-emerald-600" : "text-red-600"}`}>
                   {j.variance >= 0 ? "+" : ""}{formatCurrency(j.variance)}
@@ -159,7 +173,7 @@ export default function JobCostingPage() {
               </TableRow>
             ))}
             {jobs.length === 0 && (
-              <TableRow><TableCell colSpan={8} className="text-center py-12 text-gray-400">No completed jobs with cost data yet</TableCell></TableRow>
+              <TableRow><TableCell colSpan={10} className="text-center py-12 text-gray-400">No completed jobs with cost data yet</TableCell></TableRow>
             )}
           </TableBody>
         </Table>

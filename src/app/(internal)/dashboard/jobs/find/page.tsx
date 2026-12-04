@@ -51,18 +51,21 @@ export default function PreviousJobsPage() {
 
   // Coming back from a job keeps the search and the results.
   useEffect(() => {
+    // From the Jobs page "Cancelled" link: list every cancelled (archived) ticket.
+    if (new URLSearchParams(window.location.search).get("cancelled") === "1") { const c = { cancelled: "1" }; setF(c); find(undefined, c); return; }
     try { const s = JSON.parse(sessionStorage.getItem(KEY) || "null"); if (s) { setF(s.f || {}); setHits(s.hits || null); setTotal(s.total || 0); } } catch { /* fresh */ }
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const find = async (e?: React.FormEvent) => {
+  const find = async (e?: React.FormEvent, given?: Record<string, string>) => {
     e?.preventDefault();
+    const q = given || f;
     setErr(""); setBusy(true);
     try {
-      const r = await fetch("/api/jobs/find", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(f) });
+      const r = await fetch("/api/jobs/find", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(q) });
       const d = await r.json();
       if (!r.ok) { setErr(d.error || "Search failed"); setHits(null); return; }
       setHits(d.jobs); setTotal(d.total);
-      sessionStorage.setItem(KEY, JSON.stringify({ f, hits: d.jobs, total: d.total }));
+      sessionStorage.setItem(KEY, JSON.stringify({ f: q, hits: d.jobs, total: d.total }));
     } catch { setErr("Search failed. Check your connection and try again."); } finally { setBusy(false); }
   };
   const clear = () => { setF({}); setHits(null); setTotal(0); setErr(""); sessionStorage.removeItem(KEY); };
@@ -97,6 +100,7 @@ export default function PreviousJobsPage() {
             <div className="flex items-center gap-3 border-t pt-4">
               <Button type="submit" disabled={busy || !filled} className="gap-2">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />} Find</Button>
               <Button type="button" variant="outline" onClick={clear}>Clear</Button>
+              <label className="flex items-center gap-1.5 text-sm text-gray-700"><input type="checkbox" checked={f.cancelled === "1"} onChange={(e) => setF((p) => ({ ...p, cancelled: e.target.checked ? "1" : "" }))} />Cancelled tickets only</label>
               {err && <span className="text-sm text-red-600">{err}</span>}
             </div>
           </CardContent>

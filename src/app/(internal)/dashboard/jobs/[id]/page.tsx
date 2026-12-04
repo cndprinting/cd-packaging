@@ -15,7 +15,7 @@ import { useState, useEffect, useCallback } from "react";
 import {
   ArrowLeft, CheckCircle, Calendar, Truck, MessageSquare,
   ShieldCheck, FileImage, Loader2, ChevronRight, ChevronDown, Pencil, X, Check,
-  Trash2, Users, Layers, Printer, Scissors,
+  Trash2, Archive, Users, Layers, Printer, Scissors,
   DollarSign, Info, Plus, Send, CircleAlert, FileCheck, Copy, Paperclip,
 } from "lucide-react";
 import { AttachmentPanel } from "@/components/attachments/attachment-panel";
@@ -131,16 +131,9 @@ interface JobData {
   samplesChecked?: boolean;
   aaCharges?: number;
   vendorInfo?: string;
-}
-
-interface Purchase {
-  id: string;
-  jobId: string;
-  category: string;
-  description: string;
-  vendor: string;
-  estCost: number;
-  status: string;
+  archivedAt?: string | null;
+  archivedBy?: string | null;
+  archivedReason?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -159,15 +152,6 @@ const JOB_TYPE_COLORS: Record<string, string> = {
   REPRINT_WITH_CHANGES: "bg-amber-100 text-amber-700",
   REPRINT_NEW_FILE: "bg-purple-100 text-purple-700",
 };
-
-const PURCHASE_CATEGORIES = [
-  { value: "PAPER", label: "Paper" },
-  { value: "INK", label: "Ink" },
-  { value: "CUTTING_DIE", label: "Cutting Die" },
-  { value: "FOIL_DIE", label: "Foil Die" },
-  { value: "OUTSIDE_SERVICE", label: "Outside Service" },
-  { value: "OTHER", label: "Other" },
-];
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -251,6 +235,7 @@ export default function JobDetailPage() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [archiveReason, setArchiveReason] = useState("");
   const [coBusy, setCoBusy] = useState(false);
   const [reorderOpen, setReorderOpen] = useState(false);
   const [showStages, setShowStages] = useState(false);
@@ -276,9 +261,6 @@ export default function JobDetailPage() {
   }, []);
 
   // Purchases state
-  const [purchases, setPurchases] = useState<Purchase[]>([]);
-  const [addingPurchase, setAddingPurchase] = useState(false);
-  const [newPurchase, setNewPurchase] = useState({ category: "PAPER", description: "", vendor: "", estCost: "" });
 
   // Save a single field to the API
   const saveField = useCallback(
@@ -367,6 +349,7 @@ export default function JobDetailPage() {
             pressNotes: j.pressNotes || "",
             paymentNotes: j.paymentNotes || "",
             prepressNotes: j.prepressNotes || "",
+            archivedAt: j.archivedAt || null, archivedBy: j.archivedBy || null, archivedReason: j.archivedReason || null,
             generalNotes: j.generalNotes || "",
             invoiceInstructions: j.invoiceInstructions || "",
             binderyScore: j.binderyScore || false,
@@ -477,22 +460,6 @@ export default function JobDetailPage() {
   }, [jobId]);
 
   // -----------------------------------------------------------------------
-  // Fetch purchases
-  // -----------------------------------------------------------------------
-  useEffect(() => {
-    async function fetchPurchases() {
-      try {
-        const res = await fetch(`/api/purchases?jobId=${jobId}`);
-        const data = await res.json();
-        if (res.ok && Array.isArray(data.purchases)) {
-          setPurchases(data.purchases);
-        }
-      } catch { /* ok */ }
-    }
-    fetchPurchases();
-  }, [jobId]);
-
-  // -----------------------------------------------------------------------
   // Loading / Not found
   // -----------------------------------------------------------------------
   if (loading) {
@@ -560,37 +527,21 @@ export default function JobDetailPage() {
     flash("Job updated");
   };
 
+  // Cancel & archive (Suzanne 12/4/26): nothing is deleted; the ticket stays in Previous Jobs.
   const handleDelete = async () => {
     setDeleting(true);
-    try { await fetch(`/api/jobs/${jobId}`, { method: "DELETE" }); } catch { /* ok */ }
+    try {
+      const r = await fetch(`/api/jobs/${jobId}/archive`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: archiveReason }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { alert(d.error || "Could not cancel the ticket"); setDeleting(false); return; }
+    } catch { setDeleting(false); return; }
     setDeleting(false);
     router.push("/dashboard/jobs");
   };
-
-  const handleAddPurchase = async () => {
-    const payload = { jobId, category: newPurchase.category, description: newPurchase.description, vendor: newPurchase.vendor, estCost: parseFloat(newPurchase.estCost) || 0, status: "NEEDED" };
-    try {
-      const res = await fetch("/api/purchases", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-      const data = await res.json();
-      if (res.ok && data.purchase) {
-        setPurchases((prev) => [...prev, data.purchase]);
-      } else {
-        // demo fallback
-        setPurchases((prev) => [...prev, { id: `p-${Date.now()}`, ...payload }]);
-      }
-    } catch {
-      setPurchases((prev) => [...prev, { id: `p-${Date.now()}`, ...payload }]);
-    }
-    setNewPurchase({ category: "PAPER", description: "", vendor: "", estCost: "" });
-    setAddingPurchase(false);
-    flash("Purchase added");
-  };
-
-  const handleUpdatePurchaseStatus = async (purchaseId: string, newStatus: string) => {
-    try {
-      await fetch("/api/purchases", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: purchaseId, status: newStatus }) });
-    } catch { /* ok */ }
-    setPurchases((prev) => prev.map((p) => (p.id === purchaseId ? { ...p, status: newStatus } : p)));
+  const handleRestore = async () => {
+    const r = await fetch(`/api/jobs/${jobId}/archive`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ restore: true }) });
+    if (r.ok) setJob((p) => (p ? { ...p, archivedAt: null, archivedBy: null, archivedReason: null } : p));
+    else alert((await r.json().catch(() => ({}))).error || "Could not restore it");
   };
 
   const jobTypeLabel = JOB_TYPE_OPTIONS.find((o) => o.value === job.jobType)?.label || "New Order";
@@ -605,6 +556,15 @@ export default function JobDetailPage() {
       {feedback && (
         <div className={`p-3 rounded-lg text-sm ${feedback.type === "success" ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-red-50 text-red-700 border border-red-200"}`}>
           {feedback.msg}
+        </div>
+      )}
+
+      {job.archivedAt && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3">
+          <div className="text-sm text-red-800">
+            <b>Cancelled and archived</b> {new Date(job.archivedAt).toLocaleDateString("en-US")}{job.archivedBy ? ` by ${job.archivedBy}` : ""}{job.archivedReason ? `: ${job.archivedReason}` : ""}. It is off the working lists and still in Previous Jobs.
+          </div>
+          <Button size="sm" variant="outline" onClick={handleRestore}>Restore ticket</Button>
         </div>
       )}
 
@@ -754,9 +714,9 @@ export default function JobDetailPage() {
               >
                 <Copy className="h-4 w-4" />Duplicate / Reorder
               </Button>
-              <Button variant="outline" className="gap-1.5 text-red-600 border-red-200 hover:bg-red-50" onClick={() => setConfirmDelete(true)}>
-                <Trash2 className="h-4 w-4" />Delete
-              </Button>
+              {!job.archivedAt && <Button variant="outline" className="gap-1.5 text-red-600 border-red-200 hover:bg-red-50" onClick={() => { setArchiveReason(""); setConfirmDelete(true); }}>
+                <Archive className="h-4 w-4" />Cancel &amp; archive
+              </Button>}
               <Button
                 onClick={handleAdvance}
                 disabled={advancing || currentStageIndex >= STAGES.length - 1}
@@ -768,11 +728,12 @@ export default function JobDetailPage() {
             </>
           ) : (
             <div className="flex items-center gap-2 bg-red-50 border border-red-200 rounded-lg px-4 py-2">
-              <span className="text-sm text-red-700">Delete this job?</span>
-              <Button size="sm" className="bg-red-600 hover:bg-red-700" onClick={handleDelete} disabled={deleting}>
-                {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : "Yes, Delete"}
+              <span className="text-sm text-red-700">Cancel this ticket? It is archived, not deleted.</span>
+              <input aria-label="Why it is cancelled" autoFocus value={archiveReason} onChange={(e) => setArchiveReason(e.target.value)} placeholder="Why? e.g. customer cancelled" className="h-8 w-56 rounded-md border border-red-200 bg-white px-2 text-sm" />
+              <Button size="sm" className="bg-red-600 hover:bg-red-700" onClick={handleDelete} disabled={deleting || !archiveReason.trim()}>
+                {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : "Cancel & archive"}
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>Cancel</Button>
+              <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>Keep it</Button>
             </div>
           )}
         </div>
@@ -1031,8 +992,9 @@ export default function JobDetailPage() {
               <Input
                 defaultValue={job.estimateNumber || ""}
                 placeholder="Estimate #..."
-                onBlur={(e) => updateJobField("estimateNumber", e.target.value)}
+                onBlur={(e) => { const v = e.target.value; Promise.resolve(updateJobField("estimateNumber", v)).then(() => setTimeout(() => window.dispatchEvent(new Event("gz-estimate")), 600)); }}
               />
+              <EstimateLinkNote jobId={job.id} />
             </div>
             <div>
               <SectionLabel>Rep Name</SectionLabel>
@@ -1418,7 +1380,7 @@ export default function JobDetailPage() {
                             status: "needed",
                           }),
                         });
-                        if (res.ok) alert("Flagged for purchasing — check the purchase queue on the job.");
+                        if (res.ok) { window.dispatchEvent(new Event("gz-purchases")); alert("Added to Outside services & purchase orders on this job. Make the PO from there."); }
                         else alert("Could not flag for purchase. Check the inventory / purchasing page.");
                       } catch { alert("Network error flagging purchase."); }
                     }}
@@ -1475,21 +1437,9 @@ export default function JobDetailPage() {
         </CardContent>
       </Card>
 
-      {/* ================================================================= */}
-      {/* 4a. PRE-PRESS — proofs + instructions (combined)                   */}
-      {/* Pre-press is a distinct stage between estimating and production.   */}
-      {/* Everything pre-press related lives here: proof uploads, customer   */}
-      {/* delivery, approval, and free-text instructions for the team.      */}
-      {/* Placed above Outside Purchases because pre-press happens first.   */}
-      {/* ================================================================= */}
-      <div className="rounded-xl border-l-4 border-l-purple-500 bg-purple-50/20 p-4 space-y-3">
-        <div className="flex items-center gap-2">
-          <FileCheck className="h-4 w-4 text-purple-600" />
-          <span className="font-semibold text-purple-900">Pre-Press Stage</span>
-          <span className="text-xs text-gray-500">— Complete proofs + customer approval before production can schedule.</span>
-        </div>
-        <ProofTypeField jobId={jobId} />
-        <ProofsCard jobId={jobId} />
+      {/* Pre-press (12/4/26 demo): no separate stage. The CSR ticks Proof approved in */}
+      {/* "Ready for production?" at the top; these notes are for Mike.               */}
+      <div>
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base"><FileCheck className="h-4 w-4" />Pre-Press Instructions</CardTitle>
@@ -1497,7 +1447,7 @@ export default function JobDetailPage() {
           <CardContent>
             <textarea
               defaultValue={job.prepressNotes || ""}
-              placeholder="Notes for Michael/Kevin — proof rounds, structural design, plate requirements, trapping... Start a line with ** to print it in red, ## to print it large, **## for both."
+              placeholder="Notes for Mike: proof rounds, structural design, plate requirements, trapping... Start a line with ** to print it in red, ## to print it large, **## for both."
               rows={3}
               className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
               onBlur={(e) => updateJobField("prepressNotes", e.target.value)}
@@ -1506,106 +1456,7 @@ export default function JobDetailPage() {
         </Card>
       </div>
 
-      {/* ================================================================= */}
-      {/* 4b. OUTSIDE PURCHASES — moved adjacent to Stock per CSR feedback  */}
-      {/* (paper / coatings / foil are stock-like decisions; keep together) */}
-      {/* ================================================================= */}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle className="flex items-center gap-2"><DollarSign className="h-4 w-4" />Outside Purchases Required</CardTitle>
-          <Button variant="outline" size="sm" onClick={() => setAddingPurchase(true)} className="gap-1.5">
-            <Plus className="h-3.5 w-3.5" />Add Purchase
-          </Button>
-        </CardHeader>
-        <CardContent>
-          {addingPurchase && (
-            <div className="mb-4 p-4 bg-gray-50 rounded-lg border border-gray-200 space-y-3">
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <div>
-                  <SectionLabel>Category</SectionLabel>
-                  <Select value={newPurchase.category} onChange={(e) => setNewPurchase((p) => ({ ...p, category: e.target.value }))} options={PURCHASE_CATEGORIES} />
-                </div>
-                <div>
-                  <SectionLabel>Vendor</SectionLabel>
-                  <Input value={newPurchase.vendor} onChange={(e) => setNewPurchase((p) => ({ ...p, vendor: e.target.value }))} placeholder="Vendor..." />
-                </div>
-                <div>
-                  <SectionLabel>Description</SectionLabel>
-                  <Input value={newPurchase.description} onChange={(e) => setNewPurchase((p) => ({ ...p, description: e.target.value }))} placeholder="Description..." />
-                </div>
-                <div>
-                  <SectionLabel>Est. Cost</SectionLabel>
-                  <Input type="number" value={newPurchase.estCost} onChange={(e) => setNewPurchase((p) => ({ ...p, estCost: e.target.value }))} placeholder="$0.00" />
-                </div>
-              </div>
-              <div className="flex gap-2 justify-end">
-                <Button variant="ghost" size="sm" onClick={() => setAddingPurchase(false)}>Cancel</Button>
-                <Button size="sm" onClick={handleAddPurchase} className="gap-1.5"><Check className="h-3.5 w-3.5" />Save</Button>
-              </div>
-            </div>
-          )}
-
-          {purchases.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-gray-200 text-left">
-                    <th className="pb-2 font-medium text-gray-500 text-xs uppercase tracking-wide">Category</th>
-                    <th className="pb-2 font-medium text-gray-500 text-xs uppercase tracking-wide">Vendor</th>
-                    <th className="pb-2 font-medium text-gray-500 text-xs uppercase tracking-wide">Description</th>
-                    <th className="pb-2 font-medium text-gray-500 text-xs uppercase tracking-wide">Est. Cost</th>
-                    <th className="pb-2 font-medium text-gray-500 text-xs uppercase tracking-wide">Status</th>
-                    <th className="pb-2 font-medium text-gray-500 text-xs uppercase tracking-wide">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {purchases.map((p) => (
-                    <tr key={p.id} className="border-b border-gray-100 last:border-0">
-                      <td className="py-2.5 pr-3">
-                        <Badge variant="secondary">{PURCHASE_CATEGORIES.find((c) => c.value === p.category)?.label || p.category}</Badge>
-                      </td>
-                      <td className="py-2.5 pr-3 text-gray-700">{p.vendor || "--"}</td>
-                      <td className="py-2.5 pr-3 text-gray-700">{p.description || "--"}</td>
-                      <td className="py-2.5 pr-3 text-gray-700">{p.estCost ? `$${Number(p.estCost).toFixed(2)}` : "--"}</td>
-                      <td className="py-2.5 pr-3">
-                        <Badge className={
-                          String(p.status).toLowerCase() === "received" ? "bg-green-100 text-green-700" :
-                          String(p.status).toLowerCase() === "ordered" ? "bg-amber-100 text-amber-700" :
-                          "bg-red-100 text-red-700"
-                        }>
-                          {String(p.status).toLowerCase() === "received" ? "Received" : String(p.status).toLowerCase() === "ordered" ? "Ordered" : "Needed"}
-                        </Badge>
-                      </td>
-                      <td className="py-2.5">
-                        <div className="flex gap-1">
-                          {String(p.status).toLowerCase() === "needed" && (
-                            <Button size="sm" variant="outline" className="text-xs h-7 px-2" onClick={() => handleUpdatePurchaseStatus(p.id, "ordered")}>
-                              Mark Ordered
-                            </Button>
-                          )}
-                          {String(p.status).toLowerCase() === "ordered" && (
-                            <Button size="sm" variant="outline" className="text-xs h-7 px-2 text-green-700" onClick={() => handleUpdatePurchaseStatus(p.id, "received")}>
-                              Mark Received
-                            </Button>
-                          )}
-                          {String(p.status).toLowerCase() === "received" && (
-                            <span className="text-xs text-gray-400 py-1">Complete</span>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="text-sm text-gray-400 text-center py-6">No outside purchases. Click &quot;Add Purchase&quot; to add one.</p>
-          )}
-          <p className="mt-3 text-xs text-gray-600">To make and print the vendor&apos;s purchase order, use <b>Outside purchase orders</b> just below.</p>
-        </CardContent>
-      </Card>
-
-      {/* Outside purchase orders (Carrie 12/1/26), moved up next to the purchases so the PO is easy to find (Carrie 12/3/26) */}
+      {/* Outside services & purchase orders: one card (demo feedback 12/4/26) */}
       <JobPurchaseOrders jobId={job.id} />
 
       {/* ================================================================= */}
@@ -2072,264 +1923,24 @@ function JobCocs({ jobId }: { jobId: string }) {
   );
 }
 
-// Proof type on the ticket (Mike 11/19). Pre-press follows it; the CSR sets it.
-function ProofTypeField({ jobId }: { jobId: string }) {
-  const [v, setV] = useState<string>("");
-  const [def, setDef] = useState<string | null>(null);
-  const [cust, setCust] = useState("");
-  const [always, setAlways] = useState(false);
-  const [msg, setMsg] = useState("");
-  useEffect(() => { fetch(`/api/jobs/${jobId}`).then((r) => r.json()).then((d) => { const j = d.job || {}; setV(j.hardProof || ""); setDef(j.order?.company?.hardProofDefault || null); setCust(j.order?.company?.name || ""); }).catch(() => {}); }, [jobId]);
-  const save = async (mode: string, alw = always) => {
-    setV(mode); setMsg("");
-    const r = await fetch("/api/prepress", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "hard_mode", jobId, mode, always: alw }) });
-    const d = await r.json().catch(() => ({}));
-    setMsg(r.ok ? "Saved" : d.error || "Could not save");
-    if (r.ok && alw) setDef(mode);
-  };
-  const shown = v || def || "";
+// Under the ticket's Estimate #: what it is linked to (Denise 12/4/26). Estimate numbers
+// and job numbers stay separate; this is the link accounting bills from.
+function EstimateLinkNote({ jobId }: { jobId: string }) {
+  const [b, setB] = useState<any>(null);
+  useEffect(() => {
+    const load = () => fetch(`/api/jobs/${jobId}/billing`).then((r) => r.json()).then((d) => setB(d.error ? null : d)).catch(() => {});
+    load();
+    window.addEventListener("gz-estimate", load);
+    return () => window.removeEventListener("gz-estimate", load);
+  }, [jobId]);
+  const e = b?.estimate;
+  if (!b) return null;
+  if (!e) return <p className="mt-1 text-[11px] text-gray-400">{b.job.estimateNumber ? "Not an estimate number (no link)." : "No estimate linked. Fine for samples and reorders."}</p>;
+  const usd = (n: number) => `$${Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm">
-      <span className="font-medium text-gray-700">Proof</span>
-      <select value={shown} onChange={(e) => e.target.value && save(e.target.value)} className="h-8 rounded-md border border-gray-300 bg-white px-2 text-sm">
-        <option value="">Not set</option>
-        <option value="none">PDF proof only</option>
-        <option value="customer">PDF + hard proof to the customer</option>
-        <option value="internal">PDF + hard proof, internal check (CSR + sales)</option>
-      </select>
-      {!v && def && <span className="text-xs text-gray-500">(customer default)</span>}
-      {!shown && <span className="text-xs text-red-600">Set this so pre-press knows which proof to make.</span>}
-      {cust && shown && <label className="flex items-center gap-1 text-xs text-gray-500"><input type="checkbox" checked={always} onChange={(e) => { setAlways(e.target.checked); if (e.target.checked) save(shown, true); }} />Default for {cust}</label>}
-      {msg && <span className={`text-xs ${msg === "Saved" ? "text-emerald-700" : "text-red-600"}`}>{msg}</span>}
-    </div>
-  );
-}
-
-function ProofsCard({ jobId }: { jobId: string }) {
-  const [proofs, setProofs] = useState<any[]>([]);
-  const [currentUser, setCurrentUser] = useState<{ id: string; role: string; name?: string } | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [adding, setAdding] = useState(false);
-  const [fileName, setFileName] = useState("");
-  const [fileUrl, setFileUrl] = useState("");
-  const [notes, setNotes] = useState("");
-  const [uploading, setUploading] = useState(false);
-  const [pendingAction, setPendingAction] = useState("");
-  const [feedback, setFeedback] = useState("");
-
-  const load = async () => {
-    try {
-      const res = await fetch(`/api/proofs?jobId=${jobId}`);
-      const data = await res.json();
-      setProofs(data.proofs || []);
-      if (data.currentUser) setCurrentUser(data.currentUser);
-    } catch { /* ignore */ }
-    setLoading(false);
-  };
-
-  useEffect(() => { load(); }, [jobId]);
-
-  // Pre-press = upload; CSR-of-record = act on proof; everyone else watches.
-  const role = currentUser?.role || "";
-  const userId = currentUser?.id || "";
-  const canActOnProof = (p: any) => {
-    if (["OWNER", "GM", "ADMIN", "PREPRESS_MANAGER"].includes(role)) return true;
-    if (role === "CSR" && p.job?.csr?.id === userId) return true;
-    return false;
-  };
-
-  const nudgeCsr = async (proofId: string, csrName: string) => {
-    setPendingAction(proofId);
-    try {
-      const res = await fetch("/api/proofs", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "nudge_csr", proofId }),
-      });
-      const d = await res.json();
-      setFeedback(res.ok ? `Nudged ${csrName || "CSR"} 📧` : (d.error || "Failed to nudge"));
-    } catch { setFeedback("Failed to send nudge"); }
-    setPendingAction("");
-    setTimeout(() => setFeedback(""), 3000);
-  };
-
-  const uploadFile = async (file: File) => {
-    setUploading(true);
-    try {
-      // Direct-to-Blob upload (no 4.5 MB serverless cap) -- src/lib/upload-client.ts
-      const res = await uploadToBlob(file);
-      const data = res.data;
-      if (res.ok && data.url) {
-        setFileUrl(data.url);
-        setFileName(data.fileName || file.name);
-        setFeedback(`✓ Uploaded ${file.name}`);
-      } else {
-        // Surface the real error — esp. the 503 "blob not configured" case.
-        setFeedback(data.message || data.error || "Upload failed — paste a URL below instead.");
-        // Pre-fill the filename so the user just needs to paste a URL.
-        setFileName(file.name);
-      }
-    } catch (e: any) {
-      setFeedback(`Upload failed (${e?.message || "network error"}) — paste a URL below instead.`);
-      setFileName(file.name);
-    }
-    setUploading(false);
-    setTimeout(() => setFeedback(""), 5000);
-  };
-
-  const createProof = async () => {
-    if (!fileName.trim() && !fileUrl.trim()) return;
-    await fetch("/api/proofs", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ jobId, fileName, fileUrl: fileUrl || null, notes: notes || null }),
-    });
-    setFileName(""); setFileUrl(""); setNotes(""); setAdding(false);
-    load();
-  };
-
-  const markSent = async (proofId: string, deliveryMethod: "email" | "physical") => {
-    await fetch("/api/proofs", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "mark_sent", proofId, deliveryMethod }),
-    });
-    load();
-  };
-
-  const decide = async (proofId: string, action: "approve" | "reject") => {
-    await fetch("/api/proofs", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, proofId }),
-    });
-    load();
-  };
-
-  const statusBadge = (s: string) => {
-    if (s === "APPROVED") return "bg-emerald-100 text-emerald-700";
-    if (s === "REJECTED") return "bg-red-100 text-red-700";
-    return "bg-amber-100 text-amber-700";
-  };
-
-  return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between">
-        <CardTitle className="flex items-center gap-2"><FileImage className="h-4 w-4" />Proofs</CardTitle>
-        <Button variant="outline" size="sm" onClick={() => setAdding(!adding)} className="gap-1.5">
-          <Plus className="h-3.5 w-3.5" />{adding ? "Cancel" : "Upload Proof"}
-        </Button>
-      </CardHeader>
-      <CardContent>
-        {feedback && (
-          <div className="mb-3 text-xs px-3 py-2 rounded bg-emerald-50 border border-emerald-200 text-emerald-700">
-            {feedback}
-          </div>
-        )}
-        {adding && (
-          <div className="mb-4 p-4 bg-gray-50 rounded-lg border border-gray-200 space-y-2">
-            <label className="block text-xs font-medium text-gray-700">Attach proof file</label>
-            <div className="flex items-center gap-2">
-              <input
-                type="file"
-                accept=".pdf,.jpg,.jpeg,.png,.tiff,.ai,.psd"
-                className="text-xs file:mr-2 file:py-1.5 file:px-3 file:rounded file:border-0 file:bg-brand-50 file:text-brand-700 file:text-xs file:font-medium hover:file:bg-brand-100"
-                onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadFile(f); }}
-              />
-              {uploading && <span className="text-xs text-gray-500">Uploading…</span>}
-              {fileUrl && !uploading && <span className="text-xs text-emerald-700 truncate">✓ {fileName}</span>}
-            </div>
-            <Input placeholder="Or paste URL (OneDrive, etc.)" value={fileUrl} onChange={(e) => setFileUrl(e.target.value)} />
-            <Input placeholder="File name (auto-fills from upload)" value={fileName} onChange={(e) => setFileName(e.target.value)} />
-            <Input placeholder="Notes for sales/customer (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} />
-            <Button size="sm" onClick={createProof} className="gap-1.5" disabled={uploading}>
-              <Plus className="h-3.5 w-3.5" />Add proof (ready for sales to send)
-            </Button>
-            <p className="text-[11px] text-gray-500">
-              Once added, it lands in the sales rep&apos;s queue to email or physically send to the customer.
-            </p>
-          </div>
-        )}
-        {loading ? (
-          <p className="text-sm text-gray-400">Loading proofs...</p>
-        ) : proofs.length === 0 ? (
-          <p className="text-sm text-gray-400">No proofs yet. Upload the first round for customer review.</p>
-        ) : (
-          <div className="space-y-2">
-            {proofs.map((p) => {
-              const sent = !!p.sentToCustomerAt;
-              return (
-                <div key={p.id} className="rounded-lg border border-gray-200 p-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-medium text-gray-900">v{p.version}</span>
-                        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${statusBadge(p.status)}`}>{p.status}</span>
-                        {sent && p.status === "PENDING" && (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">
-                            SENT · {p.deliveryMethod?.toUpperCase()}
-                          </span>
-                        )}
-                        {p.fileUrl && <a href={p.fileUrl} target="_blank" rel="noopener" className="text-xs text-brand-600 hover:underline">{p.fileName || "view"}</a>}
-                        {!p.fileUrl && <span className="text-xs text-gray-500">{p.fileName}</span>}
-                      </div>
-                      {p.notes && <p className="text-xs text-gray-500 mt-0.5">{p.notes}</p>}
-                      {(p.job?.csr?.name || p.job?.salesRep?.name) && (
-                        <p className="text-[11px] text-gray-500 mt-0.5">
-                          {p.job?.csr?.name && <span>CSR: <strong className="text-gray-700">{p.job.csr.name}</strong></span>}
-                          {p.job?.csr?.name && p.job?.salesRep?.name && <span className="mx-2 text-gray-300">·</span>}
-                          {p.job?.salesRep?.name && <span className="text-gray-400">Sales: {p.job.salesRep.name}</span>}
-                        </p>
-                      )}
-                      {sent && (
-                        <p className="text-[11px] text-gray-400 mt-0.5">
-                          Sent to customer {new Date(p.sentToCustomerAt).toLocaleDateString()} via {p.deliveryMethod}
-                        </p>
-                      )}
-                      {p.customerApprovedAt && (
-                        <p className="text-[11px] text-emerald-600 mt-0.5">
-                          ✓ Customer approved {new Date(p.customerApprovedAt).toLocaleDateString()}
-                          {p.productionAlertSentAt && " — production notified"}
-                        </p>
-                      )}
-                    </div>
-                    {p.status === "PENDING" && !sent && (canActOnProof(p) ? (
-                      <div className="flex gap-2 shrink-0">
-                        <button onClick={() => markSent(p.id, "email")} className="text-xs px-2 py-1 rounded bg-blue-50 text-blue-700 hover:bg-blue-100">Email to customer</button>
-                        <button onClick={() => markSent(p.id, "physical")} className="text-xs px-2 py-1 rounded bg-gray-100 text-gray-700 hover:bg-gray-200">Sent physically</button>
-                      </div>
-                    ) : (
-                      <button
-                        disabled={pendingAction === p.id || !p.job?.csr?.id}
-                        onClick={() => nudgeCsr(p.id, p.job?.csr?.name)}
-                        title={p.job?.csr?.id ? `Send a quick email to ${p.job?.csr?.name}` : "No CSR assigned"}
-                        className="text-xs px-2 py-1 rounded bg-amber-100 text-amber-800 hover:bg-amber-200 disabled:opacity-50 shrink-0"
-                      >📧 Nudge {p.job?.csr?.name || "CSR"}</button>
-                    ))}
-                    {p.status === "PENDING" && sent && (canActOnProof(p) ? (
-                      <div className="flex gap-2 shrink-0">
-                        <button onClick={() => decide(p.id, "approve")} className="text-xs px-2 py-1 rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-semibold">✓ Customer approved</button>
-                        <button onClick={() => decide(p.id, "reject")} className="text-xs px-2 py-1 rounded bg-red-50 text-red-700 hover:bg-red-100">Rejected</button>
-                      </div>
-                    ) : (
-                      <button
-                        disabled={pendingAction === p.id || !p.job?.csr?.id}
-                        onClick={() => nudgeCsr(p.id, p.job?.csr?.name)}
-                        title={p.job?.csr?.id ? `Send a quick email to ${p.job?.csr?.name}` : "No CSR assigned"}
-                        className="text-xs px-2 py-1 rounded bg-amber-100 text-amber-800 hover:bg-amber-200 disabled:opacity-50 shrink-0"
-                      >📧 Nudge {p.job?.csr?.name || "CSR"}</button>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-        <p className="text-[11px] text-gray-400 mt-3">
-          Flow: <strong>Pre-press uploads</strong> → <strong>CSR sends to customer</strong> (email or physical) →
-          <strong> Customer approves</strong> → production automatically alerted, printing gate unlocks.
-          {" "}Sales reps see proofs in their queue and can nudge the CSR.
-        </p>
-      </CardContent>
-    </Card>
+    <p className="mt-1 text-[11px] text-emerald-700">
+      Linked to {e.source === "em" ? "E&M" : "Godzilla"} estimate {e.source === "godzilla" ? <Link href={`/dashboard/quotes/${e.id}`} className="underline">{e.number}</Link> : e.number}
+      {e.quantity ? ` · ${Number(e.quantity).toLocaleString()}` : ""}{e.totalPrice ? ` · ${usd(e.totalPrice)}` : ""}. Accounting bills from it.
+    </p>
   );
 }

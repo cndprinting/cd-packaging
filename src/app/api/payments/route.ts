@@ -37,7 +37,11 @@ export async function GET() {
     const where = session.role === "CUSTOMER" ? { companyId: session.companyId || undefined, status: { not: "draft" } }
       : sc ? { OR: [{ salesRepId: sc.userId }, { jobId: { in: sc.jobIds } }] } : {};
     const invoices = await prisma.invoice.findMany({ where, orderBy: { createdAt: "desc" }, include: { payments: { orderBy: { receivedAt: "desc" } } } });
-    const out = invoices.map((i) => ({ ...i, remaining: remaining(i), payUrl: session.role === "CUSTOMER" ? undefined : payUrl(i) }));
+    // Job # next to the estimate # for accounting (Denise 12/4/26).
+    const jobIds = [...new Set(invoices.map((i: any) => i.jobId).filter(Boolean))] as string[];
+    const jobs = jobIds.length && session.role !== "CUSTOMER" ? await prisma.job.findMany({ where: { id: { in: jobIds } }, select: { id: true, jobNumber: true, estimateNumber: true } }) : [];
+    const jn = new Map(jobs.map((j: any) => [j.id, j]));
+    const out = invoices.map((i: any) => ({ ...i, jobNumber: i.jobId ? (jn.get(i.jobId) as any)?.jobNumber || null : null, estimateNumber: i.estimateNumber || (i.jobId ? (jn.get(i.jobId) as any)?.estimateNumber || null : null), remaining: remaining(i), payUrl: session.role === "CUSTOMER" ? undefined : payUrl(i) }));
     return NextResponse.json({ invoices: out });
   } catch (error) {
     console.error("Payments GET error:", error);
@@ -122,7 +126,15 @@ export async function POST(request: NextRequest) {
           }
         }
       }
+      // The job's estimate, recorded on the invoice as it stood (Denise 12/4/26): a later
+      // revision of the estimate never changes what this invoice says it billed from.
+      let est: { quoteId: string | null; estimateNumber: string | null } = { quoteId: null, estimateNumber: null };
+      if (jobId) {
+        const ej = await prisma.job.findUnique({ where: { id: String(jobId) }, select: { quoteId: true, estimateNumber: true } as any }) as any;
+        if (ej) est = { quoteId: ej.quoteId || null, estimateNumber: ej.estimateNumber || null };
+      }
       const invoice = await prisma.invoice.create({ data: {
+        ...est,
         invoiceNumber, customerName, contactEmail: contactEmail || null, companyId: companyId || null, description, poNumber, department, subtotal, taxRate, taxAmount, shipping, total,
         depositPercent, depositAmount, jobId: jobId || null, orderId: orderId || null, notes, createdBy: session.id, kind, payToken: newPayToken(), dueDate, ...comm,
         depositFlat: dep.depositFlat, ...(lines.length ? { lines } : {}),

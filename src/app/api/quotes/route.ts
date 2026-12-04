@@ -91,7 +91,8 @@ export async function GET(request: NextRequest) {
         : session.role === "CUSTOMER"
           ? { companyId: session.companyId || " none" }
           : await (async () => { const sc = await repScope(prisma, session); return sc ? { OR: [{ createdBy: sc.userId }, { companyId: { in: sc.companyIds } }] } : undefined; })();
-      const quotes = await prisma.quote.findMany({ where, orderBy: { createdAt: "desc" } });
+      // E&M estimates recorded for job links (12/4/26) are not Godzilla quotes: keep them off this list.
+      const quotes = await prisma.quote.findMany({ where: { AND: [where || {}, { source: { not: "em" } }] }, orderBy: { createdAt: "desc" } });
       if (quotes.length > 0) {
         return NextResponse.json({ quotes: quotes.map(q => ({
           id: q.id, quoteNumber: q.quoteNumber, customerName: q.customerName,
@@ -189,7 +190,7 @@ export async function POST(request: NextRequest) {
       companyId = co?.id || null;
     }
 
-    const quoteCount = await prisma.quote.count();
+    const quoteCount = await prisma.quote.count({ where: { source: { not: "em" } } }); // E&M estimate records don't use QT numbers
     const quoteNumber = `QT-2026-${String(quoteCount + 10).padStart(3, "0")}`;
     const qty = parseInt(quantity) || 0;
     const price = parseFloat(unitPrice) || 0;
@@ -479,7 +480,7 @@ export async function PUT(request: NextRequest) {
               quantity: quote.quantity,
               quotedPrice: quote.totalPrice,
               estimatedCost: quote.totalPrice,
-              estimateNumber: quote.quoteNumber,
+              estimateNumber: quote.quoteNumber, quoteId: quote.id, // the change order is now the estimate this ticket bills from (12/4/26)
               flatSizeWidth: jt.flatSizeWidth ?? undefined,
               flatSizeHeight: jt.flatSizeHeight ?? undefined,
               finishedWidth: jt.finishedWidth ?? parseDim("width") ?? undefined,
@@ -591,7 +592,7 @@ export async function PUT(request: NextRequest) {
             estimatedCost: quote.totalPrice, // Mary's estimate as initial cost baseline
             productType: quote.productType,
             jobType: "NEW_ORDER",
-            estimateNumber: quote.quoteNumber,
+            estimateNumber: quote.quoteNumber, quoteId: quote.id, // real link to the estimate (Denise 12/4/26)
             contactName: quote.contactName,
             customerPO: "",
             dueDate: quote.validUntil || null,
@@ -717,6 +718,16 @@ export async function PUT(request: NextRequest) {
         if (specs.colors?.includes("PMS")) purchaseFlags.push({ jobId: job.id, category: "ink", description: `Spot color ink: ${specs.colors}`, status: "needed" });
         if (specs.finishing?.includes("Die")) purchaseFlags.push({ jobId: job.id, category: "cutting_die", description: `Cutting die for ${quote.productName}`, status: "needed" });
         if (specs.finishing?.includes("Foil")) purchaseFlags.push({ jobId: job.id, category: "foil_die", description: `Foil die for ${quote.productName}`, status: "needed" });
+        // 12/4/26: the estimate's outside purchases become the job's outside-service lines,
+        // carrying their estimated cost, so the PO made from each line can be checked against it.
+        const ed: any = (specs as any).estimateData;
+        const outside = Array.isArray(ed?.outsidePurchases) ? ed.outsidePurchases : [];
+        for (const o of outside) {
+          const cost = Number(o?.cost);
+          const what = String(o?.description || o?.operation || "").trim();
+          if (!what && !(cost > 0)) continue;
+          purchaseFlags.push({ jobId: job.id, category: "outside_service", description: (what || "Outside service").slice(0, 2000), vendor: String(o?.vendor || "").trim().slice(0, 120) || null, estimatedCost: cost > 0 ? Math.round(cost * 100) / 100 : null, status: "needed" } as any);
+        }
         if (purchaseFlags.length > 0) await prisma.purchaseFlag.createMany({ data: purchaseFlags });
       }
     }

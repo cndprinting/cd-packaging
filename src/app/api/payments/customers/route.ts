@@ -36,7 +36,7 @@ export async function GET(request: NextRequest) {
   const sc = await currentRepScope();
   const ids = companies.map((c) => c.id).filter((id) => !sc || sc.companyIds.includes(id));
   const jobs = ids.length ? await prisma.job.findMany({
-    where: { order: { companyId: { in: ids } }, isTest: false, status: { notIn: ["CANCELLED"] as any }, ...(AR_STANDALONE ? { createdAt: { gte: JOBS_LIVE_SINCE } } : {}) },
+    where: { order: { companyId: { in: ids } }, isTest: false, archivedAt: null, status: { notIn: ["CANCELLED"] as any }, ...(AR_STANDALONE ? { createdAt: { gte: JOBS_LIVE_SINCE } } : {}) },
     select: { id: true, order: { select: { companyId: true } }, jobNumber: true, name: true, quotedPrice: true, status: true, salesRep: { select: { name: true } }, createdAt: true },
     orderBy: { createdAt: "desc" }, take: 60,
   }).catch(() => []) : [];

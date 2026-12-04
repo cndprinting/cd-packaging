@@ -47,7 +47,7 @@ const internalNav = [
   { label: "Prototypes", href: "/dashboard/prototypes", icon: Box },
   // Proofing rebuilt as queue page (Apr 2026) — pre-press uploads → sales sends → customer approves → production alerted
   // Proofing merged into Pre-Press & Proofs (Benjy 11/17/26); /dashboard/proofing redirects
-  { label: "Pre-Press & Proofs", href: "/dashboard/prepress", icon: FileCheck },
+  // Pre-Press & Proofs removed 12/4/26 (demo): the CSR runs proofs on the ticket; /dashboard/prepress redirects to Jobs.
   // { label: "Production", href: "/dashboard/production", icon: Factory }, // hidden 11/18/26 (Benjy): demo-data overview, covered by Jobs + Schedule; page still reachable by URL
   // { label: "QA", href: "/dashboard/qa", icon: ShieldCheck }, // Archived — no QA process currently
   { label: "Shipping", href: "/dashboard/shipping", icon: Truck },
@@ -143,8 +143,6 @@ export function Sidebar({ isCustomer = false, userRole, pipelineAccess = false, 
         "/dashboard/quotes",
         "/dashboard/jobs",
         "/dashboard/schedule",
-        "/dashboard/proofing",
-        "/dashboard/prepress",
         "/dashboard/production",
         "/dashboard/plant-floor",
         "/dashboard/shipping",
@@ -163,8 +161,6 @@ export function Sidebar({ isCustomer = false, userRole, pipelineAccess = false, 
         { label: "CSR Job Queue", href: "/dashboard/csr-queue", icon: Inbox },
         { label: "Jobs & Job Tickets", href: "/dashboard/jobs", icon: Package },
         { label: "Purchase Orders", href: "/dashboard/purchase-orders", icon: ClipboardList }, // Carrie 12/1/26
-        // CSRs run proofs (Carrie's procedure); reps watch their jobs' proofs.
-        { label: "Pre-Press & Proofs", href: "/dashboard/prepress", icon: FileCheck },
         // Sales asks Todd for prototypes while quoting (Benjy 11/18).
         { label: "Prototypes", href: "/dashboard/prototypes", icon: Box },
         { label: "Customers", href: "/dashboard/customers", icon: Users },

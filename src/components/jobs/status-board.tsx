@@ -10,14 +10,17 @@ import { ArrowUpDown, Check, Clock, X } from "lucide-react";
 type Step = "y" | "w" | "n" | "d" | null;
 export type BoardJob = {
   id: string; jobNumber: string; companyName: string; name: string; dueDate: string; isLate: boolean; tab: string; isTest?: boolean;
-  board: { art: Step; preflight: Step; pdf: Step; hard: Step; paper: Step; die: Step; deposit: Step; press: string | null; shipped: Step; last: string | null } | null;
+  board: { proof: Step; paper: Step; die: Step; deposit: Step; press: string | null; shipped: Step; last: string | null } | null;
 };
 const RANK: Record<string, number> = { n: 0, w: 1, y: 2, d: 3 };
 const STEPS: [keyof NonNullable<BoardJob["board"]>, string, string][] = [
-  ["art", "Art in", "Print-ready art is in"], ["preflight", "Preflight", "Pre-press checked the files"], ["pdf", "PDF proof", "Clock = sent to the customer, waiting"],
-  ["hard", "Hard proof", "Dash = PDF only"], ["paper", "Paper", "Clock = ordered, check = received or on hand"], ["die", "Die", "Check = existing die or received; clock = ordered; dash = no die"],
+  // 12/4/26 (Carrie): no "Art in"; pre-press is one CSR step, the proof approval.
+  ["proof", "Proof OK", "The CSR ticked Proof approved on the ticket"], ["paper", "Paper", "Clock = ordered, check = received or on hand"], ["die", "Die", "Check = existing die or received; clock = ordered; dash = no die"],
   ["deposit", "Deposit", "Dash = net 30 / COD"], ["shipped", "Shipped", "Clock = packed, ready to go"],
 ];
+// Columns before Press, then Shipped after it (by name, so columns can change safely).
+const BEFORE_PRESS = STEPS.filter(([k]) => k !== "shipped");
+const SHIPPED_TIP = STEPS.find(([k]) => k === "shipped")?.[2] || "";
 const icon = (s: Step) =>
   s === "y" ? <Check className="mx-auto h-4 w-4 text-emerald-600" aria-label="done" /> :
   s === "w" ? <Clock className="mx-auto h-4 w-4 text-amber-500" aria-label="in progress" /> :
@@ -54,8 +57,8 @@ export function StatusBoard({ rows }: { rows: BoardJob[] }) {
       <table className="w-full text-sm">
         <thead className="border-b border-gray-100 bg-gray-50/60"><tr>
           <Th k="job">Job #</Th><Th k="customer">Customer</Th><Th k="due">Due</Th><Th k="status">Status</Th>
-          {STEPS.slice(0, 7).map(([k, l, t]) => <Th key={k} k={k} c title={t}>{l}</Th>)}
-          <Th k="press" c>Press</Th><Th k="shipped" c title={STEPS[7][2]}>Shipped</Th><Th k="last">Last activity</Th>
+          {BEFORE_PRESS.map(([k, l, t]) => <Th key={k} k={k} c title={t}>{l}</Th>)}
+          <Th k="press" c>Press</Th><Th k="shipped" c title={SHIPPED_TIP}>Shipped</Th><Th k="last">Last activity</Th>
         </tr></thead>
         <tbody>
           {sorted.map((j) => (
@@ -65,14 +68,14 @@ export function StatusBoard({ rows }: { rows: BoardJob[] }) {
               <td className={`whitespace-nowrap px-2 py-2 ${j.isLate ? "font-semibold text-red-600" : "text-gray-700"}`}>{day(j.dueDate)}</td>
               <td className="whitespace-nowrap px-2 py-2"><span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs font-medium text-gray-700">{j.tab === "new" ? "New" : j.tab}</span></td>
               {j.board ? <>
-                {STEPS.slice(0, 7).map(([k]) => <td key={k} className="px-2 py-2 text-center">{icon((j.board as any)[k])}</td>)}
+                {BEFORE_PRESS.map(([k]) => <td key={k} className="px-2 py-2 text-center">{icon((j.board as any)[k])}</td>)}
                 <td className="whitespace-nowrap px-2 py-2 text-center text-xs">{j.board.press ? <span className="rounded bg-gray-100 px-1.5 py-0.5 text-gray-700">{j.board.press}</span> : icon("n")}</td>
                 <td className="px-2 py-2 text-center">{icon(j.board.shipped)}</td>
                 <td className="whitespace-nowrap px-2 py-2 text-xs text-gray-500">{ago(j.board.last)}</td>
-              </> : <td colSpan={10} className="px-2 py-2 text-xs text-gray-400">Old test job (before go-live): no step tracking</td>}
+              </> : <td colSpan={BEFORE_PRESS.length + 3} className="px-2 py-2 text-xs text-gray-400">Old test job (before go-live): no step tracking</td>}
             </tr>
           ))}
-          {!sorted.length && <tr><td colSpan={14} className="py-12 text-center text-gray-400">No jobs match.</td></tr>}
+          {!sorted.length && <tr><td colSpan={BEFORE_PRESS.length + 7} className="py-12 text-center text-gray-400">No jobs match.</td></tr>}
         </tbody>
       </table>
       <p className="px-3 py-2 text-xs text-gray-500"><Check className="inline h-3.5 w-3.5 text-emerald-600" /> done <Clock className="ml-2 inline h-3.5 w-3.5 text-amber-500" /> in progress <X className="ml-2 inline h-3.5 w-3.5 text-red-500" /> not yet <span className="ml-2 text-gray-400">–</span> not needed · Click a column to sort, a row to open the job.</p>

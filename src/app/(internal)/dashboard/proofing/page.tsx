@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 
-// Proofing was merged into Pre-Press & Proofs (Benjy 11/17/26).
+// Proofing merged into Pre-Press (11/17/26); Pre-Press removed 12/4/26: the CSR ticks
+// Proof approved on the job ticket. Old links land on Jobs.
 export default function ProofingPage() {
-  redirect("/dashboard/prepress");
+  redirect("/dashboard/jobs");
 }
