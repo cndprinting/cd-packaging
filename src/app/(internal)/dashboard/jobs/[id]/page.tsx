@@ -133,16 +133,6 @@ interface JobData {
   vendorInfo?: string;
 }
 
-interface Purchase {
-  id: string;
-  jobId: string;
-  category: string;
-  description: string;
-  vendor: string;
-  estCost: number;
-  status: string;
-}
-
 // ---------------------------------------------------------------------------
 // Job type options
 // ---------------------------------------------------------------------------
@@ -159,15 +149,6 @@ const JOB_TYPE_COLORS: Record<string, string> = {
   REPRINT_WITH_CHANGES: "bg-amber-100 text-amber-700",
   REPRINT_NEW_FILE: "bg-purple-100 text-purple-700",
 };
-
-const PURCHASE_CATEGORIES = [
-  { value: "PAPER", label: "Paper" },
-  { value: "INK", label: "Ink" },
-  { value: "CUTTING_DIE", label: "Cutting Die" },
-  { value: "FOIL_DIE", label: "Foil Die" },
-  { value: "OUTSIDE_SERVICE", label: "Outside Service" },
-  { value: "OTHER", label: "Other" },
-];
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -276,9 +257,6 @@ export default function JobDetailPage() {
   }, []);
 
   // Purchases state
-  const [purchases, setPurchases] = useState<Purchase[]>([]);
-  const [addingPurchase, setAddingPurchase] = useState(false);
-  const [newPurchase, setNewPurchase] = useState({ category: "PAPER", description: "", vendor: "", estCost: "" });
 
   // Save a single field to the API
   const saveField = useCallback(
@@ -477,22 +455,6 @@ export default function JobDetailPage() {
   }, [jobId]);
 
   // -----------------------------------------------------------------------
-  // Fetch purchases
-  // -----------------------------------------------------------------------
-  useEffect(() => {
-    async function fetchPurchases() {
-      try {
-        const res = await fetch(`/api/purchases?jobId=${jobId}`);
-        const data = await res.json();
-        if (res.ok && Array.isArray(data.purchases)) {
-          setPurchases(data.purchases);
-        }
-      } catch { /* ok */ }
-    }
-    fetchPurchases();
-  }, [jobId]);
-
-  // -----------------------------------------------------------------------
   // Loading / Not found
   // -----------------------------------------------------------------------
   if (loading) {
@@ -565,32 +527,6 @@ export default function JobDetailPage() {
     try { await fetch(`/api/jobs/${jobId}`, { method: "DELETE" }); } catch { /* ok */ }
     setDeleting(false);
     router.push("/dashboard/jobs");
-  };
-
-  const handleAddPurchase = async () => {
-    const payload = { jobId, category: newPurchase.category, description: newPurchase.description, vendor: newPurchase.vendor, estCost: parseFloat(newPurchase.estCost) || 0, status: "NEEDED" };
-    try {
-      const res = await fetch("/api/purchases", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-      const data = await res.json();
-      if (res.ok && data.purchase) {
-        setPurchases((prev) => [...prev, data.purchase]);
-      } else {
-        // demo fallback
-        setPurchases((prev) => [...prev, { id: `p-${Date.now()}`, ...payload }]);
-      }
-    } catch {
-      setPurchases((prev) => [...prev, { id: `p-${Date.now()}`, ...payload }]);
-    }
-    setNewPurchase({ category: "PAPER", description: "", vendor: "", estCost: "" });
-    setAddingPurchase(false);
-    flash("Purchase added");
-  };
-
-  const handleUpdatePurchaseStatus = async (purchaseId: string, newStatus: string) => {
-    try {
-      await fetch("/api/purchases", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: purchaseId, status: newStatus }) });
-    } catch { /* ok */ }
-    setPurchases((prev) => prev.map((p) => (p.id === purchaseId ? { ...p, status: newStatus } : p)));
   };
 
   const jobTypeLabel = JOB_TYPE_OPTIONS.find((o) => o.value === job.jobType)?.label || "New Order";
@@ -1418,7 +1354,7 @@ export default function JobDetailPage() {
                             status: "needed",
                           }),
                         });
-                        if (res.ok) alert("Flagged for purchasing — check the purchase queue on the job.");
+                        if (res.ok) { window.dispatchEvent(new Event("gz-purchases")); alert("Added to Outside services & purchase orders on this job. Make the PO from there."); }
                         else alert("Could not flag for purchase. Check the inventory / purchasing page.");
                       } catch { alert("Network error flagging purchase."); }
                     }}
@@ -1506,106 +1442,7 @@ export default function JobDetailPage() {
         </Card>
       </div>
 
-      {/* ================================================================= */}
-      {/* 4b. OUTSIDE PURCHASES — moved adjacent to Stock per CSR feedback  */}
-      {/* (paper / coatings / foil are stock-like decisions; keep together) */}
-      {/* ================================================================= */}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle className="flex items-center gap-2"><DollarSign className="h-4 w-4" />Outside Purchases Required</CardTitle>
-          <Button variant="outline" size="sm" onClick={() => setAddingPurchase(true)} className="gap-1.5">
-            <Plus className="h-3.5 w-3.5" />Add Purchase
-          </Button>
-        </CardHeader>
-        <CardContent>
-          {addingPurchase && (
-            <div className="mb-4 p-4 bg-gray-50 rounded-lg border border-gray-200 space-y-3">
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <div>
-                  <SectionLabel>Category</SectionLabel>
-                  <Select value={newPurchase.category} onChange={(e) => setNewPurchase((p) => ({ ...p, category: e.target.value }))} options={PURCHASE_CATEGORIES} />
-                </div>
-                <div>
-                  <SectionLabel>Vendor</SectionLabel>
-                  <Input value={newPurchase.vendor} onChange={(e) => setNewPurchase((p) => ({ ...p, vendor: e.target.value }))} placeholder="Vendor..." />
-                </div>
-                <div>
-                  <SectionLabel>Description</SectionLabel>
-                  <Input value={newPurchase.description} onChange={(e) => setNewPurchase((p) => ({ ...p, description: e.target.value }))} placeholder="Description..." />
-                </div>
-                <div>
-                  <SectionLabel>Est. Cost</SectionLabel>
-                  <Input type="number" value={newPurchase.estCost} onChange={(e) => setNewPurchase((p) => ({ ...p, estCost: e.target.value }))} placeholder="$0.00" />
-                </div>
-              </div>
-              <div className="flex gap-2 justify-end">
-                <Button variant="ghost" size="sm" onClick={() => setAddingPurchase(false)}>Cancel</Button>
-                <Button size="sm" onClick={handleAddPurchase} className="gap-1.5"><Check className="h-3.5 w-3.5" />Save</Button>
-              </div>
-            </div>
-          )}
-
-          {purchases.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-gray-200 text-left">
-                    <th className="pb-2 font-medium text-gray-500 text-xs uppercase tracking-wide">Category</th>
-                    <th className="pb-2 font-medium text-gray-500 text-xs uppercase tracking-wide">Vendor</th>
-                    <th className="pb-2 font-medium text-gray-500 text-xs uppercase tracking-wide">Description</th>
-                    <th className="pb-2 font-medium text-gray-500 text-xs uppercase tracking-wide">Est. Cost</th>
-                    <th className="pb-2 font-medium text-gray-500 text-xs uppercase tracking-wide">Status</th>
-                    <th className="pb-2 font-medium text-gray-500 text-xs uppercase tracking-wide">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {purchases.map((p) => (
-                    <tr key={p.id} className="border-b border-gray-100 last:border-0">
-                      <td className="py-2.5 pr-3">
-                        <Badge variant="secondary">{PURCHASE_CATEGORIES.find((c) => c.value === p.category)?.label || p.category}</Badge>
-                      </td>
-                      <td className="py-2.5 pr-3 text-gray-700">{p.vendor || "--"}</td>
-                      <td className="py-2.5 pr-3 text-gray-700">{p.description || "--"}</td>
-                      <td className="py-2.5 pr-3 text-gray-700">{p.estCost ? `$${Number(p.estCost).toFixed(2)}` : "--"}</td>
-                      <td className="py-2.5 pr-3">
-                        <Badge className={
-                          String(p.status).toLowerCase() === "received" ? "bg-green-100 text-green-700" :
-                          String(p.status).toLowerCase() === "ordered" ? "bg-amber-100 text-amber-700" :
-                          "bg-red-100 text-red-700"
-                        }>
-                          {String(p.status).toLowerCase() === "received" ? "Received" : String(p.status).toLowerCase() === "ordered" ? "Ordered" : "Needed"}
-                        </Badge>
-                      </td>
-                      <td className="py-2.5">
-                        <div className="flex gap-1">
-                          {String(p.status).toLowerCase() === "needed" && (
-                            <Button size="sm" variant="outline" className="text-xs h-7 px-2" onClick={() => handleUpdatePurchaseStatus(p.id, "ordered")}>
-                              Mark Ordered
-                            </Button>
-                          )}
-                          {String(p.status).toLowerCase() === "ordered" && (
-                            <Button size="sm" variant="outline" className="text-xs h-7 px-2 text-green-700" onClick={() => handleUpdatePurchaseStatus(p.id, "received")}>
-                              Mark Received
-                            </Button>
-                          )}
-                          {String(p.status).toLowerCase() === "received" && (
-                            <span className="text-xs text-gray-400 py-1">Complete</span>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="text-sm text-gray-400 text-center py-6">No outside purchases. Click &quot;Add Purchase&quot; to add one.</p>
-          )}
-          <p className="mt-3 text-xs text-gray-600">To make and print the vendor&apos;s purchase order, use <b>Outside purchase orders</b> just below.</p>
-        </CardContent>
-      </Card>
-
-      {/* Outside purchase orders (Carrie 12/1/26), moved up next to the purchases so the PO is easy to find (Carrie 12/3/26) */}
+      {/* Outside services & purchase orders: one card (demo feedback 12/4/26) */}
       <JobPurchaseOrders jobId={job.id} />
 
       {/* ================================================================= */}

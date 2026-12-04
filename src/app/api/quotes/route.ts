@@ -717,6 +717,16 @@ export async function PUT(request: NextRequest) {
         if (specs.colors?.includes("PMS")) purchaseFlags.push({ jobId: job.id, category: "ink", description: `Spot color ink: ${specs.colors}`, status: "needed" });
         if (specs.finishing?.includes("Die")) purchaseFlags.push({ jobId: job.id, category: "cutting_die", description: `Cutting die for ${quote.productName}`, status: "needed" });
         if (specs.finishing?.includes("Foil")) purchaseFlags.push({ jobId: job.id, category: "foil_die", description: `Foil die for ${quote.productName}`, status: "needed" });
+        // 12/4/26: the estimate's outside purchases become the job's outside-service lines,
+        // carrying their estimated cost, so the PO made from each line can be checked against it.
+        const ed: any = (specs as any).estimateData;
+        const outside = Array.isArray(ed?.outsidePurchases) ? ed.outsidePurchases : [];
+        for (const o of outside) {
+          const cost = Number(o?.cost);
+          const what = String(o?.description || o?.operation || "").trim();
+          if (!what && !(cost > 0)) continue;
+          purchaseFlags.push({ jobId: job.id, category: "outside_service", description: (what || "Outside service").slice(0, 2000), vendor: String(o?.vendor || "").trim().slice(0, 120) || null, estimatedCost: cost > 0 ? Math.round(cost * 100) / 100 : null, status: "needed" } as any);
+        }
         if (purchaseFlags.length > 0) await prisma.purchaseFlag.createMany({ data: purchaseFlags });
       }
     }

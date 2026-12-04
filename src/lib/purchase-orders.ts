@@ -43,6 +43,7 @@ export function cleanPo(b: any) {
     vendorCell: s(b?.vendorCell, 40) || null,
     vendorEmail: s(b?.vendorEmail, 120) || null,
     notes: s(b?.notes, 4000) || null,
+    category: cleanCategory(b?.category),
     expectedDate: /^\d{4}-\d{2}-\d{2}$/.test(String(b?.expectedDate || "")) ? new Date(`${b.expectedDate}T12:00:00Z`) : null,
     lines,
     totalAmount: linesTotal(lines),
@@ -57,4 +58,62 @@ export async function nextPoNumber(prisma: any): Promise<string> {
   const rows: { poNumber: string }[] = await prisma.purchaseOrder.findMany({ select: { poNumber: true } });
   const max = rows.reduce((m, r) => (/^\d+$/.test(r.poNumber) ? Math.max(m, parseInt(r.poNumber, 10)) : m), PO_FIRST - 1);
   return String(max + 1);
+}
+
+// ─── 12/4/26 demo feedback: the PO module is C&D's one purchasing system ─────────
+// A job's purchase lines (PurchaseFlag: paper, ink, dies, outside services) hold the
+// ESTIMATE. The PO that covers a line holds what was COMMITTED (its total) and, once
+// received, the ACTUAL (what the vendor billed). Each PO counts once, however many
+// lines it covers, so nothing is counted twice.
+
+// Who can make, edit, receive or cancel a PO (Benjy 12/4). Reps and everyone else see only.
+export const PO_ROLES = ["OWNER", "GM", "ADMIN", "CSR", "ACCOUNTING", "PRODUCTION_MANAGER", "SENIOR_PLANT_MANAGER"];
+export const canPo = (role?: string | null) => !!role && PO_ROLES.includes(role);
+
+export const PO_CATEGORIES: [string, string][] = [
+  ["outside_service", "Outside service"], ["paper", "Paper"], ["ink", "Ink"], ["die", "Dies"],
+  ["materials", "Materials"], ["supplies", "Supplies"], ["other", "Other"],
+];
+export const cleanCategory = (v: unknown) => {
+  const c = String(v ?? "").trim().toLowerCase();
+  return PO_CATEGORIES.some(([k]) => k === c) ? c : null;
+};
+
+// Purchase-line categories on a job (stored lowercase; old rows may be uppercase).
+export const LINE_CATEGORIES: [string, string][] = [
+  ["outside_service", "Outside service"], ["paper", "Paper"], ["ink", "Ink"],
+  ["cutting_die", "Cutting die"], ["foil_die", "Foil die"], ["other", "Other"],
+];
+export const lineCategory = (v: unknown) => {
+  const c = String(v ?? "").trim().toLowerCase();
+  return LINE_CATEGORIES.some(([k]) => k === c) ? c : "other";
+};
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/** What a PO costs the job: committed while open, actual once received. */
+export const poActual = (po: { status: string; actualAmount?: number | null; totalAmount?: number | null }) =>
+  po.status === "received" ? (po.actualAmount ?? po.totalAmount ?? 0) : null;
+
+/** Estimated / committed / actual purchase costs for one job. */
+export function jobPurchaseCosts(lines: { estimatedCost?: number | null }[], pos: { status: string; totalAmount?: number | null; actualAmount?: number | null }[]) {
+  const live = pos.filter((p) => p.status !== "cancelled");
+  const estimated = r2(lines.reduce((t, l) => t + (l.estimatedCost || 0), 0));
+  const committed = r2(live.reduce((t, p) => t + (p.totalAmount || 0), 0));
+  const received = live.filter((p) => p.status === "received");
+  const actual = r2(received.reduce((t, p) => t + (poActual(p) || 0), 0));
+  const open = live.length - received.length;
+  // Best number to cost the job with right now: actual where received, committed where not.
+  const current = r2(actual + live.filter((p) => p.status !== "received").reduce((t, p) => t + (p.totalAmount || 0), 0));
+  return { estimated, committed, actual, current, openPos: open, variance: estimated ? r2(current - estimated) : null };
+}
+
+/** Keep a job's purchase lines in step with the PO that covers them. */
+export async function syncLinesToPo(prisma: any, po: { id: string; poNumber: string; vendor: string; status: string }) {
+  if (po.status === "cancelled") {
+    await prisma.purchaseFlag.updateMany({ where: { purchaseOrderId: po.id }, data: { purchaseOrderId: null, poNumber: null, status: "needed", orderedDate: null, receivedDate: null } });
+    return;
+  }
+  const received = po.status === "received";
+  await prisma.purchaseFlag.updateMany({ where: { purchaseOrderId: po.id }, data: { poNumber: po.poNumber, status: received ? "received" : "ordered", receivedDate: received ? new Date() : null } });
 }
