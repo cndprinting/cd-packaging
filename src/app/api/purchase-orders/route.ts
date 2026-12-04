@@ -59,8 +59,8 @@ export async function GET(request: NextRequest) {
     const where: any = { jobId: { not: null } };
     if (sc) where.jobId = { in: sc.jobIds };
     const [pos, lines] = await Promise.all([
-      prisma.purchaseOrder.findMany({ where, select: { jobId: true, status: true, totalAmount: true, actualAmount: true } }),
-      prisma.purchaseFlag.findMany({ where: sc ? { jobId: { in: sc.jobIds } } : {}, select: { jobId: true, estimatedCost: true } }),
+      prisma.purchaseOrder.findMany({ where, select: { id: true, jobId: true, status: true, totalAmount: true, actualAmount: true } }),
+      prisma.purchaseFlag.findMany({ where: sc ? { jobId: { in: sc.jobIds } } : {}, select: { jobId: true, estimatedCost: true, purchaseOrderId: true } }),
     ]);
     const ids = new Set<string>([...pos.map((p: any) => p.jobId), ...lines.filter((l: any) => l.estimatedCost).map((l: any) => l.jobId)]);
     const costs: Record<string, any> = {};

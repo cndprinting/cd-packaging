@@ -139,7 +139,7 @@ export function JobPurchaseOrders({ jobId }: { jobId: string }) {
           <div className="rounded-md bg-gray-50 px-3 py-2"><div className="text-xs text-gray-500">Estimated</div><div className="font-semibold">{usd(costs.estimated)}</div></div>
           <div className="rounded-md bg-gray-50 px-3 py-2"><div className="text-xs text-gray-500">On POs (committed)</div><div className="font-semibold">{usd(costs.committed)}</div></div>
           <div className="rounded-md bg-gray-50 px-3 py-2"><div className="text-xs text-gray-500">Billed (received)</div><div className="font-semibold">{usd(costs.actual)}</div></div>
-          <div className="rounded-md bg-gray-50 px-3 py-2"><div className="text-xs text-gray-500">Over / under estimate</div><div className={`font-semibold ${costs.variance > 0 ? "text-red-700" : costs.variance < 0 ? "text-green-700" : ""}`}>{costs.variance === null ? "No estimate" : `${costs.variance > 0 ? "+" : ""}${usd(costs.variance)}`}</div></div>
+          <div className="rounded-md bg-gray-50 px-3 py-2"><div className="text-xs text-gray-500" title="What the ordered lines were estimated at vs what their POs cost">Over / under on what was ordered</div><div className={`font-semibold ${costs.variance > 0 ? "text-red-700" : costs.variance < 0 ? "text-green-700" : ""}`}>{costs.variance === null ? <span className="font-normal text-gray-400">Nothing ordered yet</span> : `${costs.variance > 0 ? "+" : ""}${usd(costs.variance)}`}</div></div>
         </div>
       )}
 

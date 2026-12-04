@@ -95,17 +95,27 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 export const poActual = (po: { status: string; actualAmount?: number | null; totalAmount?: number | null }) =>
   po.status === "received" ? (po.actualAmount ?? po.totalAmount ?? 0) : null;
 
-/** Estimated / committed / actual purchase costs for one job. */
-export function jobPurchaseCosts(lines: { estimatedCost?: number | null }[], pos: { status: string; totalAmount?: number | null; actualAmount?: number | null }[]) {
+/** Estimated / committed / actual purchase costs for one job.
+ *  variance compares like with like: what the bought lines were estimated at vs what
+ *  their POs cost (billed where received, PO total where open). Lines not ordered yet
+ *  and POs that cover no line are left out of it. */
+export function jobPurchaseCosts(
+  lines: { estimatedCost?: number | null; purchaseOrderId?: string | null }[],
+  pos: { id?: string; status: string; totalAmount?: number | null; actualAmount?: number | null }[],
+) {
   const live = pos.filter((p) => p.status !== "cancelled");
+  const cost = (p: (typeof pos)[number]) => (p.status === "received" ? (poActual(p) || 0) : (p.totalAmount || 0));
   const estimated = r2(lines.reduce((t, l) => t + (l.estimatedCost || 0), 0));
   const committed = r2(live.reduce((t, p) => t + (p.totalAmount || 0), 0));
   const received = live.filter((p) => p.status === "received");
   const actual = r2(received.reduce((t, p) => t + (poActual(p) || 0), 0));
-  const open = live.length - received.length;
   // Best number to cost the job with right now: actual where received, committed where not.
-  const current = r2(actual + live.filter((p) => p.status !== "received").reduce((t, p) => t + (p.totalAmount || 0), 0));
-  return { estimated, committed, actual, current, openPos: open, variance: estimated ? r2(current - estimated) : null };
+  const current = r2(live.reduce((t, p) => t + cost(p), 0));
+  const covered = new Set(lines.map((l) => l.purchaseOrderId).filter(Boolean));
+  const boughtPos = live.filter((p) => p.id && covered.has(p.id));
+  const boughtEst = lines.filter((l) => l.purchaseOrderId && boughtPos.some((p) => p.id === l.purchaseOrderId)).reduce((t, l) => t + (l.estimatedCost || 0), 0);
+  const variance = boughtEst > 0 ? r2(boughtPos.reduce((t, p) => t + cost(p), 0) - boughtEst) : null;
+  return { estimated, committed, actual, current, openPos: live.length - received.length, variance };
 }
 
 /** Keep a job's purchase lines in step with the PO that covers them. */
