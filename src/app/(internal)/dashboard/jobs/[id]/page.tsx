@@ -611,11 +611,11 @@ export default function JobDetailPage() {
       {/* ================================================================= */}
       {/* 1. HEADER                                                         */}
       {/* ================================================================= */}
-      <div className="flex items-start gap-4">
+      <div className="flex flex-wrap items-start gap-4">
         <Link href="/dashboard/jobs">
           <Button variant="ghost" size="icon" className="mt-1"><ArrowLeft className="h-5 w-5" /></Button>
         </Link>
-        <div className="flex-1 min-w-0">
+        <div className="flex-1 min-w-[18rem]">
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-2xl font-bold text-gray-900 truncate">{job.name}</h1>
             <Badge className={getStatusColor(job.status)}>{(job as any).fmHistory ? "DEL" : getStatusLabel(job.status)}</Badge>
@@ -637,7 +637,8 @@ export default function JobDetailPage() {
             <Link href={`/dashboard/orders/${job.orderId}`} className="text-green-700 hover:underline font-medium">{job.orderNumber}</Link>
           </p>
         </div>
-        <div className="flex gap-2 flex-shrink-0">
+        {/* Wraps under the title on narrower screens so every button stays on screen (Carrie 12/4/26). */}
+        <div className="flex flex-wrap gap-2">
           {!confirmDelete ? (
             <>
               <Button variant="outline" onClick={() => { setEditing(!editing); if (!editing) setEditForm({ name: job.name, description: job.description || "", quantity: String(job.quantity), dueDate: job.dueDate, priority: job.priority }); }} className="gap-1.5">
@@ -783,7 +784,9 @@ export default function JobDetailPage() {
         // 2026 FileMaker history (Benjy 12/2/26): the job was run in FileMaker, so the working panels don't apply.
         <Card className="border-gray-300 bg-gray-50 p-4">
           <p className="text-sm font-semibold text-gray-900">DEL</p>
-          <p className="mt-1 text-sm text-gray-700">This job is delivered{(job as any).fmEntered ? ` (entered ${new Date((job as any).fmEntered).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })})` : ""}.{(job as any).quotedPrice ? ` Sell price $${Number((job as any).quotedPrice).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.` : " No sell price on file."} To run it again, use Duplicate / Reorder.</p>
+          <p className="mt-1 text-sm text-gray-700">This job is delivered{(job as any).fmEntered ? ` (entered ${new Date((job as any).fmEntered).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })})` : ""}.{(job as any).quotedPrice ? ` Sell price $${Number((job as any).quotedPrice).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.` : " No sell price on file."} To run it again, make a copy of it as a new job.</p>
+          {/* Carrie 12/4/26: duplicate straight from a job found in Previous Jobs. */}
+          <Button className="mt-3 gap-1.5" onClick={() => setReorderOpen(true)}><Copy className="h-4 w-4" />Duplicate / Reorder</Button>
         </Card>
       ) : (
       <WipBar jobId={job.id} onShowStages={() => setShowStages((v) => !v)} stagesOpen={showStages} />

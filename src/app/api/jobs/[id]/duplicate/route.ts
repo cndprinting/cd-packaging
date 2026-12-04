@@ -46,7 +46,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const existingOrderCollision = await prisma.order.findUnique({ where: { orderNumber: candidateOrder } });
     const orderNumber = existingOrderCollision ? `ORD-${ts}` : candidateOrder;
 
-    const jobNumber = wanted || await nextJobNumber(prisma);
+    // A digital (-D) job copies as a digital job (Carrie 12/3: the CSR adds -D for digital).
+    const jobNumber = wanted || await nextJobNumber(prisma, { digital: /-D$/i.test(sourceJob.jobNumber) });
 
     // Create new order linked to the same company
     const newOrder = await prisma.order.create({

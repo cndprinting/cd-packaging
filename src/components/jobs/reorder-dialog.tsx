@@ -65,7 +65,7 @@ export function ReorderDialog({ source, onClose }: { source?: Src | null; onClos
               <div className="mt-1 text-xs text-gray-500">Everything on the ticket carries over: specs, versions, stock, bindery, delivery, notes, proofs, terms. Change what&apos;s different after it opens.</div>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block"><span className="text-gray-600">New job # <span className="text-gray-400">(FileMaker #)</span></span><input value={f.jobNumber} onChange={(e) => set("jobNumber", e.target.value)} className={inp} placeholder="e.g. 263720" /></label>
+              <label className="block"><span className="text-gray-600">New job # <span className="text-gray-400">(blank = next number)</span></span><input value={f.jobNumber} onChange={(e) => set("jobNumber", e.target.value)} className={inp} placeholder="Next number" /></label>
               <label className="block"><span className="text-gray-600">Quantity</span><input value={f.quantity} onChange={(e) => set("quantity", e.target.value)} inputMode="numeric" className={inp} /></label>
               <label className="block"><span className="text-gray-600">Due date</span><input type="date" value={f.dueDate} onChange={(e) => set("dueDate", e.target.value)} className={inp} /></label>
               <label className="block"><span className="text-gray-600">Sell price</span><input value={f.quotedPrice} onChange={(e) => set("quotedPrice", e.target.value)} inputMode="decimal" className={inp} placeholder="$" /></label>
