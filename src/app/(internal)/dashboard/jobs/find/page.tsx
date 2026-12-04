@@ -1,0 +1,141 @@
+"use client";
+
+// Previous Jobs (Carrie 12/3/26): FileMaker's Find screen. Fill any boxes, press Find.
+// Every filled box must match; words inside a box can be in any order. Searches every
+// job in Godzilla, the 2026 FileMaker jobs included.
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { ArrowLeft, Loader2, Search } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+
+type Hit = { id: string; jobNumber: string; name: string; quantity: number; entered: string; due: string; companyId: string; company: string; csr: string; rep: string; status: string; isTest: boolean };
+type Box = { k: string; label: string; wide?: boolean; area?: boolean; hint?: string };
+
+// Grouped in the order of the FileMaker screen.
+const GROUPS: { title: string; boxes: Box[] }[] = [
+  { title: "Job", boxes: [
+    { k: "jobNumber", label: "Job #" }, { k: "customerPO", label: "Customer P.O." }, { k: "estimate", label: "Estimate No." },
+    { k: "contact", label: "Contact" }, { k: "customer", label: "Customer", wide: true }, { k: "address", label: "Customer address / city / zip", wide: true },
+    { k: "title", label: "Job Title", wide: true }, { k: "csr", label: "CSR" }, { k: "salesperson", label: "Salesperson" },
+    { k: "vendor", label: "Vendor" }, { k: "vendorDesc", label: "Vendor description", wide: true },
+  ] },
+  { title: "Specs", boxes: [
+    { k: "sheetSize", label: "Sheet Size" }, { k: "inkColors", label: "Ink Colors" }, { k: "width", label: "Width", hint: "8.5 or 8 1/2" },
+    { k: "length", label: "Length" }, { k: "pages", label: "No. Pages" }, { k: "formSheet", label: "Form 1 Sheet Size" },
+    { k: "numberUp", label: "Form 1 No. Up" }, { k: "qty", label: "QTY" }, { k: "die", label: "DIE#" },
+    { k: "press", label: "Press" }, { k: "item", label: "Item description (A, B, C, D)", wide: true },
+    { k: "deliveryTo", label: "Delivery To", wide: true },
+  ] },
+  { title: "Paper", boxes: [{ k: "paper", label: "Paper", wide: true }, { k: "parentSize", label: "Parent size" }] },
+  { title: "Bindery", boxes: [
+    { k: "drill", label: "Drill notes" }, { k: "stitching", label: "Stitching" }, { k: "folding", label: "Folding notes" },
+    { k: "inserting", label: "Inserting" }, { k: "otherNotes", label: "Other notes", wide: true },
+  ] },
+  { title: "Instructions", boxes: [
+    { k: "prepress", label: "Pre-Press Instructions", area: true }, { k: "shipTo", label: "Ship To Instructions", area: true },
+    { k: "bindery", label: "Bindery Instructions", area: true }, { k: "pressInstr", label: "PRESS Instructions", area: true },
+  ] },
+];
+
+const KEY = "gz-jobs-find";
+const day = (d: string) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "2-digit" }) : "");
+const inCls = "w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500";
+
+export default function PreviousJobsPage() {
+  const [f, setF] = useState<Record<string, string>>({});
+  const [hits, setHits] = useState<Hit[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  // Coming back from a job keeps the search and the results.
+  useEffect(() => {
+    try { const s = JSON.parse(sessionStorage.getItem(KEY) || "null"); if (s) { setF(s.f || {}); setHits(s.hits || null); setTotal(s.total || 0); } } catch { /* fresh */ }
+  }, []);
+
+  const find = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    setErr(""); setBusy(true);
+    try {
+      const r = await fetch("/api/jobs/find", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(f) });
+      const d = await r.json();
+      if (!r.ok) { setErr(d.error || "Search failed"); setHits(null); return; }
+      setHits(d.jobs); setTotal(d.total);
+      sessionStorage.setItem(KEY, JSON.stringify({ f, hits: d.jobs, total: d.total }));
+    } catch { setErr("Search failed. Check your connection and try again."); } finally { setBusy(false); }
+  };
+  const clear = () => { setF({}); setHits(null); setTotal(0); setErr(""); sessionStorage.removeItem(KEY); };
+  const filled = Object.values(f).some((v) => v.trim());
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <Link href="/dashboard/jobs" className="inline-flex items-center gap-1 text-sm text-gray-500 hover:underline"><ArrowLeft className="h-4 w-4" /> Jobs</Link>
+        <h1 className="mt-1 text-2xl font-bold text-gray-900">Previous Jobs</h1>
+        <p className="mt-1 text-sm text-gray-500">Every job in Godzilla, the 2026 FileMaker jobs included. Fill in any boxes and press Find. Every box you fill has to match; part of a word is enough.</p>
+      </div>
+
+      <form onSubmit={find}>
+        <Card>
+          <CardContent className="space-y-5 p-5">
+            {GROUPS.map((g) => (
+              <fieldset key={g.title}>
+                <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">{g.title}</legend>
+                <div className={`grid gap-3 ${g.title === "Instructions" ? "md:grid-cols-2" : "grid-cols-2 md:grid-cols-4 lg:grid-cols-6"}`}>
+                  {g.boxes.map((b) => (
+                    <label key={b.k} className={`block ${b.wide ? "col-span-2" : ""}`}>
+                      <span className="mb-1 block text-xs font-medium text-gray-700">{b.label}</span>
+                      {b.area
+                        ? <textarea rows={2} className={inCls} value={f[b.k] || ""} onChange={(e) => setF({ ...f, [b.k]: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); find(); } }} />
+                        : <input className={inCls} value={f[b.k] || ""} placeholder={b.hint} onChange={(e) => setF({ ...f, [b.k]: e.target.value })} />}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            ))}
+            <div className="flex items-center gap-3 border-t pt-4">
+              <Button type="submit" disabled={busy || !filled} className="gap-2">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />} Find</Button>
+              <Button type="button" variant="outline" onClick={clear}>Clear</Button>
+              {err && <span className="text-sm text-red-600">{err}</span>}
+            </div>
+          </CardContent>
+        </Card>
+      </form>
+
+      {hits && (
+        <Card>
+          <CardContent className="p-0">
+            <p className="border-b px-4 py-3 text-sm text-gray-600">
+              {total === 0 ? "No jobs match. Try fewer boxes or part of a word." : `${total.toLocaleString()} job${total === 1 ? "" : "s"} found${total > hits.length ? `, newest ${hits.length} shown. Add a box to narrow it down.` : "."}`}
+            </p>
+            {hits.length > 0 && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-50 text-left text-xs uppercase text-gray-500">
+                    <tr>{["Job #", "Entered", "Customer", "Job title", "Qty", "Due", "CSR", "Salesperson", "Status"].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr>
+                  </thead>
+                  <tbody>
+                    {hits.map((j) => (
+                      <tr key={j.id} className="border-t hover:bg-gray-50">
+                        <td className="px-3 py-2"><Link href={`/dashboard/jobs/${j.id}`} className="font-mono text-xs font-medium text-brand-700 hover:underline">{j.jobNumber}</Link>{j.isTest && <span className="ml-1 rounded bg-yellow-300 px-1 text-[10px] font-bold text-yellow-900">TEST</span>}</td>
+                        <td className="px-3 py-2 whitespace-nowrap">{day(j.entered)}</td>
+                        <td className="min-w-[10rem] px-3 py-2">{j.companyId ? <Link href={`/dashboard/customers/${j.companyId}`} className="hover:underline">{j.company}</Link> : j.company}</td>
+                        <td className="min-w-[16rem] px-3 py-2"><Link href={`/dashboard/jobs/${j.id}`} className="hover:underline">{j.name}</Link></td>
+                        <td className="px-3 py-2 text-right">{j.quantity ? j.quantity.toLocaleString() : ""}</td>
+                        <td className="px-3 py-2 whitespace-nowrap">{day(j.due)}</td>
+                        <td className="px-3 py-2">{j.csr}</td>
+                        <td className="px-3 py-2">{j.rep}</td>
+                        <td className="px-3 py-2">{j.status}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}

@@ -155,6 +155,7 @@ export default function JobsPage() {
         </div>
         <div className="flex gap-2">
           {/* Send won job to CSR lives on the sales side (Benjy 11/18): this page is the job ticket board. */}
+          <Link href="/dashboard/jobs/find" className="inline-flex items-center gap-2 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50"><Search className="h-4 w-4" /> Previous Jobs</Link>
           {(ENTER.includes(role) || !role) && <Button variant="outline" onClick={() => setReorder(true)} className="gap-2"><Copy className="h-4 w-4" /> Reorder a past job</Button>}
           {(ENTER.includes(role) || !role) && <Button onClick={() => setIntake({ mode: "job", prefill: {} })} className="gap-2"><Plus className="h-4 w-4" /> New Job</Button>}
         </div>

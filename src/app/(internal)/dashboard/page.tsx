@@ -6,7 +6,7 @@
 import { ToRouteList } from "@/components/jobs/routing-panel";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Calendar, Clock, Inbox, Package, Truck } from "lucide-react";
+import { AlertTriangle, Calendar, Clock, Inbox, Package, Search, Truck } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -71,8 +71,14 @@ export default function DashboardPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900">Dashboard</h1>
-        <p className="mt-1 text-sm text-gray-500">Live from the job tickets. Click anything to open it.</p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">Dashboard</h1>
+            <p className="mt-1 text-sm text-gray-500">Live from the job tickets. Click anything to open it.</p>
+          </div>
+          {/* Carrie 12/3/26: search every job in the system, like FileMaker's Find. */}
+          <Link href="/dashboard/jobs/find" className="inline-flex items-center gap-2 rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-brand-700"><Search className="h-4 w-4" /> Previous Jobs</Link>
+        </div>
         {testCount > 0 && (
           <label className="mt-2 inline-flex items-center gap-2 rounded-md bg-yellow-100 px-2 py-1 text-xs text-yellow-900">
             <input type="checkbox" checked={withTest} onChange={(e) => setWithTest(e.target.checked)} />
