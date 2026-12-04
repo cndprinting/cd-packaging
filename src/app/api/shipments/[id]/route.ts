@@ -94,7 +94,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       if (tl && qty) data.isPartial = tl.remaining > 0;
     }
   }
-  if ("isPartial" in b) data.isPartial = !!b.isPartial;
+  // A person's tick or untick always wins; otherwise new line quantities decide it (Shayla 12/4/26).
+  if ("isPartial" in b && (b.partialSetByHand || !Array.isArray(b.items))) data.isPartial = !!b.isPartial;
   if ("cod" in b) data.cod = !!b.cod;
   if ("invoiceId" in b) {
     if (!b.invoiceId) { data.invoiceId = null; data.invoiceNumber = null; }

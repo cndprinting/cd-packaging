@@ -2,6 +2,10 @@
 // ─── Partials + freight (Shayla 11/18/26) ───────────────────────────────────
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const qtyOf = (s: { items?: { quantity: number }[] }) => (s.items || []).reduce((t, i) => t + (Number(i.quantity) || 0), 0);
+/** What the job ordered: every version line on the ticket, not just the top one (Shayla 12/4/26,
+ *  Rent King 263759: 9,000 on line one but 24,200 across five versions). */
+const orderedOf = (j: { quantity?: number | null; lineItems?: { quantity: number }[] }) => Math.max(j.quantity || 0, (j.lineItems || []).reduce((t, l) => t + (Number(l.quantity) || 0), 0));
+const ORDERED_SELECT = { quantity: true, lineItems: { select: { quantity: true } } };
 
 /** Ordered vs delivered vs balance for each job, from every shipment's line quantities. */
 export async function jobTallies(prisma: any, jobIds: string[]) {
@@ -9,25 +13,29 @@ export async function jobTallies(prisma: any, jobIds: string[]) {
   const m = new Map<string, { ordered: number; shipped: number; remaining: number; shipments: number }>();
   if (!ids.length) return m;
   const [jobs, ships] = await Promise.all([
-    prisma.job.findMany({ where: { id: { in: ids } }, select: { id: true, quantity: true } }),
+    prisma.job.findMany({ where: { id: { in: ids } }, select: { id: true, ...ORDERED_SELECT } }),
     prisma.shipment.findMany({ where: { jobId: { in: ids }, kind: "job" }, select: { jobId: true, items: { select: { quantity: true } } } }),
   ]);
   for (const j of jobs) {
     const mine = ships.filter((s: any) => s.jobId === j.id);
     const shipped = mine.reduce((t: number, s: any) => t + qtyOf(s), 0);
-    m.set(j.id, { ordered: j.quantity || 0, shipped, remaining: Math.max(0, (j.quantity || 0) - shipped), shipments: mine.length });
+    const ordered = orderedOf(j);
+    m.set(j.id, { ordered, shipped, remaining: Math.max(0, ordered - shipped), shipments: mine.length });
   }
   return m;
 }
 
 /** What the packing slip says about this delivery: partial (with what's left) or the balance. */
-export async function deliveryLabel(prisma: any, s: { id: string; jobId: string | null; createdAt: Date | string; items?: { quantity: number }[]; kind?: string | null }) {
+export async function deliveryLabel(prisma: any, s: { id: string; jobId: string | null; createdAt: Date | string; items?: { quantity: number }[]; kind?: string | null; isPartial?: boolean }) {
   if (!s.jobId || (s.kind && s.kind !== "job")) return null;
-  const job = await prisma.job.findUnique({ where: { id: s.jobId }, select: { quantity: true } });
+  const j = await prisma.job.findUnique({ where: { id: s.jobId }, select: ORDERED_SELECT });
+  const job = j ? { quantity: orderedOf(j) } : null;
   if (!job?.quantity) return null;
   const earlier = await prisma.shipment.findMany({ where: { jobId: s.jobId, kind: "job", createdAt: { lt: new Date(s.createdAt) }, id: { not: s.id } }, select: { items: { select: { quantity: true } } } });
   const before = earlier.reduce((t: number, x: any) => t + qtyOf(x), 0);
   const after = before + qtyOf(s);
+  // Partial unticked (Shayla 12/4/26): it's that location's whole amount, so no partial line on the slip.
+  if (after < job.quantity && s.isPartial === false) return null;
   if (after < job.quantity) return { kind: "partial", text: `PARTIAL DELIVERY: ${after.toLocaleString()} of ${job.quantity.toLocaleString()} delivered${before ? " to date" : ""}, ${(job.quantity - after).toLocaleString()} to follow` };
   if (before > 0) return { kind: "balance", text: `BALANCE: completes the order of ${job.quantity.toLocaleString()}` };
   return null;

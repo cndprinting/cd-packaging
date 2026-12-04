@@ -38,7 +38,8 @@ export async function GET(request: NextRequest) {
   if (jq) {
     if (jq.length < 2) return NextResponse.json({ jobs: [] });
     const found = await prisma.job.findMany({
-      where: { createdAt: { gte: LIVE }, isTest: false, status: { notIn: ["DELIVERED", "INVOICED"] as any }, ...jobWhere(sc), OR: [{ jobNumber: { contains: jq, mode: "insensitive" } }, { name: { contains: jq, mode: "insensitive" } }, { order: { company: { name: { contains: jq, mode: "insensitive" } } } }] },
+      // Loaded FileMaker jobs count too (Shayla 12/4/26): in December they are the jobs going out the door.
+      where: { isTest: false, ...jobWhere(sc), AND: [{ OR: [{ createdAt: { gte: LIVE }, status: { notIn: ["DELIVERED", "INVOICED"] as any } }, { source: "filemaker" }] }], OR: [{ jobNumber: { contains: jq, mode: "insensitive" } }, { name: { contains: jq, mode: "insensitive" } }, { order: { company: { name: { contains: jq, mode: "insensitive" } } } }] },
       select: { id: true, jobNumber: true, name: true, quantity: true, dueDate: true, deliveryTo: true, generalNotes: true, contactName: true, customerPO: true, order: { select: { companyId: true, poNumber: true, company: { select: { name: true, address: true, city: true, state: true, zip: true, contacts: { select: { name: true, email: true }, orderBy: { isPrimary: "desc" }, take: 3 } } } } } } as any,
       orderBy: { createdAt: "desc" }, take: 8,
     });
@@ -168,7 +169,8 @@ export async function POST(request: NextRequest) {
       targetShipDate: b.targetShipDate ? new Date(b.targetShipDate) : null,
       estimatedDelivery: b.estimatedDelivery ? new Date(b.estimatedDelivery) : null,
       cartons: num(b.cartons) as any, pallets: num(b.pallets) as any, weight: num(b.weight),
-      isPartial: isJob && (!!b.isPartial || (await isShort(prisma, jobId, b.items))), cod: isJob && !!b.cod, notes: b.notes || null, status: "PREPARING", createdBy: session.name,
+      // Set for you when the quantity is short, unless the person ticked or unticked it (Shayla 12/4/26).
+      isPartial: isJob && (b.partialSetByHand ? !!b.isPartial : (!!b.isPartial || (await isShort(prisma, jobId, b.items)))), cod: isJob && !!b.cod, notes: b.notes || null, status: "PREPARING", createdBy: session.name,
       freightCost: num(b.freightCost),
       items: Array.isArray(b.items) && b.items.length ? { create: b.items.filter((i: any) => i?.description).map((i: any) => ({ description: String(i.description).slice(0, 200), quantity: Number(i.quantity) || 0, boxes: i.boxes ? String(i.boxes).slice(0, 80) : null })) } : undefined,
     },
@@ -187,9 +189,14 @@ function fromTicket(j: any) {
   const co = j.order?.company;
   const coAddr = co ? [co.address, [co.city, [co.state, co.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ")].filter(Boolean).join("\n") : "";
   const special = String(j.generalNotes || "").split("\n").filter((l) => /^Special instructions:/i.test(l)).map((l) => l.replace(/^Special instructions:\s*/i, ""));
-  const instructions = [shipLine ? shipLine.replace(/^Shipping:\s*/i, "") : "", ...special].filter(Boolean).join("\n");
+  // FileMaker jobs keep the ticket's shipping instructions as a "Shipping:" line in the notes.
+  const fmShip = String(j.generalNotes || "").split("\n").filter((l) => /^Shipping:/i.test(l)).map((l) => l.replace(/^Shipping:\s*/i, ""));
+  const instructions = [shipLine ? shipLine.replace(/^Shipping:\s*/i, "") : "", ...special, ...fmShip].filter(Boolean).join("\n");
+  void coAddr;
   return {
-    shipTo: address || (co?.name ? `${co.name}\n${coAddr}` : coAddr) || null,
+    // The ticket's Delivery To only (Shayla 12/4/26): the customer record's address is usually an old
+    // billing address, so a job with no Delivery To leaves Ship to blank rather than fill in a wrong one.
+    shipTo: address || null,
     instructions: instructions || null,
     contactName: j.contactName || co?.contacts?.[0]?.name || null,
     contactEmail: co?.contacts?.find((c: any) => c.email)?.email || null,

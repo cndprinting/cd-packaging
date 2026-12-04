@@ -51,7 +51,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 const money = (n: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(n);
 
 const KIND_LABEL: Record<string, string> = Object.fromEntries(SHIP_KINDS);
-const blank = { kind: "job", leadId: "", prototypeId: "", proofId: "", companyId: "", customerName: "", jobId: "", jobNumber: "", poNumber: "", invoiceId: "", contactName: "", contactEmail: "", shipTo: "", targetShipDate: "", carrier: "FedEx", trackingNumber: "", estimatedDelivery: "", cartons: "", pallets: "", weight: "", freightCost: "", isPartial: false, cod: false, notes: "", items: [{ description: "", quantity: "", boxes: "" }] as { description: string; quantity: string; boxes: string }[] };
+const blank = { kind: "job", leadId: "", prototypeId: "", proofId: "", companyId: "", customerName: "", jobId: "", jobNumber: "", poNumber: "", invoiceId: "", contactName: "", contactEmail: "", shipTo: "", targetShipDate: "", carrier: "FedEx", trackingNumber: "", estimatedDelivery: "", cartons: "", pallets: "", weight: "", freightCost: "", isPartial: false, partialSetByHand: false, cod: false, notes: "", items: [{ description: "", quantity: "", boxes: "" }] as { description: string; quantity: string; boxes: string }[] };
 const RELEASE_ROLES = ["OWNER", "GM", "ADMIN", "ACCOUNTING"];
 const tallyText = (t: Tally) => (t && t.ordered ? `${t.shipped.toLocaleString()} of ${t.ordered.toLocaleString()} delivered${t.remaining > 0 ? `, ${t.remaining.toLocaleString()} left` : ", complete"}` : "");
 
@@ -327,9 +327,10 @@ function ShipmentForm({ form, setForm, editId, onClose, onSaved, onError }: { fo
   }, [jobQ]);
   const pickJob = (j: any) => {
     setJobHits([]); setJobQ("");
+    // The job ticket wins (Shayla 12/4/26): its PO and Delivery To replace anything filled in before.
     setForm({ ...form, jobId: j.id, jobNumber: j.jobNumber, companyId: j.companyId || form.companyId, customerName: j.customerName || form.customerName,
-      poNumber: form.poNumber || j.poNumber || "", invoiceId: form.invoiceId || j.invoiceId || "", contactName: form.contactName || j.contactName || "", contactEmail: form.contactEmail || j.contactEmail || "",
-      shipTo: form.shipTo || j.shipTo || "", notes: form.notes || j.instructions || "",
+      poNumber: j.poNumber || form.poNumber || "", invoiceId: form.invoiceId || j.invoiceId || "", contactName: form.contactName || j.contactName || "", contactEmail: form.contactEmail || j.contactEmail || "",
+      shipTo: j.shipTo || form.shipTo || "", notes: form.notes || j.instructions || "",
       items: form.items.some((i) => i.description.trim()) ? form.items : [{ description: j.name || "", quantity: String(j.tally?.remaining ?? j.quantity ?? ""), boxes: "" }] } as typeof blank);
   };
   const JobHits = () => jobHits.length ? (
@@ -337,7 +338,8 @@ function ShipmentForm({ form, setForm, editId, onClose, onSaved, onError }: { fo
       <button key={j.id} type="button" onClick={() => pickJob(j)} className="flex w-full justify-between border-b border-gray-100 px-3 py-2 text-left text-sm hover:bg-gray-50"><span><span className="font-mono font-medium">{j.jobNumber}</span> · {j.customerName} · {j.name}</span><span className="text-xs text-gray-400">{(j.tally?.remaining ?? j.quantity ?? 0).toLocaleString()} to ship</span></button>
     ))}</div>
   ) : null;
-  const pick = (c: Cust) => setForm({ ...form, companyId: c.id, customerName: c.name, contactEmail: form.contactEmail || c.email || "", contactName: form.contactName || c.contact || "", shipTo: form.shipTo || c.address || "" });
+  // Job shipments take the address from the job ticket, never the customer record (usually an old billing address, Shayla 12/4/26).
+  const pick = (c: Cust) => setForm({ ...form, companyId: c.id, customerName: c.name, contactEmail: form.contactEmail || c.email || "", contactName: form.contactName || c.contact || "", shipTo: form.shipTo || (form.kind === "job" ? "" : c.address || "") });
   const save = async () => {
     if (!form.companyId && !form.leadId && !form.prototypeId) { onError("Pick the customer first"); return; }
     setBusy(true);
@@ -395,7 +397,7 @@ function ShipmentForm({ form, setForm, editId, onClose, onSaved, onError }: { fo
               <label className="block"><span className="text-gray-600">Weight (lb)</span><Input value={form.weight} onChange={(e) => set("weight", e.target.value)} inputMode="decimal" /></label>
               <label className="block"><span className="text-gray-600">Shipping cost ($)</span><Input value={form.freightCost} onChange={(e) => set("freightCost", e.target.value)} inputMode="decimal" placeholder="UPS / freight charge" />{isJob && <span className="text-[11px] text-gray-400">Goes on the invoice's freight line</span>}</label>
               {isJob && <div className="flex flex-col justify-end gap-1 pb-1">
-                <label className="flex items-center gap-2"><input type="checkbox" checked={form.isPartial} onChange={(e) => set("isPartial", e.target.checked)} /> Partial shipment <span className="text-[11px] text-gray-400">(set for you when the quantity is short)</span></label>
+                <label className="flex items-center gap-2"><input type="checkbox" checked={form.isPartial} onChange={(e) => setForm({ ...form, isPartial: e.target.checked, partialSetByHand: true })} /> Partial shipment <span className="text-[11px] text-gray-400">(set for you when the quantity is short; untick it when this location gets its whole amount, and the slip won&apos;t say partial)</span></label>
                 <label className="flex items-center gap-2"><input type="checkbox" checked={form.cod} onChange={(e) => set("cod", e.target.checked)} /> COD, hold for accounting's OK</label>
               </div>}
             </div>
