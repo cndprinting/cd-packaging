@@ -143,7 +143,9 @@ export async function draftDepositInvoice(prisma: any, jobId: string, opts: { by
     invoiceNumber: await nextInvoiceNumber(prisma), status: "draft", kind: "prebill",
     customerName: co?.name || "Customer", companyId: co?.id || null, jobId: job.id, orderId: job.orderId,
     contactEmail: opts.contactEmail || co?.contacts?.find((c: any) => c.email)?.email || null,
-    description: `Job ${job.jobNumber} · ${job.name}`, poNumber: job.customerPO || null,
+    description: `Job ${job.jobNumber}${job.estimateNumber ? ` · Est. ${job.estimateNumber}` : ""} · ${job.name}`, poNumber: job.customerPO || null,
+    // The estimate it bills from, as it stood (Denise 12/4/26).
+    quoteId: job.quoteId || null, estimateNumber: job.estimateNumber || null,
     subtotal, taxRate: opts.taxExempt ? 0 : 7, taxAmount, shipping: 0, total,
     depositPercent, depositAmount: round2(total * depositPercent / 100),
     dueDate: new Date(Date.now() + 7 * 86400e3), payToken: newPayToken(),
@@ -159,7 +161,7 @@ export async function draftDepositInvoice(prisma: any, jobId: string, opts: { by
       const { sendEmail } = await import("@/lib/email/graph-client");
       const from = opts.byEmail && opts.byEmail.endsWith("@cndprinting.com") ? opts.byEmail : AR_FROM;
       const money = (n: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(n);
-      await sendEmail({ from, to, subject: `Deposit invoice ready: ${co?.name || ""} job ${job.jobNumber}`, body: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;"><p>New job entered by ${opts.byName}. The ${depositPercent === 100 ? "prepaid" : "50% deposit"} invoice is drafted in Godzilla and ready for you to review and send.</p><p><b>${co?.name || ""}</b><br>Job ${job.jobNumber}: ${job.name}<br>Total ${money(total)}, ${depositPercent === 100 ? "due in full" : `deposit ${money(round2(total * depositPercent / 100))}`}<br>Invoice ${inv.invoiceNumber} (draft)</p><p><a href="https://packaging.cndprinting.com/dashboard/invoices">Open Invoices in Godzilla</a></p></div>` });
+      await sendEmail({ from, to, subject: `Deposit invoice ready: ${co?.name || ""} job ${job.jobNumber}`, body: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;"><p>New job entered by ${opts.byName}. The ${depositPercent === 100 ? "prepaid" : "50% deposit"} invoice is drafted in Godzilla and ready for you to review and send.</p><p><b>${co?.name || ""}</b><br>Job ${job.jobNumber}: ${job.name}${job.estimateNumber ? `<br>Estimate ${job.estimateNumber}` : ""}<br>Total ${money(total)}, ${depositPercent === 100 ? "due in full" : `deposit ${money(round2(total * depositPercent / 100))}`}<br>Invoice ${inv.invoiceNumber} (draft)</p><p><a href="https://packaging.cndprinting.com/dashboard/invoices">Open Invoices in Godzilla</a></p></div>` });
     }
   } catch { /* the draft exists either way */ }
   return inv;

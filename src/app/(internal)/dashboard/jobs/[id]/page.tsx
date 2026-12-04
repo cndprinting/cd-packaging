@@ -992,8 +992,9 @@ export default function JobDetailPage() {
               <Input
                 defaultValue={job.estimateNumber || ""}
                 placeholder="Estimate #..."
-                onBlur={(e) => updateJobField("estimateNumber", e.target.value)}
+                onBlur={(e) => { const v = e.target.value; Promise.resolve(updateJobField("estimateNumber", v)).then(() => setTimeout(() => window.dispatchEvent(new Event("gz-estimate")), 600)); }}
               />
+              <EstimateLinkNote jobId={job.id} />
             </div>
             <div>
               <SectionLabel>Rep Name</SectionLabel>
@@ -1922,4 +1923,24 @@ function JobCocs({ jobId }: { jobId: string }) {
   );
 }
 
-// Proof type on the ticket (Mike 11/19). Pre-press follows it; the CSR sets it.
+// Under the ticket's Estimate #: what it is linked to (Denise 12/4/26). Estimate numbers
+// and job numbers stay separate; this is the link accounting bills from.
+function EstimateLinkNote({ jobId }: { jobId: string }) {
+  const [b, setB] = useState<any>(null);
+  useEffect(() => {
+    const load = () => fetch(`/api/jobs/${jobId}/billing`).then((r) => r.json()).then((d) => setB(d.error ? null : d)).catch(() => {});
+    load();
+    window.addEventListener("gz-estimate", load);
+    return () => window.removeEventListener("gz-estimate", load);
+  }, [jobId]);
+  const e = b?.estimate;
+  if (!b) return null;
+  if (!e) return <p className="mt-1 text-[11px] text-gray-400">{b.job.estimateNumber ? "Not an estimate number (no link)." : "No estimate linked. Fine for samples and reorders."}</p>;
+  const usd = (n: number) => `$${Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return (
+    <p className="mt-1 text-[11px] text-emerald-700">
+      Linked to {e.source === "em" ? "E&M" : "Godzilla"} estimate {e.source === "godzilla" ? <Link href={`/dashboard/quotes/${e.id}`} className="underline">{e.number}</Link> : e.number}
+      {e.quantity ? ` · ${Number(e.quantity).toLocaleString()}` : ""}{e.totalPrice ? ` · ${usd(e.totalPrice)}` : ""}. Accounting bills from it.
+    </p>
+  );
+}

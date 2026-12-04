@@ -119,13 +119,14 @@ ${line}` : line }));
       ["Accepted estimate", !!f.estimateNumber.trim() || !!f.estimateFileName],
       ["Job name, quantity and price", !!f.jobName.trim() && Number(f.quantity) > 0 && Number(f.quotedPrice) > 0],
       ["Artwork status", !!f.artworkStatus],
-      ...(mode === "job" ? [["Payment terms", !!f.paymentTerms] as [string, boolean], ["Proof type", !!f.hardProof] as [string, boolean]] : []),
+      // Proof type is no longer required (12/4/26): the CSR works proofs with Mike directly.
+      ...(mode === "job" ? [["Payment terms", !!f.paymentTerms] as [string, boolean]] : []),
       ["Delivery address", !!f.deliveryAddress.trim()],
     ];
     if (f.newCustomer) list.push(["New customer billing info", !!f.billingContact.trim() && email && !!f.billingAddress.trim()]);
     return list;
   }, [f]);
-  const ready = mode === "handoff" ? checks.every(([, ok]) => ok) : (!!f.companyId || (f.newCustomer && !!f.customerName.trim())) && !!f.jobName.trim() && Number(f.quantity) > 0 && !!f.hardProof;
+  const ready = mode === "handoff" ? checks.every(([, ok]) => ok) : (!!f.companyId || (f.newCustomer && !!f.customerName.trim())) && !!f.jobName.trim() && Number(f.quantity) > 0;
 
   const submit = async () => {
     setBusy(true); setErr(null);
@@ -137,7 +138,7 @@ ${line}` : line }));
         const notes = [f.artworkNotes && `Artwork: ${f.artworkNotes}`, f.specialNotes && `Special instructions: ${f.specialNotes}`].filter(Boolean).join("\n");
         r = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
           name: f.jobName, description: f.jobName, estimateSpecs: f.specs, quantity: f.quantity, dueDate: f.dueDate || null, priority: f.priority, productType: f.productType,
-          estimatedHours: f.estimatedHours || null, jobNumber: f.jobNumber || null, digital: f.digital, pressCheck: !!f.pressCheck, estimateNumber: f.estimateNumber, customerPO: f.customerPO,
+          estimatedHours: f.estimatedHours || null, jobNumber: f.jobNumber || null, digital: f.digital, pressCheck: !!f.pressCheck, estimateNumber: f.estimateNumber, estimateRead: read || null, customerPO: f.customerPO,
           quotedPrice: f.quotedPrice, salesRepId: f.salesRepId || null, paymentTerms: f.paymentTerms || null, saveTerms: f.saveTerms || !onFile?.terms, artworkStatus: f.artworkStatus || null,
           hardProof: f.hardProof || null, saveProof: f.saveProof || !proofOnFile,
           deliveryTo: [f.deliveryAddress, f.shippingNotes && `Shipping: ${f.shippingNotes}`].filter(Boolean).join("\n"), generalNotes: notes,
@@ -223,7 +224,7 @@ ${line}` : line }));
                   {mode === "job" && termsDiffer && <label className="mt-1 flex items-center gap-1.5 text-[11px] text-amber-800"><input type="checkbox" checked={f.saveTerms} onChange={(e) => set("saveTerms", e.target.checked)} />Make this the customer's terms from now on (otherwise just this job)</label>}
                 </label>
               )}
-              {mode === "job" && <label className="col-span-2 block"><span className="text-gray-600">Proof</span><select value={f.hardProof} onChange={(e) => set("hardProof", e.target.value)} className={inputCls}><option value="">Choose...</option>{PROOF.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+              {mode === "job" && <label className="col-span-2 block"><span className="text-gray-600">Proof (for Mike, optional)</span><select value={f.hardProof} onChange={(e) => set("hardProof", e.target.value)} className={inputCls}><option value="">Choose...</option>{PROOF.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
                 <span className="mt-1 block text-[11px] text-gray-500">{proofOnFile ? <>On file for this customer: {PROOF.find(([k]) => k === proofOnFile)?.[1]}.</> : f.companyId || f.newCustomer ? "Nothing on file for this customer yet. What you pick here is saved as their default." : ""}</span>
                 {proofOnFile && f.hardProof && f.hardProof !== proofOnFile && <label className="mt-1 flex items-center gap-1.5 text-[11px] text-amber-800"><input type="checkbox" checked={f.saveProof} onChange={(e) => set("saveProof", e.target.checked)} />Make this the customer's default from now on (otherwise just this job)</label>}
               </label>}

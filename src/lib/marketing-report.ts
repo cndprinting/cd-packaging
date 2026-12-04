@@ -33,7 +33,7 @@ export async function buildLeadsLog(prisma: PrismaClient): Promise<{ rows: LeadL
     orderBy: { createdAt: "asc" },
     select: { companyName: true, contactName: true, pipelineStage: true, stage: true, agentStatus: true, agentQuote: true, commentary: true, companyId: true, quoteId: true, createdAt: true, intakeRaw: true, agentMailbox: true, agentConvId: true },
   });
-  const quotes = await prisma.quote.findMany({ where: { status: { not: "ARCHIVED" }, totalPrice: { gt: 0 } }, select: { id: true, customerName: true, companyId: true, totalPrice: true, status: true } });
+  const quotes = await prisma.quote.findMany({ where: { status: { not: "ARCHIVED" }, source: { not: "em" }, totalPrice: { gt: 0 } }, select: { id: true, customerName: true, companyId: true, totalPrice: true, status: true } });
   const invoices = await prisma.invoice.findMany({ where: { status: { not: "VOID" } }, select: { customerName: true, companyId: true, total: true, balancePaid: true, depositPaid: true, createdAt: true }, orderBy: { createdAt: "asc" } });
 
   const rows: LeadLogRow[] = [];

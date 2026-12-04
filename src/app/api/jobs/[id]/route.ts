@@ -191,6 +191,12 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       include: { order: { include: { company: true } } },
     });
 
+    // The estimate # is a real link (Denise 12/4/26): typing it on the ticket links the estimate.
+    if (updates.estimateNumber !== undefined) {
+      const { linkEstimate } = await import("@/lib/estimates");
+      await linkEstimate(prisma, id, updates.estimateNumber, { by: session.name }).catch((e) => console.error("estimate link failed", e));
+    }
+
     // Audit trail — log what changed
     const changedFields = Object.keys(updateData).join(", ");
     await prisma.activityLog.create({

@@ -221,6 +221,16 @@ export async function POST(request: NextRequest) {
     });
 
     await prisma.activityLog.create({ data: { orderId: order.id, userId: session.id, action: "JOB_CREATED", details: `Created job ${jobNumber}: ${name}` } }).catch(() => {});
+    // Link the accepted estimate (Denise 12/4/26), with what was read off the estimate PDF.
+    if (t(b.estimateNumber, 60)) {
+      let read: unknown = b.estimateRead ?? null;
+      if (!read && b.handoffId) {
+        const h = await prisma.jobHandoff.findUnique({ where: { id: String(b.handoffId) }, select: { estimateRead: true } }).catch(() => null);
+        try { read = h?.estimateRead ? JSON.parse(h.estimateRead) : null; } catch { read = null; }
+      }
+      const { linkEstimate } = await import("@/lib/estimates");
+      await linkEstimate(prisma, job.id, b.estimateNumber, { quantity, price: Number(b.quotedPrice) > 0 ? Number(b.quotedPrice) : null, read, by: session.name }).catch((e) => console.error("estimate link failed", e));
+    }
     const autoFlags: any[] = [
       { jobId: job.id, category: "paper", description: `Substrate for ${name} - ${quantity} units`, status: "needed" },
       { jobId: job.id, category: "ink", description: `Process inks for ${name}`, status: "needed" },

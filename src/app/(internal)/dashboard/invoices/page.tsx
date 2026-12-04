@@ -12,13 +12,14 @@ import { Input } from "@/components/ui/input";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { NewInvoice } from "@/components/invoices/new-invoice";
+import { EstimatePanel } from "@/components/invoices/estimate-panel";
 import { DepositInput, LinesEditor, draftSubtotal, draftsFrom, draftsOut, type LineDraft } from "@/components/invoices/lines-editor";
 
 interface Payment { id: string; amount: number; method: string; reference: string | null; receivedAt: string; recordedBy: string | null; note: string | null }
 interface Invoice {
   id: string; invoiceNumber: string; customerName: string; contactEmail: string | null; description: string | null;
   subtotal: number; taxAmount: number; shipping?: number; total: number; depositAmount: number; depositPaid: boolean; status: string; kind: string;
-  jobId: string | null; companyId: string | null; dueDate: string | null; createdAt: string; paidAmount: number; remaining: number; payUrl?: string;
+  jobId: string | null; jobNumber?: string | null; estimateNumber?: string | null; companyId: string | null; dueDate: string | null; createdAt: string; paidAmount: number; remaining: number; payUrl?: string;
   remindedAt: string | null; remindCount: number; salesRepName: string | null; commissionAmount: number | null; commissionPct: number | null; commissionStatus: string; notes: string | null;
   payments: Payment[];
   lines?: { qty: number | null; description: string; amount: number }[] | null; depositFlat?: boolean; depositPercent?: number;
@@ -37,6 +38,14 @@ export default function InvoicesPage() {
   const [statusFilter, setStatusFilter] = useState("open");
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  // The job's estimate, loaded when an invoice on a job is opened (Denise 12/4/26).
+  const [billing, setBilling] = useState<Record<string, any>>({});
+  useEffect(() => {
+    const inv = invoices.find((i) => i.id === open);
+    if (!inv?.jobId || billing[inv.jobId] !== undefined) return;
+    const jid = inv.jobId;
+    fetch(`/api/jobs/${jid}/billing`).then((r) => r.json()).then((d) => setBilling((b) => ({ ...b, [jid]: d.error ? null : d }))).catch(() => setBilling((b) => ({ ...b, [jid]: null })));
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const [pay, setPay] = useState<{ inv: Invoice; amount: string; method: string; reference: string; receivedAt: string } | null>(null);
   const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
   const [msg, setMsg] = useState<string | null>(null);
@@ -84,7 +93,7 @@ export default function InvoicesPage() {
 
   const filtered = useMemo(() => invoices.filter((inv) => {
     const q = search.toLowerCase();
-    const m = !q || inv.invoiceNumber.toLowerCase().includes(q) || inv.customerName.toLowerCase().includes(q) || (inv.salesRepName || "").toLowerCase().includes(q);
+    const m = !q || inv.invoiceNumber.toLowerCase().includes(q) || inv.customerName.toLowerCase().includes(q) || (inv.salesRepName || "").toLowerCase().includes(q) || (inv.jobNumber || "").toLowerCase().includes(q) || (inv.estimateNumber || "").toLowerCase().includes(q);
     const s = statusFilter === "all" ? true : statusFilter === "open" ? !["paid", "cancelled", "draft"].includes(inv.status) : statusFilter === "commission" ? inv.commissionStatus === "payable" : inv.status === statusFilter;
     return m && s;
   }), [invoices, search, statusFilter]);
@@ -143,10 +152,10 @@ export default function InvoicesPage() {
       <Card>
         <Table>
           <TableHeader><TableRow>
-            <TableHead className="w-6" /><TableHead>Invoice</TableHead><TableHead>Customer</TableHead><TableHead className="text-right">Total</TableHead><TableHead className="text-right">Balance</TableHead><TableHead>Status</TableHead><TableHead>Due</TableHead><TableHead>Last reminder</TableHead><TableHead>Rep · commission</TableHead><TableHead className="text-right">Actions</TableHead>
+            <TableHead className="w-6" /><TableHead>Invoice</TableHead><TableHead>Customer</TableHead><TableHead>Job # · Estimate #</TableHead><TableHead className="text-right">Total</TableHead><TableHead className="text-right">Balance</TableHead><TableHead>Status</TableHead><TableHead>Due</TableHead><TableHead>Last reminder</TableHead><TableHead>Rep · commission</TableHead><TableHead className="text-right">Actions</TableHead>
           </TableRow></TableHeader>
           <TableBody>
-            {filtered.length === 0 && <TableRow><TableCell colSpan={10} className="py-10 text-center text-sm text-gray-500">No invoices match.</TableCell></TableRow>}
+            {filtered.length === 0 && <TableRow><TableCell colSpan={11} className="py-10 text-center text-sm text-gray-500">No invoices match.</TableCell></TableRow>}
             {filtered.map((inv) => {
               const late = inv.dueDate && new Date(inv.dueDate) < new Date() && inv.remaining > 0;
               return (
@@ -155,6 +164,7 @@ export default function InvoicesPage() {
                     <TableCell>{open === inv.id ? <ChevronDown className="h-4 w-4 text-gray-400" /> : <ChevronRight className="h-4 w-4 text-gray-400" />}</TableCell>
                     <TableCell><div className="font-mono text-sm text-gray-900">{inv.invoiceNumber}{(inv as any).createdBy === "Website checkout" && <span className="ml-1.5 rounded bg-sky-100 px-1.5 py-0.5 font-sans text-[10px] font-medium text-sky-800" title="Ordered and paid on the website">Website</span>}</div><div className="text-[11px] text-gray-400">{kindLabels[inv.kind] || inv.kind} · {formatDate(inv.createdAt)}</div></TableCell>
                     <TableCell onClick={(e) => e.stopPropagation()}><div className="text-sm text-gray-900">{inv.companyId ? <a href={`/dashboard/customers/${inv.companyId}`} className="hover:text-brand-600 hover:underline">{inv.customerName}</a> : <span title="Not linked to a customer record">{inv.customerName}</span>}</div><div className="text-[11px] text-gray-400">{inv.contactEmail || "no email"}{!inv.companyId && <span className="text-amber-600"> · no customer link</span>}</div></TableCell>
+                    <TableCell className="text-xs" onClick={(e) => e.stopPropagation()}>{inv.jobNumber ? <a href={`/dashboard/jobs/${inv.jobId}`} className="font-mono text-brand-700 hover:underline">{inv.jobNumber}</a> : <span className="text-gray-300">no job</span>}<div className="font-mono text-gray-500">{inv.estimateNumber ? `Est. ${inv.estimateNumber}` : ""}</div></TableCell>
                     <TableCell className="text-right text-sm">{formatCurrency(inv.total)}</TableCell>
                     <TableCell className={`text-right text-sm font-medium ${inv.remaining > 0 ? "text-gray-900" : "text-gray-400"}`}>{formatCurrency(inv.remaining)}</TableCell>
                     <TableCell><span className={`rounded px-2 py-0.5 text-xs font-medium ${statusColors[inv.status] || "bg-gray-100 text-gray-600"}`}>{statusLabels[inv.status] || inv.status}</span></TableCell>
@@ -170,8 +180,9 @@ export default function InvoicesPage() {
                     </TableCell>
                   </TableRow>
                   {open === inv.id && (
-                    <TableRow key={inv.id + "-d"}><TableCell colSpan={10} className="bg-gray-50">
+                    <TableRow key={inv.id + "-d"}><TableCell colSpan={11} className="bg-gray-50">
                       <div className="grid gap-4 p-2 text-sm md:grid-cols-3">
+                        {inv.jobId && <div className="md:col-span-3">{billing[inv.jobId] === undefined ? <div className="text-xs text-gray-400">Loading the job and its estimate...</div> : billing[inv.jobId] ? <EstimatePanel b={billing[inv.jobId]} billed={inv.subtotal} /> : null}</div>}
                         <div>
                           <div className="mb-1 text-xs font-medium uppercase tracking-wide text-gray-500">Payments</div>
                           {inv.payments.length === 0 ? <div className="text-gray-500">None yet.</div> : inv.payments.map((p) => (

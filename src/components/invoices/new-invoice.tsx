@@ -8,6 +8,7 @@ import { Loader2, X, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DepositInput, LinesEditor, draftSubtotal, draftsOut, emptyLine, type LineDraft } from "@/components/invoices/lines-editor";
+import { EstimatePanel } from "@/components/invoices/estimate-panel";
 
 type Job = { id: string; jobNumber: string; name: string | null; quotedPrice: number | null; status: string; rep: string | null };
 type Cust = { id: string; name: string; where: string; email: string | null; contact: string | null; jobs: Job[] };
@@ -41,6 +42,7 @@ export function NewInvoice({ onClose, onCreated }: { onClose: () => void; onCrea
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [billing, setBilling] = useState<any>(null); // the job's estimate + suggested lines (Denise 12/4/26)
 
   useEffect(() => {
     if (cust) return;
@@ -56,10 +58,20 @@ export function NewInvoice({ onClose, onCreated }: { onClose: () => void; onCrea
   const TERM_DEPOSIT: Record<string, string> = { deposit50: "50", prepaid: "100", net30: "0", cod: "0" };
   const TERM_LABEL: Record<string, string> = { deposit50: "50% down", prepaid: "Prepaid", net30: "Net 30", cod: "COD" };
   const pick = (c: Cust) => { setCust(c); setEmail(c.email || ""); setJobId(""); const t = (c as any).terms; if (t && TERM_DEPOSIT[t] !== undefined) { setDepMode("pct"); setDepositPercent(TERM_DEPOSIT[t]); } };
-  const pickJob = (id: string) => {
-    setJobId(id);
+  // Picking a job fills the invoice from the job's agreed price (change orders update it)
+  // plus author's alterations, and shows the estimate it came from (Denise 12/4/26).
+  const pickJob = async (id: string) => {
+    setJobId(id); setBilling(null);
     const j = cust?.jobs.find((x) => x.id === id);
-    if (j) { if (!lines[0].description && !lines[0].amount) setLines([{ qty: "", description: `Job ${j.jobNumber}${j.name ? ` · ${j.name}` : ""}`, amount: j.quotedPrice ? String(j.quotedPrice) : "" }, ...lines.slice(1)]); const rep = reps.find((r) => r.name === j.rep); if (rep) setRepId(rep.id); }
+    if (!j) return;
+    const rep = reps.find((r) => r.name === j.rep); if (rep) setRepId(rep.id);
+    const b = await fetch(`/api/jobs/${id}/billing`).then((r) => r.json()).catch(() => null);
+    if (b && !b.error) {
+      setBilling(b);
+      const blank = lines.every((l) => !l.description.trim() && !String(l.amount).trim());
+      if (blank && b.lines.length) setLines(b.lines.map((l: any) => ({ qty: l.qty || "", description: l.description, amount: String(l.amount) })));
+      if (!poNumber && b.job.customerPO) setPoNumber(b.job.customerPO);
+    } else if (!lines[0].description && !lines[0].amount) setLines([{ qty: "", description: `Job ${j.jobNumber}${j.name ? ` · ${j.name}` : ""}`, amount: j.quotedPrice ? String(j.quotedPrice) : "" }, ...lines.slice(1)]);
   };
   const createCustomer = async () => {
     if (!newName.trim()) return;
@@ -92,7 +104,7 @@ export function NewInvoice({ onClose, onCreated }: { onClose: () => void; onCrea
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
-      <div className="w-full max-w-2xl rounded-lg bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()} onSubmit={(e) => e.preventDefault()}>
+      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-lg bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()} onSubmit={(e) => e.preventDefault()}>
         <div className="flex items-center justify-between"><h2 className="font-semibold text-gray-900">New invoice</h2><button onClick={onClose}><X className="h-4 w-4 text-gray-400" /></button></div>
 
         {/* Step 1: customer from the Customers module */}
@@ -129,11 +141,12 @@ export function NewInvoice({ onClose, onCreated }: { onClose: () => void; onCrea
             </div>
             <div className="rounded-md border border-gray-200 p-3"><LinesEditor lines={lines} onChange={setLines} /></div>
             <div className="grid grid-cols-2 gap-3 text-sm">
-              {!standalone && <label className="col-span-2 block"><span className="text-gray-600">Job (optional, prefills the amount and the rep's commission)</span>
+              {!standalone && <label className="col-span-2 block"><span className="text-gray-600">Job (optional, fills the lines from the job and its estimate, and the rep)</span>
                 <select value={jobId} onChange={(e) => pickJob(e.target.value)} className={inputCls}>
                   <option value="">No job</option>
                   {cust.jobs.map((j) => <option key={j.id} value={j.id}>{j.jobNumber} · {j.name || "untitled"}{j.quotedPrice ? ` · $${j.quotedPrice.toLocaleString()}` : ""}{j.rep ? ` · ${j.rep}` : ""} ({j.status.toLowerCase().replace(/_/g, " ")})</option>)}
                 </select></label>}
+              {billing && <div className="col-span-2"><EstimatePanel b={billing} billed={draftSubtotal(lines)} /></div>}
               <label className="block"><span className="text-gray-600">Type</span>
                 <select value={kind} onChange={(e) => { setKind(e.target.value); if (e.target.value === "deposit") { setDepMode("pct"); setDepositPercent("100"); } }} className={inputCls}>
                   <option value="final">Final invoice</option><option value="prebill">Prebill (job not complete)</option><option value="deposit">Deposit request</option>
