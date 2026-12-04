@@ -3,7 +3,7 @@ import { nextJobNumber } from "@/lib/job-number";
 import { repScope, jobWhere } from "@/lib/rep-scope";
 import { getSession } from "@/lib/session";
 import { DEFAULT_TERMS, JOBS_LIVE_SINCE, TERMS, TERMS_SET_ROLES, draftDepositInvoice, setCustomerTerms, tellAccounting } from "@/lib/press-gate";
-import { hardStep, proofsDone, stageFor } from "@/lib/proofs";
+import { proofsDone } from "@/lib/proofs";
 import { ROUTE_PRESSES, ROUTE_ROLES, ROUTE_STATUSES, STATUS_ROLES } from "@/lib/routing";
 import { isLiveUser, isTestJob, isTester, tSubj } from "@/lib/test-mode";
 import { IS_FM_HISTORY, NOT_FM_HISTORY, isFmHistory } from "@/lib/fm-history";
@@ -26,14 +26,8 @@ function waitingFor(j: any, press: { cleared: boolean; waitingOn: string[] } | n
   if (j.status === "PACKED") return "Shipping";
   if (PRESS_ON.includes(j.status)) return STEP_LABEL[j.status];
   if (j.createdAt < JOBS_LIVE_SINCE) return "";
-  // Pre-press steps per Mike (11/19): preflight, PDF proof, hard proof.
-  const st = stageFor(j, pdf, hard), onHard = pdf?.status === "APPROVED";
-  if (st === "art") return "Artwork from customer";
-  if (st === "preflight") return "Preflight (pre-press)";
-  if (st === "make") return pdf ? "Proof changes (pre-press)" : "Proof from pre-press";
-  if (st === "send") return onHard ? "CSR to send hard proof" : "CSR to send proof";
-  if (st === "customer") return onHard ? "Customer hard proof approval" : "Customer proof approval";
-  if (st === "hard") { const h = hardStep(j, pdf, hard); return h === "decide" ? "Proof type on ticket (CSR)" : h === "review" ? "Hard proof check (CSR + sales)" : h === "reprint" ? "Hard proof changes (pre-press)" : "Hard proof (pre-press)"; }
+  // 12/4/26: pre-press is the CSR's; one step, the proof approval the CSR ticks.
+  if (press && !press.cleared && press.waitingOn.includes("proof")) return j.artworkStatus === "coming" || j.artworkStatus === "design" ? "Artwork, then proof (CSR)" : "Proof approval (CSR)";
   if (press && !press.cleared) return press.waitingOn.filter((w) => w !== "proof").map((w) => w[0].toUpperCase() + w.slice(1)).join(" + ") || "Press";
   if (!j.routedAt) return "Darrin to route";
   return "Ready for press";
@@ -49,10 +43,14 @@ export async function GET(req: NextRequest) {
     // The live team (accounting, shipping) never sees TEST jobs.
     const sc = await repScope(prisma, session);
     const history = req.nextUrl.searchParams.get("history") === "1";
+    // Cancelled tickets are archived, never deleted (Suzanne 12/4/26): off the working
+    // list; ?archived=1 lists only them.
+    const archived = req.nextUrl.searchParams.get("archived") === "1";
     const historyCount = history ? 0 : await prisma.job.count({ where: { ...jobWhere(sc), ...IS_FM_HISTORY } }).catch(() => 0);
+    const archivedCount = archived ? 0 : await prisma.job.count({ where: { ...(isLiveUser(session) ? { isTest: false } : {}), ...jobWhere(sc), archivedAt: { not: null } } }).catch(() => 0);
     const jobs = await prisma.job.findMany({
       // 2026 FileMaker history stays off the working list; ?history=1 returns only that (Benjy 12/2/26).
-      where: { ...(isLiveUser(session) ? { isTest: false } : {}), ...jobWhere(sc), AND: [history ? IS_FM_HISTORY : NOT_FM_HISTORY] },
+      where: { ...(isLiveUser(session) ? { isTest: false } : {}), ...jobWhere(sc), archivedAt: archived ? { not: null } : null, AND: [history || archived ? (archived ? {} : IS_FM_HISTORY) : NOT_FM_HISTORY] },
       include: { order: { include: { company: true } }, csr: true, salesRep: { select: { name: true } } },
       orderBy: { createdAt: "desc" },
     });
@@ -101,15 +99,11 @@ export async function GET(req: NextRequest) {
       // y = done, w = in progress, n = not yet, d = not needed
       let board: Record<string, string | null> | null = null;
       if (j.createdAt >= JOBS_LIVE_SINCE && !isFmHistory(j)) {
-        const pdf = proofOf(j.id, "pdf"), hard = proofOf(j.id, "hard");
-        const hm = j.hardProof || j.order?.company?.hardProofDefault || null;
         const shipped = DONE.includes(j.status);
         const dieOnHand = j.dieNumber && !/new/i.test(String(j.dieNumber));
         board = {
-          art: j.artInAt || j.artworkStatus === "ready" || j.artworkStatus === "reprint" ? "y" : "n",
-          preflight: j.preflightAt ? "y" : "n",
-          pdf: !pdf ? "n" : pdf.status === "APPROVED" ? "y" : "w",
-          hard: hm === "none" ? "d" : !hard ? "n" : hard.status === "APPROVED" ? "y" : "w",
+          // 12/4/26 (Carrie): Art in, Preflight, PDF proof and Hard proof became one column.
+          proof: approved.has(j.id) ? "y" : "n",
           paper: j.paperSource === "on_hand" && flagStep(j.id, "paper") !== "y" ? "y" : flagStep(j.id, "paper"),
           die: j.productType === "COMMERCIAL_PRINT" && flagStep(j.id, "cutting_die") === "d" ? "d" : dieOnHand ? "y" : flagStep(j.id, "cutting_die"),
           deposit: !press ? null : !["deposit50", "prepaid"].includes(j.paymentTerms || DEFAULT_TERMS) ? "d" : press.waitingOn.some((w) => w === "deposit" || w === "payment") ? "n" : "y",
@@ -122,6 +116,7 @@ export async function GET(req: NextRequest) {
         board,
         id: j.id, jobNumber: j.jobNumber, orderId: j.orderId, orderNumber: j.order.orderNumber, name: j.name, description: j.description,
         companyId: j.order.companyId, companyName: j.order.company.name, status: j.status, priority: j.priority, quantity: j.quantity,
+        archivedAt: j.archivedAt ? j.archivedAt.toISOString() : null, archivedReason: j.archivedReason || null,
         dueDate: j.dueDate?.toISOString().split("T")[0] || "", csrName: j.csr?.name ?? "", salesRepName: j.salesRep?.name || j.repName || "",
         productionOwnerName: "", updatedAt: j.updatedAt?.toISOString() ?? "",
         isLate: j.dueDate ? j.dueDate < new Date() && !["SHIPPED", "DELIVERED", "INVOICED"].includes(j.status) : false,
@@ -133,7 +128,7 @@ export async function GET(req: NextRequest) {
     });
     // Darrin edits Status + Press right on the list, like his FileMaker WIP screen (11/20).
     const wip = STATUS_ROLES.includes(session.role) ? { statuses: ROUTE_STATUSES, presses: ROUTE_PRESSES, canPress: ROUTE_ROLES.includes(session.role) } : null;
-    return NextResponse.json({ jobs: formatted, wip, testMode: isTester(session), historyCount, source: "database" });
+    return NextResponse.json({ jobs: formatted, wip, testMode: isTester(session), historyCount, archivedCount, source: "database" });
   } catch (error) {
     console.error("Jobs GET error:", error);
     return NextResponse.json({ jobs: [], source: "empty" });

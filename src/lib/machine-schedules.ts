@@ -55,7 +55,7 @@ export async function machineSchedules(prisma: any, codes?: string[], opts: { pl
   // Press schedules also carry the plating checkbox, so their jobs are needed for Plating's order.
   if (list.some((m) => m.kind === "plating")) or.push({ pressAssignment: { in: PRESS_CODES } });
   const jobs = or.length ? await prisma.job.findMany({
-    where: { createdAt: { gte: JOBS_LIVE_SINCE }, routedAt: { not: null }, OR: or },
+    where: { createdAt: { gte: JOBS_LIVE_SINCE }, routedAt: { not: null }, archivedAt: null, OR: or },
     select: { id: true, jobNumber: true, name: true, quantity: true, dueDate: true, status: true, priority: true, inkFront: true, inkBack: true, foils: true, dieNumber: true, routeStatus: true, routeTasks: true, generalNotes: true, routeNote: true, pressAssignment: true, dieCutterCode: true, gluerCode: true,
       numberUp: true, runningSize: true, imposition: true, stockDescription: true, stockLines: true, order: { select: { company: { select: { name: true } } } } } as any,
   }) : [];

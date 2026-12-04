@@ -38,7 +38,7 @@ export async function GET() {
     const jobWhere = isCustomer && session.companyId ? { order: { companyId: session.companyId } } : { createdAt: { gte: JOBS_LIVE_SINCE }, ...(sc ? { id: { in: sc.jobIds } } : {}), AND: [NOT_FM_HISTORY] };
 
     const [allJobs, alerts] = await Promise.all([
-      prisma.job.findMany({ where: jobWhere, include: { order: { include: { company: true } } }, orderBy: { createdAt: "desc" } }),
+      prisma.job.findMany({ where: { ...jobWhere, archivedAt: null }, include: { order: { include: { company: true } } }, orderBy: { createdAt: "desc" } }),
       sc ? Promise.resolve([] as any[]) : prisma.alert.findMany({ where: { resolvedAt: null }, orderBy: { createdAt: "desc" }, take: 10 }),
     ]);
 

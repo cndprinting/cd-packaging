@@ -97,6 +97,8 @@ export async function POST(req: NextRequest) {
     where.push(`(${places.map((s) => s.split("$N").join(p)).join(" OR ")})`);
   }
   if (bad.length) return NextResponse.json({ error: `Numbers only in: ${bad.join(", ")}` }, { status: 400 });
+  // "Cancelled tickets only" (Suzanne 12/4/26): works on its own or with other boxes.
+  if (body.cancelled === "1") where.push(`j."archivedAt" IS NOT NULL`);
   if (!where.length) return NextResponse.json({ error: "Fill in at least one box." }, { status: 400 });
 
   if (isLiveUser(session)) where.push(`j."isTest" = false`);
@@ -105,7 +107,7 @@ export async function POST(req: NextRequest) {
   if (sc) where.push(`j.id = ANY(${add(sc.jobIds)}::text[])`);
 
   const sql = `
-    SELECT j.id, j."jobNumber", j.name, j.quantity, j.status, j."routeStatus", j."isTest",
+    SELECT j.id, j."jobNumber", j.name, j.quantity, j.status, j."routeStatus", j."isTest", j."archivedAt",
            COALESCE(j."enteredDate", j."createdAt") AS entered, j."dueDate",
            c.id AS "companyId", c.name AS company, cs.name AS csr, COALESCE(sr.name, j."repName") AS rep,
            COUNT(*) OVER () AS total
@@ -126,7 +128,8 @@ export async function POST(req: NextRequest) {
         id: r.id, jobNumber: r.jobNumber, name: r.name, quantity: r.quantity, isTest: r.isTest,
         entered: day(r.entered), due: day(r.dueDate), companyId: r.companyId, company: r.company || "", csr: r.csr || "", rep: r.rep || "",
         // Darrin's words, same as the customer page.
-        status: DONE.includes(r.status) ? "DEL" : r.status === "PACKED" ? "COMP" : r.routeStatus || "New",
+        // Cancelled tickets are archived, not deleted (Suzanne 12/4/26), and still found here.
+        status: r.archivedAt ? "Cancelled" : DONE.includes(r.status) ? "DEL" : r.status === "PACKED" ? "COMP" : r.routeStatus || "New",
       })),
     });
   } catch (e) {

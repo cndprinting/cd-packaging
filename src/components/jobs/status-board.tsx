@@ -10,12 +10,12 @@ import { ArrowUpDown, Check, Clock, X } from "lucide-react";
 type Step = "y" | "w" | "n" | "d" | null;
 export type BoardJob = {
   id: string; jobNumber: string; companyName: string; name: string; dueDate: string; isLate: boolean; tab: string; isTest?: boolean;
-  board: { art: Step; preflight: Step; pdf: Step; hard: Step; paper: Step; die: Step; deposit: Step; press: string | null; shipped: Step; last: string | null } | null;
+  board: { proof: Step; paper: Step; die: Step; deposit: Step; press: string | null; shipped: Step; last: string | null } | null;
 };
 const RANK: Record<string, number> = { n: 0, w: 1, y: 2, d: 3 };
 const STEPS: [keyof NonNullable<BoardJob["board"]>, string, string][] = [
-  ["art", "Art in", "Print-ready art is in"], ["preflight", "Preflight", "Pre-press checked the files"], ["pdf", "PDF proof", "Clock = sent to the customer, waiting"],
-  ["hard", "Hard proof", "Dash = PDF only"], ["paper", "Paper", "Clock = ordered, check = received or on hand"], ["die", "Die", "Check = existing die or received; clock = ordered; dash = no die"],
+  // 12/4/26 (Carrie): no "Art in"; pre-press is one CSR step, the proof approval.
+  ["proof", "Proof OK", "The CSR ticked Proof approved on the ticket"], ["paper", "Paper", "Clock = ordered, check = received or on hand"], ["die", "Die", "Check = existing die or received; clock = ordered; dash = no die"],
   ["deposit", "Deposit", "Dash = net 30 / COD"], ["shipped", "Shipped", "Clock = packed, ready to go"],
 ];
 const icon = (s: Step) =>

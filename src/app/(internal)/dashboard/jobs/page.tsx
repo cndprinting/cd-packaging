@@ -63,6 +63,7 @@ export default function JobsPage() {
   // The 2026 jobs loaded from FileMaker are completed jobs (Benjy 12/2/26). There are thousands,
   // so they load the first time someone opens DEL or All, not with the working list.
   const [historyCount, setHistoryCount] = useState(0);
+  const [archivedCount, setArchivedCount] = useState(0);
   const [history, setHistory] = useState<Job[] | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [showAll, setShowAll] = useState(false);
@@ -82,7 +83,7 @@ export default function JobsPage() {
   const [view, setView] = useState<"list" | "board">("list");
   useEffect(() => { try { if (localStorage.getItem("gz-jobs-view") === "board") setView("board"); } catch {} }, []);
   const pickView = (v: "list" | "board") => { setView(v); try { localStorage.setItem("gz-jobs-view", v); } catch {} };
-  const reloadJobs = () => fetch("/api/jobs").then((r) => r.json()).then((d) => { setJobs(d.jobs || []); setWip(d.wip || null); setTestMode(!!d.testMode); setHistoryCount(d.historyCount || 0); }).catch(() => setJobs([]));
+  const reloadJobs = () => fetch("/api/jobs").then((r) => r.json()).then((d) => { setJobs(d.jobs || []); setWip(d.wip || null); setTestMode(!!d.testMode); setHistoryCount(d.historyCount || 0); setArchivedCount(d.archivedCount || 0); }).catch(() => setJobs([]));
   // Darrin's WIP screen: change Status / Press right in the row (11/20).
   const setRoute = async (j: Job, field: "routeStatus" | "pressAssignment", value: string) => {
     setWipErr(null);
@@ -156,6 +157,7 @@ export default function JobsPage() {
         <div className="flex gap-2">
           {/* Send won job to CSR lives on the sales side (Benjy 11/18): this page is the job ticket board. */}
           <Link href="/dashboard/jobs/find" className="inline-flex items-center gap-2 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50"><Search className="h-4 w-4" /> Previous Jobs</Link>
+          {archivedCount > 0 && <Link href="/dashboard/jobs/find?cancelled=1" className="inline-flex items-center rounded-md px-2 py-2 text-sm text-gray-500 hover:text-gray-800 hover:underline" title="Cancelled tickets are archived, not deleted">Cancelled ({archivedCount})</Link>}
           {(ENTER.includes(role) || !role) && <Button variant="outline" onClick={() => setReorder(true)} className="gap-2"><Copy className="h-4 w-4" /> Reorder a past job</Button>}
           {(ENTER.includes(role) || !role) && <Button onClick={() => setIntake({ mode: "job", prefill: {} })} className="gap-2"><Plus className="h-4 w-4" /> New Job</Button>}
         </div>
