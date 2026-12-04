@@ -51,11 +51,13 @@ export default function JobCostingPage() {
       const costData: JobCostData[] = allJobs
         .filter((j: any) => ["DELIVERED", "INVOICED", "SHIPPED", "PACKED"].includes(j.status) || poCosts[j.id])
         .map((j: any) => {
-          const estimatedCost = j.quotedPrice || j.estimatedCost || 0;
-          // Actual cost from real paper usage data
-          const actualPaperCost = paperCostByJob.get(j.jobNumber) || 0;
           // Plus what was bought for the job on POs (each PO counted once).
           const oc = poCosts[j.id];
+          // Estimated cost: any cost estimate on the job plus the outside services estimated on
+          // its lines, so outside costs compare like for like (the sale price is not a cost).
+          const estimatedCost = (Number(j.estimatedCost) || 0) + (oc?.estimated || 0);
+          // Actual cost from real paper usage data
+          const actualPaperCost = paperCostByJob.get(j.jobNumber) || 0;
           const actualCost = actualPaperCost + (oc?.current || 0);
           const variance = estimatedCost - actualCost;
           const variancePct = estimatedCost > 0 ? (variance / estimatedCost) * 100 : 0;

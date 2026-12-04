@@ -4,7 +4,7 @@
 // "did they pay?". Stripe card/ACH payments post themselves; checks and wires
 // are recorded here; reminders go out automatically; commissions release when
 // the invoice is paid; Sage gets a monthly CSV. GL stays in Sage.
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, Fragment } from "react";
 import { DollarSign, Search, Send, Loader2, Link2, Banknote, Download, X, ChevronDown, ChevronRight, Plus } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -159,8 +159,8 @@ export default function InvoicesPage() {
             {filtered.map((inv) => {
               const late = inv.dueDate && new Date(inv.dueDate) < new Date() && inv.remaining > 0;
               return (
-                <>
-                  <TableRow key={inv.id} className="cursor-pointer hover:bg-gray-50" onClick={() => setOpen(open === inv.id ? null : inv.id)}>
+                <Fragment key={inv.id}>
+                  <TableRow className="cursor-pointer hover:bg-gray-50" onClick={() => setOpen(open === inv.id ? null : inv.id)}>
                     <TableCell>{open === inv.id ? <ChevronDown className="h-4 w-4 text-gray-400" /> : <ChevronRight className="h-4 w-4 text-gray-400" />}</TableCell>
                     <TableCell><div className="font-mono text-sm text-gray-900">{inv.invoiceNumber}{(inv as any).createdBy === "Website checkout" && <span className="ml-1.5 rounded bg-sky-100 px-1.5 py-0.5 font-sans text-[10px] font-medium text-sky-800" title="Ordered and paid on the website">Website</span>}</div><div className="text-[11px] text-gray-400">{kindLabels[inv.kind] || inv.kind} · {formatDate(inv.createdAt)}</div></TableCell>
                     <TableCell onClick={(e) => e.stopPropagation()}><div className="text-sm text-gray-900">{inv.companyId ? <a href={`/dashboard/customers/${inv.companyId}`} className="hover:text-brand-600 hover:underline">{inv.customerName}</a> : <span title="Not linked to a customer record">{inv.customerName}</span>}</div><div className="text-[11px] text-gray-400">{inv.contactEmail || "no email"}{!inv.companyId && <span className="text-amber-600"> · no customer link</span>}</div></TableCell>
@@ -213,7 +213,7 @@ export default function InvoicesPage() {
                       </div>
                     </TableCell></TableRow>
                   )}
-                </>
+                </Fragment>
               );
             })}
           </TableBody>

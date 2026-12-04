@@ -235,6 +235,7 @@ export default function JobDetailPage() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [archiveReason, setArchiveReason] = useState("");
   const [coBusy, setCoBusy] = useState(false);
   const [reorderOpen, setReorderOpen] = useState(false);
   const [showStages, setShowStages] = useState(false);
@@ -527,7 +528,6 @@ export default function JobDetailPage() {
   };
 
   // Cancel & archive (Suzanne 12/4/26): nothing is deleted; the ticket stays in Previous Jobs.
-  const [archiveReason, setArchiveReason] = useState("");
   const handleDelete = async () => {
     setDeleting(true);
     try {
