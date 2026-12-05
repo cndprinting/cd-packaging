@@ -12,6 +12,7 @@ import { CustomerTerms } from "@/components/customers/customer-terms";
 import { CustomerArchive } from "@/components/customers/customer-archive";
 import { CocSwitch } from "@/components/customers/coc-switch";
 import { AsiSwitch } from "@/components/customers/asi-switch";
+import { CustomerEdit } from "@/components/customers/customer-edit";
 import { canSeeEstimating } from "@/lib/estimating-lab";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -60,6 +61,7 @@ export default function CustomerDetailPage() {
   const [estimating, setEstimating] = useState(false);
   useEffect(() => { fetch("/api/auth/session").then((r) => r.json()).then((d) => setEstimating(canSeeEstimating(d?.user?.role))).catch(() => {}); }, []);
   const [loading, setLoading] = useState(true);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     if (!params.id) return;
@@ -71,7 +73,7 @@ export default function CustomerDetailPage() {
       })
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, [params.id]);
+  }, [params.id, reload]);
 
   if (loading) {
     return <div className="flex items-center justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-brand-600" /></div>;
@@ -108,9 +110,12 @@ export default function CustomerDetailPage() {
             <div className="mt-2"><CustomerTerms companyId={String(params.id)} /></div>
           </div>
         </div>
-        {estimating && <Link href={`/dashboard/quotes/estimate`}>
-          <Button className="gap-2"><DollarSign className="h-4 w-4" /> New Estimate</Button>
-        </Link>}
+        <div className="flex items-center gap-2">
+          <CustomerEdit companyId={String(params.id)} onSaved={() => setReload((n) => n + 1)} />
+          {estimating && <Link href={`/dashboard/quotes/estimate`}>
+            <Button className="gap-2"><DollarSign className="h-4 w-4" /> New Estimate</Button>
+          </Link>}
+        </div>
       </div>
 
       {/* Stats */}

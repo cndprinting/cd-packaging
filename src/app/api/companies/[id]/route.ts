@@ -25,7 +25,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
 
     // Get quotes for this company
     const quotes = await prisma.quote.findMany({
-      where: { customerName: company.name },
+      where: { OR: [{ companyId: company.id }, { customerName: company.name }], source: { not: "em" } } as any, // by id too, so a renamed customer keeps its quotes
       orderBy: { createdAt: "desc" },
     });
 
