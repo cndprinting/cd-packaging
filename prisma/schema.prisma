@@ -114,6 +114,9 @@ model User {
   // owners + Albert (Benjy 6/26). A per-user flag, NOT a role, so it can't
   // drift if someone else becomes ADMIN later.
   pipelineAccess Boolean  @default(false)
+  // Shipping logins see job tickets read-only; this lets one edit them too
+  // (Shayla helps Carrie and Kelsey; Caden only looks. Benjy 12/7/26).
+  jobTicketEdit  Boolean  @default(false)
   commissionPct  Float?   // sales commission % of invoice subtotal (null = COMMISSION_DEFAULT_PCT)
   // Email me when someone @mentions me in a lead note. A human types every one
   // of these, so they're rare by construction — on by default, opt out if the

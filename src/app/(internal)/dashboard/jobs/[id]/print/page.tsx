@@ -68,6 +68,9 @@ export default function PrintJobTicketPage() {
   // and was going back to the job page for every change. "Edit this ticket" turns the boxes
   // into fields; each one saves when you leave it. Printing always prints the clean ticket.
   const [edit, setEdit] = useState(false);
+  // Shipping logins without edit rights (Caden) get this clean ticket only (Shayla 12/7/26).
+  const [viewOnly, setViewOnly] = useState(false);
+  useEffect(() => { fetch("/api/auth/session").then((r) => r.json()).then((d) => setViewOnly(!!d.user?.ticketViewOnly)).catch(() => {}); }, []);
   const [status, setStatus] = useState("");
   useEffect(() => {
     const off = () => flushSync(() => setEdit(false));
@@ -431,8 +434,8 @@ export default function PrintJobTicketPage() {
       `}</style>
 
       <div className="noprint" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 0", borderBottom: "1px solid #ddd", marginBottom: 8 }}>
-        <a href={`/dashboard/jobs/${jobId}`} style={{ color: "#15803d", fontSize: 14, textDecoration: "none" }}>&larr; Back to Job</a>
-        <button type="button" onClick={() => { setEdit((v) => !v); setStatus(""); }} aria-pressed={edit} style={{ background: edit ? "#fff7c2" : "#fff", color: "#000", padding: "8px 16px", borderRadius: 8, fontSize: 14, fontWeight: 700, border: "2px solid #c99700", cursor: "pointer" }}>{edit ? "Done editing" : "Edit this ticket"}</button>
+        <a href={viewOnly ? "/dashboard/jobs" : `/dashboard/jobs/${jobId}`} style={{ color: "#15803d", fontSize: 14, textDecoration: "none" }}>&larr; {viewOnly ? "Back to Jobs" : "Back to Job"}</a>
+        {viewOnly ? <span style={{ fontSize: 13, color: "#666" }}>View only</span> : <button type="button" onClick={() => { setEdit((v) => !v); setStatus(""); }} aria-pressed={edit} style={{ background: edit ? "#fff7c2" : "#fff", color: "#000", padding: "8px 16px", borderRadius: 8, fontSize: 14, fontWeight: 700, border: "2px solid #c99700", cursor: "pointer" }}>{edit ? "Done editing" : "Edit this ticket"}</button>}
         <span style={{ fontSize: 12, color: "#666" }}>Prints on 11 x 17 (ledger) · {copies === 1 ? <a href="?copies=3" style={{ color: "#15803d" }}>switch to 3 copies</a> : <>{copies} copies · <a href="?" style={{ color: "#15803d" }}>just 1</a></>}</span>
         <button onClick={() => { flushSync(() => setEdit(false)); window.print(); }} style={{ background: "#15803d", color: "#fff", padding: "9px 22px", borderRadius: 8, fontSize: 14, fontWeight: 700, border: 0, cursor: "pointer" }}>{copies > 1 ? `Print ${copies} copies` : "Print Job Ticket"}</button>
       </div>

@@ -7,6 +7,7 @@ import { proofsDone } from "@/lib/proofs";
 import { ROUTE_PRESSES, ROUTE_ROLES, ROUTE_STATUSES, STATUS_ROLES } from "@/lib/routing";
 import { isLiveUser, isTestJob, isTester, tSubj } from "@/lib/test-mode";
 import { IS_FM_HISTORY, NOT_FM_HISTORY, isFmHistory } from "@/lib/fm-history";
+import { ticketViewOnly, VIEW_ONLY_ERROR } from "@/lib/ticket-access";
 
 // Jobs page tabs use Darrin's FileMaker WIP statuses (11/20): New until he
 // routes it, then the status he sets. Packed counts as COMP, shipped as DEL.
@@ -147,6 +148,7 @@ export async function POST(request: NextRequest) {
     if (session.role === "CUSTOMER" || session.role === "VENDOR") return NextResponse.json({ error: "Customers cannot create jobs" }, { status: 403 });
     const prisma = (await import("@/lib/prisma")).default;
     if (!prisma) return NextResponse.json({ error: "Database not configured" }, { status: 500 });
+    if (await ticketViewOnly(prisma, session)) return NextResponse.json({ error: VIEW_ONLY_ERROR }, { status: 403 });
     const b = await request.json();
     const t = (v: unknown, max = 500) => (v === null || v === undefined ? "" : String(v).trim().slice(0, max));
 

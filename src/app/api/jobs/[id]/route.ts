@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { repJobGuard } from "@/lib/rep-scope";
 import { getSession } from "@/lib/session";
 import { checkPressGate } from "@/lib/press-gate";
+import { ticketViewOnly, VIEW_ONLY_ERROR } from "@/lib/ticket-access";
 
 const STAGES = [
   "QUOTE", "ARTWORK_RECEIVED", "STRUCTURAL_DESIGN", "PROOFING", "CUSTOMER_APPROVAL",
@@ -66,6 +67,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     const prismaModule = await import("@/lib/prisma");
     const prisma = prismaModule.default;
     if (!prisma) return NextResponse.json({ error: "Database not configured" }, { status: 500 });
+    // Shipping logins look at tickets; only those allowed (Shayla) change them (12/7/26).
+    if (await ticketViewOnly(prisma, session)) return NextResponse.json({ error: VIEW_ONLY_ERROR }, { status: 403 });
 
     // Pre-press gate: block entry to PRINTING and beyond unless proof is approved.
     // Stages that require sign-off to enter.

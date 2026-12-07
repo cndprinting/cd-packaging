@@ -227,6 +227,8 @@ export default function JobDetailPage() {
   const params = useParams();
   const router = useRouter();
   const jobId = params.id as string;
+  // Shipping logins without edit rights (Caden) see the clean ticket instead (Shayla 12/7/26).
+  useEffect(() => { fetch("/api/auth/session").then((r) => r.json()).then((d) => { if (d.user?.ticketViewOnly) router.replace(`/dashboard/jobs/${jobId}/print`); }).catch(() => {}); }, [jobId, router]);
 
   const [job, setJob] = useState<JobData | null>(null);
   const [quoteRequest, setQuoteRequest] = useState<any | null>(null);

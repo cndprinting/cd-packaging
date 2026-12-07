@@ -125,8 +125,8 @@ export function Sidebar({ isCustomer = false, userRole, pipelineAccess = false, 
     // Operator only sees Plant Floor + Security (everyone needs 2FA setup)
     if (role === "OPERATOR") return internalNav.filter(item => item.href === "/dashboard/plant-floor" || item.href === "/dashboard/security");
 
-    // Shipping only sees Shipping + Settings + Security
-    if (role === "SHIPPING") return internalNav.filter(item => item.href === "/dashboard/shipping" || item.href === "/dashboard/settings" || item.href === "/dashboard/security");
+    // Shipping sees Shipping + job tickets (to look a job up, Shayla 12/7/26) + Settings + Security
+    if (role === "SHIPPING") return internalNav.filter(item => item.href === "/dashboard/shipping" || item.href === "/dashboard/jobs" || item.href === "/dashboard/settings" || item.href === "/dashboard/security");
 
     // Finishing Manager (Todd Pemberton, Benjy 11/18): prototypes, plus the die
     // tools and the plant views he works alongside.
