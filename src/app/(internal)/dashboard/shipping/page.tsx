@@ -11,6 +11,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CARRIERS, SHIP_KINDS, trackingUrl } from "@/lib/shipping";
+import { SHIP_GROUPS, shipGroupOf } from "@/lib/ship-groups";
 
 type Item = { description: string; quantity: number; boxes?: string | null };
 type Tally = { ordered: number; shipped: number; remaining: number; shipments: number } | null;
@@ -20,7 +21,7 @@ type Shipment = {
   contactName: string | null; contactEmail: string | null; shipTo: string | null; destination: string | null;
   carrier: string | null; trackingNumber: string | null; targetShipDate: string | null; shipDate: string | null;
   estimatedDelivery: string | null; actualDelivery: string | null; cartons: number | null; pallets: number | null; weight: number | null;
-  isPartial: boolean; cod: boolean; notes: string | null; notifiedAt: string | null; notifyLog: string | null;
+  isPartial: boolean; cod: boolean; shipGroup: string | null; notes: string | null; notifiedAt: string | null; notifyLog: string | null;
   items: Item[]; invoicePaid: boolean | null; invoiceBalance: number | null; createdAt: string;
   freightCost: number | null; freightNote: string | null; codRequestedAt: string | null; codRequestedBy: string | null; codReleasedAt: string | null; codReleasedBy: string | null; codReleased: boolean; tally: Tally;
   kind: string; leadId: string | null; prototypeId: string | null; proofId: string | null;
@@ -51,8 +52,10 @@ const today = () => new Date().toISOString().slice(0, 10);
 const money = (n: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(n);
 
 const KIND_LABEL: Record<string, string> = Object.fromEntries(SHIP_KINDS);
-const blank = { kind: "job", leadId: "", prototypeId: "", proofId: "", companyId: "", customerName: "", jobId: "", jobNumber: "", poNumber: "", invoiceId: "", contactName: "", contactEmail: "", shipTo: "", targetShipDate: "", carrier: "FedEx", trackingNumber: "", estimatedDelivery: "", cartons: "", pallets: "", weight: "", freightCost: "", isPartial: false, partialSetByHand: false, cod: false, notes: "", autoNotes: "", fmNote: "", items: [{ description: "", quantity: "", boxes: "" }] as { description: string; quantity: string; boxes: string }[] };
-const RELEASE_ROLES = ["OWNER", "GM", "ADMIN", "ACCOUNTING"];
+const blank = { kind: "job", leadId: "", prototypeId: "", proofId: "", companyId: "", customerName: "", jobId: "", jobNumber: "", poNumber: "", invoiceId: "", contactName: "", contactEmail: "", shipTo: "", targetShipDate: "", carrier: "FedEx", trackingNumber: "", estimatedDelivery: "", cartons: "", pallets: "", weight: "", freightCost: "", isPartial: false, partialSetByHand: false, cod: false, shipGroup: "", notes: "", autoNotes: "", fmNote: "", items: [{ description: "", quantity: "", boxes: "" }] as { description: string; quantity: string; boxes: string }[] };
+const GROUP_ORDER: string[] = SHIP_GROUPS.map((g) => g.key);
+const GROUP_STYLE: Record<string, string> = { priority: "bg-red-50 text-red-800 border-red-200", cod: "bg-blue-50 text-blue-800 border-blue-200", hold: "bg-amber-50 text-amber-900 border-amber-200", pending: "bg-gray-50 text-gray-700 border-gray-200" };
+const RELEASE_ROLES =["OWNER", "GM", "ADMIN", "ACCOUNTING"];
 const tallyText = (t: Tally) => (t && t.ordered ? `${t.shipped.toLocaleString()} of ${t.ordered.toLocaleString()} delivered${t.remaining > 0 ? `, ${t.remaining.toLocaleString()} left` : ", complete"}` : "");
 
 export default function ShippingPage() {
@@ -96,7 +99,8 @@ export default function ShippingPage() {
     const t = TABS.find((x) => x.key === tab)!;
     const needle = q.trim().toLowerCase();
     return rows.filter(t.match).filter((s) => !needle || [s.shipmentNumber, s.customerName, s.jobNumber, s.poNumber, s.invoiceNumber, s.trackingNumber, s.destination].some((v) => (v || "").toLowerCase().includes(needle)))
-      .sort((a, b) => (tab === "toship" ? (d10(a.targetShipDate) || "9999").localeCompare(d10(b.targetShipDate) || "9999") : 0));
+      // To ship is split into Priority / COD / Hold / Pending (Caden 12/7/26), by ship date inside each.
+      .sort((a, b) => (tab === "toship" ? GROUP_ORDER.indexOf(shipGroupOf(a)) - GROUP_ORDER.indexOf(shipGroupOf(b)) || (d10(a.targetShipDate) || "9999").localeCompare(d10(b.targetShipDate) || "9999") : 0));
   }, [rows, tab, q]);
 
   const put = async (s: Shipment, body: Record<string, unknown>, okText?: string) => {
@@ -115,7 +119,7 @@ export default function ShippingPage() {
   const startNew = (r?: Ready) => { setEditId(null); setForm({ ...blank, ...(r && r.kind === "prototype" ? { kind: "prototype", prototypeId: r.prototypeId || "", leadId: r.leadId || "", companyId: r.companyId || "", customerName: r.customerName || "", shipTo: r.shipTo || "", contactName: r.contactName || "", contactEmail: r.contactEmail || "", items: [{ description: r.itemText || "Prototype", quantity: String(r.quantity || 1), boxes: "" }] } : r ? { kind: r.kind || "job", proofId: r.proofId || "", jobId: r.id, jobNumber: r.jobNumber, poNumber: r.poNumber || "", invoiceId: r.invoiceId || "", companyId: r.companyId || "", customerName: r.customerName || "", shipTo: r.shipTo || "", notes: r.instructions || "", autoNotes: r.instructions || "", fmNote: r.fmInstructions || "", contactName: r.contactName || "", contactEmail: r.contactEmail || "", items: [{ description: r.itemText || r.name || "", quantity: String(r.tally?.remaining ?? r.quantity ?? ""), boxes: "" }] } : {}) }); };
   const startEdit = (s: Shipment) => {
     setEditId(s.id);
-    setForm({ ...blank, kind: s.kind || "job", leadId: s.leadId || "", prototypeId: s.prototypeId || "", proofId: s.proofId || "", companyId: s.companyId || "", customerName: s.customerName || "", jobId: s.jobId || "", jobNumber: s.jobNumber || "", poNumber: s.poNumber || "", invoiceId: s.invoiceId || "", contactName: s.contactName || "", contactEmail: s.contactEmail || "", shipTo: s.shipTo || "", targetShipDate: d10(s.targetShipDate), carrier: s.carrier || "FedEx", trackingNumber: s.trackingNumber || "", estimatedDelivery: d10(s.estimatedDelivery), cartons: s.cartons?.toString() || "", pallets: s.pallets?.toString() || "", weight: s.weight?.toString() || "", freightCost: s.freightCost?.toString() || "", isPartial: s.isPartial, cod: s.cod, notes: s.notes || "", items: s.items.length ? s.items.map((i) => ({ description: i.description, quantity: String(i.quantity), boxes: i.boxes || "" })) : [{ description: "", quantity: "", boxes: "" }] });
+    setForm({ ...blank, kind: s.kind || "job", leadId: s.leadId || "", prototypeId: s.prototypeId || "", proofId: s.proofId || "", companyId: s.companyId || "", customerName: s.customerName || "", jobId: s.jobId || "", jobNumber: s.jobNumber || "", poNumber: s.poNumber || "", invoiceId: s.invoiceId || "", contactName: s.contactName || "", contactEmail: s.contactEmail || "", shipTo: s.shipTo || "", targetShipDate: d10(s.targetShipDate), carrier: s.carrier || "FedEx", trackingNumber: s.trackingNumber || "", estimatedDelivery: d10(s.estimatedDelivery), cartons: s.cartons?.toString() || "", pallets: s.pallets?.toString() || "", weight: s.weight?.toString() || "", freightCost: s.freightCost?.toString() || "", isPartial: s.isPartial, cod: s.cod, shipGroup: s.shipGroup || "", notes: s.notes || "", items: s.items.length ? s.items.map((i) => ({ description: i.description, quantity: String(i.quantity), boxes: i.boxes || "" })) : [{ description: "", quantity: "", boxes: "" }] });
   };
 
   const openNotify = async (s: Shipment, kind: "shipdate" | "tracking") => {
@@ -200,10 +204,13 @@ export default function ShippingPage() {
                 <th className="px-4 py-2">Shipment</th><th className="px-2 py-2">Customer</th><th className="px-2 py-2">Job / PO</th><th className="px-2 py-2">Invoice</th><th className="px-2 py-2">Target ship</th><th className="px-2 py-2">Carrier / tracking</th><th className="px-2 py-2">Status</th><th className="px-2 py-2">Customer emailed</th>
               </tr></thead>
               <tbody>
-                {shown.map((s) => {
+                {shown.map((s, i) => {
                   const late = s.status === "PREPARING" && s.targetShipDate && d10(s.targetShipDate) < today();
+                  const g = shipGroupOf(s);
+                  const head = tab === "toship" && (i === 0 || shipGroupOf(shown[i - 1]) !== g);
                   return (
                     <Fragment key={s.id}>
+                      {head && <tr><td colSpan={8} className={`border-y px-4 py-1.5 text-xs font-semibold uppercase tracking-wide ${GROUP_STYLE[g]}`}>{SHIP_GROUPS.find((x) => x.key === g)?.label} <span className="font-normal normal-case">({shown.filter((x) => shipGroupOf(x) === g).length})</span></td></tr>}
                       <tr onClick={() => setOpen(open === s.id ? null : s.id)} className="cursor-pointer border-b border-gray-50 hover:bg-gray-50">
                         <td className="px-4 py-2 font-mono text-xs">{s.shipmentNumber}{s.kind && s.kind !== "job" && <span className="ml-1 rounded bg-violet-100 px-1 font-sans text-[10px] font-semibold text-violet-800">{KIND_LABEL[s.kind]}</span>}{s.isPartial && <span className="ml-1 rounded bg-gray-100 px-1 text-[10px] text-gray-600">partial</span>}{s.coc ? <span className="ml-1 rounded bg-emerald-100 px-1 font-sans text-[10px] text-emerald-800">COC {s.coc.label}</span> : s.cocNeeded ? <span className="ml-1 rounded bg-red-100 px-1 font-sans text-[10px] font-semibold text-red-700">COC needed</span> : null}{s.tally && s.tally.shipped > 0 && <div className="font-sans text-[10px] text-gray-500">{tallyText(s.tally)}</div>}</td>
                         <td className="px-2 py-2">{!s.companyId && s.leadId ? <Link onClick={(e) => e.stopPropagation()} href="/dashboard/pipeline" className="text-brand-600 hover:underline">{s.customerName} <span className="text-[10px] text-gray-400">(lead)</span></Link> : s.companyId ? <Link onClick={(e) => e.stopPropagation()} href={`/dashboard/customers/${s.companyId}`} className="text-brand-600 hover:underline">{s.customerName}</Link> : <span className="text-amber-700">{s.customerName || "No customer"}</span>}</td>
@@ -222,6 +229,9 @@ export default function ShippingPage() {
                           <select value={s.status} onChange={(e) => put(s, { status: e.target.value }, `${s.shipmentNumber} is now ${STATUS[e.target.value]?.label || e.target.value}`)} className={`rounded-md border-0 px-2 py-1 text-xs font-medium ${STATUS[s.status]?.cls || ""}`}>
                             {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
                           </select>
+                          {s.status === "PREPARING" && <select aria-label="List under" title="Which section of the To ship list" value={g} onChange={(e) => put(s, { shipGroup: e.target.value }, `${s.shipmentNumber} moved to ${SHIP_GROUPS.find((x) => x.key === e.target.value)?.label}`)} className="mt-1 block rounded-md border border-gray-200 bg-white px-2 py-0.5 text-[11px] text-gray-700">
+                            {SHIP_GROUPS.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+                          </select>}
                         </td>
                         <td className="px-2 py-2 text-xs text-gray-500">{s.notifiedAt ? fmt(s.notifiedAt) : "-"}</td>
                       </tr>
@@ -400,6 +410,12 @@ function ShipmentForm({ form, setForm, editId, onClose, onSaved, onError }: { fo
               {isJob && <div className="flex flex-col justify-end gap-1 pb-1">
                 <label className="flex items-center gap-2"><input type="checkbox" checked={form.isPartial} onChange={(e) => setForm({ ...form, isPartial: e.target.checked, partialSetByHand: true })} /> Partial shipment <span className="text-[11px] text-gray-400">(set for you when the quantity is short; untick it when this location gets its whole amount, and the slip won&apos;t say partial)</span></label>
                 <label className="flex items-center gap-2"><input type="checkbox" checked={form.cod} onChange={(e) => set("cod", e.target.checked)} /> COD, hold for accounting's OK</label>
+                {/* Section on the To ship list (Caden 12/7/26). Left alone, COD goes under COD, the rest under Pending. */}
+                <label className="flex items-center gap-2"><span className="text-gray-600">List under</span>
+                  <select value={form.shipGroup || shipGroupOf({ cod: form.cod })} onChange={(e) => set("shipGroup", e.target.value)} className="h-8 rounded-md border border-gray-300 px-2 text-sm">
+                    {SHIP_GROUPS.map((g) => <option key={g.key} value={g.key}>{g.label}</option>)}
+                  </select>
+                </label>
               </div>}
             </div>
             <div>

@@ -3,6 +3,7 @@ import { repScope, repSeesShipment } from "@/lib/rep-scope";
 import { getSession } from "@/lib/session";
 import { shipmentEmail, type NotifyKind } from "@/lib/shipping";
 import { deliveryLabel, jobTallies, onShipmentOut, syncFreight } from "@/lib/shipping-server";
+import { isShipGroup } from "@/lib/ship-groups";
 
 const RELEASE_ROLES = ["OWNER", "GM", "ADMIN", "ACCOUNTING"];
 const esc = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -97,6 +98,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   // A person's tick or untick always wins; otherwise new line quantities decide it (Shayla 12/4/26).
   if ("isPartial" in b && (b.partialSetByHand || !Array.isArray(b.items))) data.isPartial = !!b.isPartial;
   if ("cod" in b) data.cod = !!b.cod;
+  if ("shipGroup" in b) data.shipGroup = isShipGroup(b.shipGroup) ? b.shipGroup : null; // To ship section (Caden 12/7/26)
   if ("invoiceId" in b) {
     if (!b.invoiceId) { data.invoiceId = null; data.invoiceNumber = null; }
     else {

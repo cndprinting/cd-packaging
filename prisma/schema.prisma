@@ -1052,6 +1052,7 @@ model Shipment {
   shipTo        String?        // full ship-to address
   targetShipDate DateTime?
   cod           Boolean        @default(false) // collect before release
+  shipGroup     String?        // priority | cod | hold | pending: section on the To ship list (Caden 12/7/26); null = COD if cod, else Pending
   notifiedAt    DateTime?      // last customer email
   notifyLog     String?        // one line per email sent
   createdBy     String?

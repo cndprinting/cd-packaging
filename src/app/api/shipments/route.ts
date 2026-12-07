@@ -5,6 +5,7 @@ import { jobTallies, syncFreight } from "@/lib/shipping-server";
 import { JOBS_LIVE_SINCE as LIVE } from "@/lib/press-gate";
 import { hardMode } from "@/lib/proofs";
 import { cocNumber, needsCoc } from "@/lib/coc";
+import { isShipGroup } from "@/lib/ship-groups";
 
 // Shipping queue (rebuilt 11/17/26). Every shipment is tied to a Customers
 // record, and to the job and invoice when there is one.
@@ -170,7 +171,7 @@ export async function POST(request: NextRequest) {
       estimatedDelivery: b.estimatedDelivery ? new Date(b.estimatedDelivery) : null,
       cartons: num(b.cartons) as any, pallets: num(b.pallets) as any, weight: num(b.weight),
       // Set for you when the quantity is short, unless the person ticked or unticked it (Shayla 12/4/26).
-      isPartial: isJob && (b.partialSetByHand ? !!b.isPartial : (!!b.isPartial || (await isShort(prisma, jobId, b.items)))), cod: isJob && !!b.cod, notes: b.notes || null, status: "PREPARING", createdBy: session.name,
+      isPartial: isJob && (b.partialSetByHand ? !!b.isPartial : (!!b.isPartial || (await isShort(prisma, jobId, b.items)))), cod: isJob && !!b.cod, shipGroup: isShipGroup(b.shipGroup) ? b.shipGroup : null, notes: b.notes || null, status: "PREPARING", createdBy: session.name,
       freightCost: num(b.freightCost),
       items: Array.isArray(b.items) && b.items.length ? { create: b.items.filter((i: any) => i?.description).map((i: any) => ({ description: String(i.description).slice(0, 200), quantity: Number(i.quantity) || 0, boxes: i.boxes ? String(i.boxes).slice(0, 80) : null })) } : undefined,
     },
