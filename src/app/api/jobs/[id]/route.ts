@@ -153,6 +153,13 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       const rows = Array.isArray(updates.stockLines) ? updates.stockLines : [];
       updateData.stockLines = rows.slice(0, 10).map((r: any) => ({ size: String(r?.size ?? "").slice(0, 40), qty: String(r?.qty ?? "").slice(0, 20), description: String(r?.description ?? "").slice(0, 300), detail: String(r?.detail ?? "").slice(0, 300), out: String(r?.out ?? "").slice(0, 10) })).filter((r: any) => r.size || r.qty || r.description || r.detail);
     }
+    // Size / style / color of ticket boxes (Carrie 12/7/26). Field name -> formatted words.
+    if (updates.ticketFormat !== undefined) {
+      const tf: Record<string, string> = {};
+      const src = updates.ticketFormat && typeof updates.ticketFormat === "object" ? updates.ticketFormat : {};
+      for (const [k, v] of Object.entries(src).slice(0, 100)) if (/^[\w-]{1,40}$/.test(k) && typeof v === "string" && v.includes("[f ")) tf[k] = v.slice(0, 2500);
+      updateData.ticketFormat = tf;
+    }
     // CSR / Sales picked by name on the job page (they never saved before 11/20).
     for (const [k, col] of [["csrName", "csrId"], ["salesRepName", "salesRepId"]] as const) {
       if (updates[k] === undefined) continue;

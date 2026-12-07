@@ -4,7 +4,7 @@
 // right-click, then Size / Style / Text Color. Keyboard: Ctrl+B, Ctrl+I, Ctrl+U.
 // Saves the text with inline tags (see lib/rich-text) when you leave the box.
 import { useEffect, useRef, useState } from "react";
-import { parseLine, runsToLine, SIZE_EM, TEXT_COLORS, type Run } from "@/lib/rich-text";
+import { parseLine, runsToLine, runStyle, SIZE_EM, TEXT_COLORS, type Run } from "@/lib/rich-text";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -63,7 +63,7 @@ function fromDom(root: HTMLElement): string {
   return out.join("\n");
 }
 
-type Menu = { x: number; y: number; sub: "" | "size" | "style" | "color" };
+type Menu = { x: number; y: number };
 
 export function RichTextBox({ value, onSave, rows = 3, label, className, style, singleLine, placeholder, placeholderAt = "left-3 top-2 right-3" }: { placeholder?: string; placeholderAt?: string; value: string; onSave: (v: string) => void; rows?: number; label: string; className?: string; style?: React.CSSProperties; singleLine?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -80,13 +80,7 @@ export function RichTextBox({ value, onSave, rows = 3, label, className, style, 
   useEffect(() => { if (ref.current) ref.current.innerHTML = toHtml(value); saved.current = value || ""; // first paint
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => {
-    if (!menu) return;
-    const close = (e: MouseEvent) => { if (!(e.target as HTMLElement)?.closest?.("[data-rt-menu]")) setMenu(null); };
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(null); };
-    window.addEventListener("mousedown", close); window.addEventListener("keydown", key);
-    return () => { window.removeEventListener("mousedown", close); window.removeEventListener("keydown", key); };
-  }, [menu]);
+  useMenuClose(!!menu, () => setMenu(null));
 
   const save = () => {
     if (!ref.current) return;
@@ -118,10 +112,9 @@ export function RichTextBox({ value, onSave, rows = 3, label, className, style, 
     if (!sel || sel.isCollapsed || !ref.current?.contains(sel.anchorNode)) return; // nothing selected: the normal menu (paste etc.)
     e.preventDefault();
     range.current = sel.getRangeAt(0).cloneRange();
-    setMenu({ x: Math.min(e.clientX, window.innerWidth - 240), y: Math.min(e.clientY, window.innerHeight - 260), sub: "" });
+    setMenu({ x: Math.min(e.clientX, window.innerWidth - 240), y: Math.min(e.clientY, window.innerHeight - 260) });
   };
 
-  const item = "flex w-full items-center justify-between px-3 py-1.5 text-left text-sm text-gray-800 hover:bg-gray-100";
   return (
     <div className="relative">
       {placeholder && empty && <div aria-hidden className={`pointer-events-none absolute ${placeholderAt} ${singleLine ? "truncate" : "whitespace-pre-line"} text-sm text-gray-400`}>{placeholder}</div>}
@@ -141,32 +134,78 @@ export function RichTextBox({ value, onSave, rows = 3, label, className, style, 
         onPaste={(e) => { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain")); }}
         onKeyDown={(e) => { if (singleLine && e.key === "Enter") { e.preventDefault(); ref.current?.blur(); return; } if ((e.ctrlKey || e.metaKey) && ["b", "i", "u"].includes(e.key.toLowerCase())) { e.preventDefault(); document.execCommand("styleWithCSS", false, "true"); document.execCommand({ b: "bold", i: "italic", u: "underline" }[e.key.toLowerCase()]!); } }}
       />
-      {menu && (
-        <div data-rt-menu role="menu" onMouseDown={(e) => e.preventDefault()} aria-label="Format text" className="fixed z-[100] w-56 rounded-md border border-gray-200 bg-white py-1 shadow-lg" style={{ left: menu.x, top: menu.y }}>
-          {menu.sub === "" && <>
-            <button type="button" role="menuitem" className={item} onClick={() => setMenu({ ...menu, sub: "size" })}>Size <span aria-hidden>›</span></button>
-            <button type="button" role="menuitem" className={item} onClick={() => setMenu({ ...menu, sub: "style" })}>Style <span aria-hidden>›</span></button>
-            <button type="button" role="menuitem" className={item} onClick={() => setMenu({ ...menu, sub: "color" })}>Text Color <span aria-hidden>›</span></button>
-          </>}
-          {menu.sub === "size" && <>
-            <button type="button" role="menuitem" className={item} onClick={() => setSize("")}>Normal</button>
-            <button type="button" role="menuitem" className={item} onClick={() => setSize("l")}><span style={{ fontSize: "1.2em" }}>Large</span></button>
-            <button type="button" role="menuitem" className={item} onClick={() => setSize("x")}><span style={{ fontSize: "1.45em" }}>Extra large</span></button>
-          </>}
-          {menu.sub === "style" && <>
-            <button type="button" role="menuitem" className={item} onClick={regular}>Regular</button>
-            <button type="button" role="menuitem" className={item} onClick={() => toggle("bold")}><b>Bold</b></button>
-            <button type="button" role="menuitem" className={item} onClick={() => toggle("italic")}><i>Italic</i></button>
-            <button type="button" role="menuitem" className={item} onClick={() => toggle("underline")}><u>Underline</u></button>
-          </>}
-          {menu.sub === "color" && (
-            <div className="grid grid-cols-5 gap-1.5 p-2">
-              {TEXT_COLORS.map(([c, name]) => <button key={c} type="button" role="menuitem" aria-label={name} title={name} onClick={() => color(c)} className="h-7 w-7 rounded border border-gray-300 hover:scale-110" style={{ background: `#${c}` }} />)}
-            </div>
-          )}
-          {menu.sub !== "" && <button type="button" className="mt-1 w-full border-t border-gray-100 px-3 py-1 text-left text-xs text-gray-500 hover:bg-gray-50" onClick={() => setMenu({ ...menu, sub: "" })}>‹ Back</button>}
+      {menu && <FormatMenu x={menu.x} y={menu.y} onSize={setSize} onStyle={(k) => (k === "regular" ? regular() : toggle(k))} onColor={color} />}
+    </div>
+  );
+}
+
+/** Closes a format menu on a click outside it or Escape. */
+export function useMenuClose(open: boolean, close: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => { if (!(e.target as HTMLElement)?.closest?.("[data-rt-menu]")) close(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    window.addEventListener("mousedown", down); window.addEventListener("keydown", key);
+    return () => { window.removeEventListener("mousedown", down); window.removeEventListener("keydown", key); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+}
+
+/** The right-click menu: Size / Style / Text Color (FileMaker style). */
+export function FormatMenu({ x, y, onSize, onStyle, onColor }: { x: number; y: number; onSize: (s: "" | "l" | "x") => void; onStyle: (k: "regular" | "bold" | "italic" | "underline") => void; onColor: (c: string) => void }) {
+  const [sub, setSub] = useState<"" | "size" | "style" | "color">("");
+  const item = "flex w-full items-center justify-between px-3 py-1.5 text-left text-sm text-gray-800 hover:bg-gray-100";
+  return (
+    <div data-rt-menu role="menu" onMouseDown={(e) => e.preventDefault()} aria-label="Format text" className="fixed z-[100] w-56 rounded-md border border-gray-200 bg-white py-1 shadow-lg" style={{ left: x, top: y, fontFamily: "system-ui, sans-serif", fontWeight: 400, textTransform: "none" }}>
+      {sub === "" && <>
+        <button type="button" role="menuitem" className={item} onClick={() => setSub("size")}>Size <span aria-hidden>›</span></button>
+        <button type="button" role="menuitem" className={item} onClick={() => setSub("style")}>Style <span aria-hidden>›</span></button>
+        <button type="button" role="menuitem" className={item} onClick={() => setSub("color")}>Text Color <span aria-hidden>›</span></button>
+      </>}
+      {sub === "size" && <>
+        <button type="button" role="menuitem" className={item} onClick={() => onSize("")}>Normal</button>
+        <button type="button" role="menuitem" className={item} onClick={() => onSize("l")}><span style={{ fontSize: "1.2em" }}>Large</span></button>
+        <button type="button" role="menuitem" className={item} onClick={() => onSize("x")}><span style={{ fontSize: "1.45em" }}>Extra large</span></button>
+      </>}
+      {sub === "style" && <>
+        <button type="button" role="menuitem" className={item} onClick={() => onStyle("regular")}>Regular</button>
+        <button type="button" role="menuitem" className={item} onClick={() => onStyle("bold")}><b>Bold</b></button>
+        <button type="button" role="menuitem" className={item} onClick={() => onStyle("italic")}><i>Italic</i></button>
+        <button type="button" role="menuitem" className={item} onClick={() => onStyle("underline")}><u>Underline</u></button>
+      </>}
+      {sub === "color" && (
+        <div className="grid grid-cols-5 gap-1.5 p-2">
+          {TEXT_COLORS.map(([c, name]) => <button key={c} type="button" role="menuitem" aria-label={name} title={name} onClick={() => onColor(c)} className="h-7 w-7 rounded border border-gray-300 hover:scale-110" style={{ background: `#${c}` }} />)}
         </div>
       )}
+      {sub !== "" && <button type="button" className="mt-1 w-full border-t border-gray-100 px-3 py-1 text-left text-xs text-gray-500 hover:bg-gray-50" onClick={() => setSub("")}>‹ Back</button>}
     </div>
+  );
+}
+
+type Look = Omit<Run, "text">;
+
+/** A date or number box formatted as a whole: right-click for Size / Style / Text Color, or Ctrl+B / I / U. */
+export function StyledInput({ look, onLook, style, ...props }: { look: Look | null; onLook: (l: Look | null) => void } & React.InputHTMLAttributes<HTMLInputElement>) {
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  useMenuClose(!!menu, () => setMenu(null));
+  const set = (patch: Partial<Look>) => {
+    const next: Look = { ...(look || {}), ...patch };
+    (Object.keys(next) as (keyof Look)[]).forEach((k) => { if (!next[k]) delete next[k]; });
+    setMenu(null);
+    onLook(Object.keys(next).length ? next : null);
+  };
+  const flip = (k: "b" | "i" | "u") => set({ [k]: !look?.[k] });
+  return (
+    <>
+      <input
+        {...props}
+        title="Right-click to change size, style or color"
+        style={{ ...style, ...runStyle({ text: "", ...(look || {}) }) }}
+        onContextMenu={(e) => { e.preventDefault(); setMenu({ x: Math.min(e.clientX, window.innerWidth - 240), y: Math.min(e.clientY, window.innerHeight - 260) }); }}
+        onKeyDown={(e) => { const k = e.key.toLowerCase(); if ((e.ctrlKey || e.metaKey) && (k === "b" || k === "i" || k === "u")) { e.preventDefault(); flip(k); } }}
+      />
+      {menu && <FormatMenu x={menu.x} y={menu.y} onSize={(sz) => set({ s: sz || undefined })} onStyle={(k) => (k === "regular" ? set({ b: undefined, i: undefined, u: undefined }) : flip(k === "bold" ? "b" : k === "italic" ? "i" : "u"))} onColor={(c) => set({ c: c === "000000" ? undefined : c })} />}
+    </>
   );
 }

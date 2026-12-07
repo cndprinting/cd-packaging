@@ -800,6 +800,7 @@ model Job {
   samplesQty       Int?      // "MUST PUT 5 SAMPLES IN THIS JOB TICKET"
   binderyValues    Json?     // { score, perf, drill, pad, fold, count, stitch, collate, pockets, glue, wrap, other }: text on the line
   stockLines       Json?     // [{ size, qty, description, detail }] the ticket's Size / Quantity / Stock Description rows
+  ticketFormat     Json?     // { field: "[f b c=d00000]words[/f]" } size/style/color Carrie gave a ticket box; the field itself stays plain (12/7/26)
 
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt

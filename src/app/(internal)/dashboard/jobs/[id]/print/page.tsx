@@ -13,8 +13,8 @@ import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Loader2 } from "lucide-react";
 import { stockOut } from "@/lib/stock-out";
-import { parseLine, runStyle, hasRich } from "@/lib/rich-text";
-import { RichTextBox } from "@/components/ui/rich-text-box";
+import { parseLine, runStyle, hasRich, stripRich, lookFor, wholeLook, runsToLine } from "@/lib/rich-text";
+import { RichTextBox, StyledInput } from "@/components/ui/rich-text-box";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -51,8 +51,10 @@ function Lines({ text, min = 0, lineStyle, upper = true }: { text?: string | nul
 function Rich({ text }: { text?: string | null }) {
   const t = String(text ?? "");
   if (!hasRich(t)) return <>{t}</>;
-  return <>{parseLine(t).map((r, i) => <span key={i} style={runStyle(r)}>{r.text}</span>)}</>;
+  return <>{t.split(/\r?\n/).map((l, k) => <span key={k}>{k > 0 && <br />}{parseLine(l).map((r, i) => <span key={i} style={runStyle(r)}>{r.text}</span>)}</span>)}</>;
 }
+// Boxes whose words are used elsewhere keep their look in Job.ticketFormat (see lib/rich-text).
+const INLINE = new Set(["prepressNotes", "pressNotes", "binderyNotes", "invoiceInstructions", "generalNotes", "vendorInfo"]);
 const red = (t: any) => ({ ...(isRed(String(t || "")) ? { color: "#d00000" } : {}), ...(isBig(String(t || "")) ? { fontSize: 16 } : {}) });
 
 export default function PrintJobTicketPage() {
@@ -90,6 +92,14 @@ export default function PrintJobTicketPage() {
   if (!job) return <div style={{ padding: 40, fontFamily: "Arial" }}>Job not found</div>;
 
   const co = job.order?.company || {};
+  const tf: Record<string, string> = job.ticketFormat && typeof job.ticketFormat === "object" ? job.ticketFormat : {};
+  /** A box's words with the look Carrie gave them on the ticket. */
+  const F = (key: string, text: any) => { const t = text == null ? "" : String(text); return tf[key] ? <Rich text={lookFor(tf[key], t)} /> : t; };
+  const saveLook = (key: string, markup: string | null) => {
+    const next = { ...tf };
+    if (markup) next[key] = markup; else delete next[key];
+    save({ ticketFormat: next });
+  };
 
   const save = async (patch: Record<string, unknown>) => {
     setJob((j: any) => {
@@ -108,12 +118,23 @@ export default function PrintJobTicketPage() {
   type XO = { kind?: "text" | "int" | "date" | "area"; rows?: number; raw?: any; style?: React.CSSProperties; onSave?: (v: string) => void; label?: string; rich?: boolean };
   /** In edit mode an input for this field; otherwise what the ticket prints. */
   const X = (field: string, shown: React.ReactNode, o: XO = {}): React.ReactNode => {
-    if (!edit) return shown;
+    const shownText = typeof shown === "string" || typeof shown === "number" ? String(shown) : "";
+    if (!edit) return (typeof shown === "string" || typeof shown === "number") && !o.rich && !INLINE.has(field) ? F(field, shown) : shown;
     const raw = o.raw !== undefined ? o.raw : job[field];
     const val = o.kind === "date" ? (raw ? new Date(raw).toISOString().slice(0, 10) : "") : raw == null ? "" : String(raw);
     const done = (v: string) => { if (v === val) return; if (o.onSave) o.onSave(v); else save({ [field]: o.kind === "int" ? v.replace(/[^0-9]/g, "") : v }); };
     const label = o.label || field;
-    // Ticket boxes take formatting: select words, right-click, size / style / color (Carrie 12/7/26).
+    // Every ticket box takes formatting: select words, right-click, size / style / color (Carrie 12/7/26).
+    const inline = o.rich || (o.kind === "area" && INLINE.has(field));
+    if (!inline) {
+      if (o.kind === "int" || o.kind === "date") {
+        const look = wholeLook(tf[field]);
+        return <StyledInput key={`${field}:${val}`} look={look} onLook={(l) => saveLook(field, l ? runsToLine([{ ...l, text: shownText || "X" }]) : null)} className="ed" type={o.kind === "date" ? "date" : "text"} inputMode={o.kind === "int" ? "numeric" : undefined} defaultValue={val} aria-label={label} style={{ ...edStyle, ...o.style }} onBlur={(e) => done(e.target.value)} />;
+      }
+      const area = o.kind === "area";
+      return <RichTextBox key={field} value={lookFor(tf[field], val)} singleLine={!area} rows={area ? o.rows || Math.max(3, val.split("\n").length) : 1} label={label} className="ed" style={{ ...edStyle, display: "block", ...o.style }}
+        onSave={(v) => { const plain = stripRich(v); const look = hasRich(v) ? v : null; if ((look || null) !== (tf[field] || null) && (look || tf[field])) saveLook(field, look); done(plain); }} />;
+    }
     if (o.kind === "area" || o.rich) return <RichTextBox key={field} value={val} onSave={done} singleLine={o.kind !== "area"} rows={o.kind === "area" ? o.rows || Math.max(3, val.split("\n").length) : 1} label={label} className="ed" style={{ ...edStyle, display: "block", ...o.style }} />;
     return <input key={`${field}:${val}`} className="ed" type={o.kind === "date" ? "date" : "text"} inputMode={o.kind === "int" ? "numeric" : undefined} defaultValue={val} aria-label={label} style={{ ...edStyle, ...o.style }} onBlur={(e) => done(e.target.value)} />;
   };
@@ -141,9 +162,10 @@ export default function PrintJobTicketPage() {
         flat: li.flatSize ? li.flatSize.replace(/x/i, " X ") : "", fin: size(li.finishedWidth, li.finishedHeight), ink: li.inkSpec || ink(job.inkFront, job.inkBack, job.varnish),
       }))
     : [{ qty: job.quantity, desc: job.description || job.name, flat: size(job.flatSizeWidth, job.flatSizeHeight), fin: size(job.finishedWidth, job.finishedHeight), ink: ink(job.inkFront, job.inkBack, job.varnish) }];
+  const own = (i: number) => i === 0 && !hasLines; // row 1 shows the job's own fields (formatted on the ticket)
   const descRows = [...lines, ...Array(Math.max(0, 6 - lines.length)).fill(null)];
   // Proofs box
-  const proofs = (job.proofsNote || "").split(/\r?\n/).filter(Boolean);
+  const proofs = lookFor(tf.proofsNote, job.proofsNote || "").split(/\r?\n/).filter((l) => stripRich(l).trim());
   if (!proofs.length) { proofs.push("PDF"); if (job.hardProof === "customer" || job.hardProof === "internal") proofs.push("Hard proof"); }
   const notes = job.prepressNotes || "";
   // Stock: 4 slots of 2 lines each
@@ -158,6 +180,7 @@ export default function PrintJobTicketPage() {
     press: job.pressAssignment, formNumber: job.pressFormat || "1", finishCount: job.finalPressCount, makeReady: job.makeReadyCount, runningSize: job.runningSize,
     imposition: job.imposition, numberUp: job.numberUp, inkSpec: xx(job.inkFront, job.inkBack), firstPassCount: job.firstPassCount, finalPressCount: null, pressmanInitials: job.pressmanInitials,
   }] : [];
+  const P = (i: number, key: string, text: any) => (i === 0 && !hasRuns ? F(key, text) : text); // row 1 = the job's own press fields
   const pressRows = [...runs, ...Array(Math.max(0, 12 - runs.length)).fill(null)];
   // Bindery checklist with text lines
   const bv: Record<string, string> = { ...(job.binderyValues || {}) };
@@ -166,7 +189,7 @@ export default function PrintJobTicketPage() {
   const binderyShort = BINDERY.filter(([k, , c]) => bOn(k, c)).map(([k, l]) => `${l}${bv[k] ? ` ${bv[k]}` : ""}`).join(", ");
   const samples = job.samplesQty || (job.samplesRequired ? "" : null);
   const first = runs[0];
-  const deliveryTo = (job.deliveryTo || "").split(/\r?\n/);
+  const deliveryTo = lookFor(tf.deliveryTo, job.deliveryTo || "").split(/\r?\n/);
   const csr = job.csr?.name?.split(" ")[0] || "";
   const sales = job.salesRep?.name?.split(" ")[0] || job.repName || "";
 
@@ -244,9 +267,9 @@ export default function PrintJobTicketPage() {
                 <td>{X("fin", "", { raw: size(job.finishedWidth, job.finishedHeight), label: "Finished size, width X height", onSave: (v) => { const n = nums(v); save({ finishedWidth: n[0] ?? "", finishedHeight: n[1] ?? "" }); } })}</td>
                 <td>{X("inkFront", "", { label: "Ink" })}</td><td style={{ background: "#fff" }} />
               </> : <>
-              <td style={{ textAlign: "center" }}>{r ? num(r.qty) : ""}</td><td style={{ whiteSpace: "normal", height: "auto", wordBreak: "break-word", ...red(r?.desc) }}><Rich text={r?.desc} /></td>
-              <td style={{ textAlign: "center" }}>{r?.flat || "x"}</td><td style={{ textAlign: "center" }}>{r?.fin || "X"}</td>
-              <td>{r?.ink || <span style={{ fontWeight: 400 }}>&nbsp;&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;-</span>}</td><td style={{ background: "#fff" }} />
+              <td style={{ textAlign: "center" }}>{r ? (own(i) ? F("quantity", num(r.qty)) : num(r.qty)) : ""}</td><td style={{ whiteSpace: "normal", height: "auto", wordBreak: "break-word", ...red(r?.desc) }}><Rich text={own(i) ? lookFor(tf.description, r?.desc || "") : r?.desc} /></td>
+              <td style={{ textAlign: "center" }}>{r?.flat ? (own(i) ? F("flat", r.flat) : r.flat) : "x"}</td><td style={{ textAlign: "center" }}>{r?.fin ? (own(i) ? F("fin", r.fin) : r.fin) : "X"}</td>
+              <td>{r?.ink ? (own(i) ? F("inkFront", r.ink) : r.ink) : <span style={{ fontWeight: 400 }}>&nbsp;&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;-</span>}</td><td style={{ background: "#fff" }} />
               </>}
             </tr>
           ))}
@@ -255,7 +278,7 @@ export default function PrintJobTicketPage() {
 
       {/* ── Proofs / MAILS / DIE# / Blanket / notes ── */}
       <table style={{ marginTop: 6 }}><tbody><tr>
-        <td style={{ width: "7%", verticalAlign: "top" }}><div className="l">Proofs</div>{edit ? X("proofsNote", "", { kind: "area", rows: 3, style: { fontSize: 11 }, label: "Proofs" }) : [0, 1, 2].map((i) => <div key={i} className="dot" style={{ fontSize: 11 }}>{proofs[i] || ""}</div>)}</td>
+        <td style={{ width: "7%", verticalAlign: "top" }}><div className="l">Proofs</div>{edit ? X("proofsNote", "", { kind: "area", rows: 3, style: { fontSize: 11 }, label: "Proofs" }) : [0, 1, 2].map((i) => <div key={i} className="dot" style={{ fontSize: 11 }}><Rich text={proofs[i] || ""} /></div>)}</td>
         <td style={{ width: "19%", verticalAlign: "top", background: "#ececec", padding: 2 }}>
           <table><tbody>
             <tr><td className="l" style={{ fontSize: 8, textAlign: "center" }}>MAILS</td><td className="l" style={{ fontSize: 8, textAlign: "center" }}>QTY</td><td className="l" style={{ fontSize: 8, textAlign: "center" }}>Drop CITY</td></tr>
@@ -315,11 +338,11 @@ export default function PrintJobTicketPage() {
                 <td>{X("numberUp", "", { kind: "int", label: "Number up" })}</td><td style={{ textAlign: "center" }}>{xx(job.inkFront, job.inkBack)}</td>
                 <td>{X("firstPassCount", "", { kind: "int", label: "First pass count" })}</td><td /><td>{X("pressmanInitials", "", { label: "Pressman initials" })}</td>
               </> : <>
-              <td style={{ textAlign: "center" }}>{r ? pressName(r.press) : ""}</td><td style={{ textAlign: "center" }}>{r?.formNumber || ""}</td>
-              <td style={{ textAlign: "center" }}>{r ? num(r.finishCount) : ""}</td><td style={{ textAlign: "center" }}>{r ? num(r.makeReady) : ""}</td>
-              <td style={{ textAlign: "center" }}>{r?.runningSize || ""}</td><td style={{ textAlign: "center" }}>{r?.imposition || ""}</td>
-              <td style={{ textAlign: "center" }}>{r?.numberUp || ""}</td><td style={{ textAlign: "center" }}>{r ? xx(r.inkSpec) : ""}</td>
-              <td style={{ textAlign: "center" }}>{r ? num(r.firstPassCount) : ""}</td><td style={{ textAlign: "center" }}>{r ? num(r.finalPressCount) : ""}</td><td style={{ textAlign: "center" }}>{r?.pressmanInitials || ""}</td>
+              <td style={{ textAlign: "center" }}>{r ? pressName(r.press) : ""}</td><td style={{ textAlign: "center" }}>{P(i, "pressFormat", r?.formNumber || "")}</td>
+              <td style={{ textAlign: "center" }}>{r ? P(i, "finalPressCount", num(r.finishCount)) : ""}</td><td style={{ textAlign: "center" }}>{r ? P(i, "makeReadyCount", num(r.makeReady)) : ""}</td>
+              <td style={{ textAlign: "center" }}>{P(i, "runningSize", r?.runningSize || "")}</td><td style={{ textAlign: "center" }}>{P(i, "imposition", r?.imposition || "")}</td>
+              <td style={{ textAlign: "center" }}>{P(i, "numberUp", r?.numberUp || "")}</td><td style={{ textAlign: "center" }}>{r ? xx(r.inkSpec) : ""}</td>
+              <td style={{ textAlign: "center" }}>{r ? P(i, "firstPassCount", num(r.firstPassCount)) : ""}</td><td style={{ textAlign: "center" }}>{r ? num(r.finalPressCount) : ""}</td><td style={{ textAlign: "center" }}>{P(i, "pressmanInitials", r?.pressmanInitials || "")}</td>
               </>}
               <td style={{ border: 0, paddingLeft: 8, fontWeight: 400 }}>{BINDERY[i] && (() => { const [k, l, c] = BINDERY[i]; return <span style={{ display: "flex", alignItems: "center" }}><span className={`box${c ? tc : ""}`} {...(c ? tog(c) : {})}>{bOn(k, c) ? "X" : ""}</span><span style={{ width: 46, fontSize: 11.5 }}>{l}</span><span style={{ flex: 1, borderBottom: "1px solid #000", fontWeight: 700, fontSize: 10, textDecoration: bv[k] && !edit ? "underline" : undefined, whiteSpace: "normal", wordBreak: "break-word", lineHeight: 1.1, ...red(bv[k]) }}>{X(`bind-${k}`, <Rich text={bv[k]} />, { rich: true, raw: (job.binderyValues || {})[k] || (k === "other" ? bv.other || "" : ""), label: `${l} instructions`, onSave: (v) => saveBind(k, v) })}</span></span>; })()}</td>
             </tr>
@@ -352,7 +375,7 @@ export default function PrintJobTicketPage() {
         </td>
         <td style={{ verticalAlign: "top", paddingLeft: 6 }}>
           <div className="l" style={{ fontSize: 11 }}>Delivery To:</div>
-          {edit ? X("deliveryTo", "", { kind: "area", rows: 6, label: "Delivery to" }) : [...deliveryTo, ...Array(Math.max(0, 6 - deliveryTo.length)).fill("")].map((l: string, i: number) => <div key={i} style={{ borderBottom: "1px solid #000", minHeight: 16, fontWeight: 700, fontSize: 12, textDecoration: l ? "underline" : undefined, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{l}</div>)}
+          {edit ? X("deliveryTo", "", { kind: "area", rows: 6, label: "Delivery to" }) : [...deliveryTo, ...Array(Math.max(0, 6 - deliveryTo.length)).fill("")].map((l: string, i: number) => <div key={i} style={{ borderBottom: "1px solid #000", minHeight: 16, fontWeight: 700, fontSize: 12, textDecoration: l ? "underline" : undefined, whiteSpace: "pre-wrap", wordBreak: "break-word" }}><Rich text={l} /></div>)}
         </td>
       </tr>
       <tr><td colSpan={3} style={{ paddingTop: 4 }}><div style={{ display: "flex", gap: 6, alignItems: "flex-end" }}>
@@ -365,8 +388,8 @@ export default function PrintJobTicketPage() {
       <div style={{ display: "flex", gap: 24, marginTop: 12, borderTop: "1px dashed #999", paddingTop: 10, height: "2.2in", overflow: "hidden", breakInside: "avoid" }}>
         <div className="vt" style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 11, height: "100%", overflow: "hidden" }}>
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 16, fontWeight: 700, borderLeft: "3px solid #000", paddingLeft: 3 }}><span>{job.jobNumber}</span><span style={{ fontWeight: 400, marginLeft: 30 }}>{co.name}</span></div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, borderLeft: "1px solid #000" }}><span><span className="box">{job.pressCheck ? "X" : ""}</span>Press Check</span><span style={{ background: "#999", color: "#000", fontWeight: 700, padding: "3px 1px", display: "inline-flex", alignItems: "center", gap: 4 }}>PAPER<span style={{ display: "inline-block", width: 18, height: 18, borderRadius: "50%", background: "#fff", border: "1px solid #000" }} /></span><span style={{ fontWeight: 700 }}>Due: {d(job.dueDate)}</span></div>
-          <div style={{ display: "flex", gap: 10, fontWeight: 700 }}><span>{job.name}</span><span style={{ fontWeight: 400 }}><span className="box">{job.ledInk ? "X" : ""}</span>LED INK</span><span style={{ fontWeight: 400, fontSize: 9 }}>{job.varnish || ""}</span></div>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, borderLeft: "1px solid #000" }}><span><span className="box">{job.pressCheck ? "X" : ""}</span>Press Check</span><span style={{ background: "#999", color: "#000", fontWeight: 700, padding: "3px 1px", display: "inline-flex", alignItems: "center", gap: 4 }}>PAPER<span style={{ display: "inline-block", width: 18, height: 18, borderRadius: "50%", background: "#fff", border: "1px solid #000" }} /></span><span style={{ fontWeight: 700 }}>Due: {F("dueDate", d(job.dueDate))}</span></div>
+          <div style={{ display: "flex", gap: 10, fontWeight: 700 }}><span>{F("name", job.name)}</span><span style={{ fontWeight: 400 }}><span className="box">{job.ledInk ? "X" : ""}</span>LED INK</span><span style={{ fontWeight: 400, fontSize: 9 }}>{job.varnish || ""}</span></div>
           <div style={{ display: "flex", gap: 10 }}><b style={{ fontSize: 14, fontStyle: "italic", textDecoration: "underline" }}>Press:</b>{first ? <span>{first.formNumber || ""}&nbsp;&nbsp;{num(first.finishCount)}&nbsp;&nbsp;{first.runningSize || ""}&nbsp;&nbsp;{first.imposition || ""}&nbsp;&nbsp;{first.numberUp || ""}&nbsp;&nbsp;{xx(first.inkSpec)}</span> : null}</div>
           <div style={{ fontWeight: 700, fontSize: 10 }}>{stockRaw[0]?.description || ""}<br />{stockRaw[0]?.detail || ""}</div>
           <div style={{ display: "flex", gap: 10 }}><b style={{ fontStyle: "italic", textDecoration: "underline" }}>Bindery:</b><span>{binderyShort}</span></div>

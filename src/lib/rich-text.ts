@@ -69,3 +69,28 @@ export const TEXT_COLORS: [string, string][] = [
   ["00a000", "Green"], ["008080", "Teal"], ["00a3d9", "Sky blue"], ["0050d0", "Blue"], ["000080", "Navy"],
   ["5b2a86", "Purple"], ["9b30d9", "Violet"], ["e0218a", "Pink"], ["8b0000", "Dark red"], ["c71585", "Magenta"],
 ];
+
+// Formatting for the other ticket boxes (Carrie 12/7/26: "we utilize it everywhere on the ticket").
+// Fields like Contact, PO, Due date or Die # are used all over Godzilla (invoices, emails, die
+// lookups), so their words stay plain in the field and the look is kept beside them in
+// Job.ticketFormat { field: markup }. The look shows while the words still match; a box that
+// was formatted as a whole keeps its look when the words change (e.g. a red due date).
+
+/** The look of a box formatted as a whole (one run), or null. */
+export function wholeLook(markup: string | null | undefined): Omit<Run, "text"> | null {
+  const lines = String(markup ?? "").split(/\r?\n/);
+  if (lines.length !== 1) return null;
+  const runs = parseLine(lines[0]);
+  if (runs.length !== 1 || !(runs[0].b || runs[0].i || runs[0].u || runs[0].s || runs[0].c)) return null;
+  const { text: _t, ...look } = runs[0];
+  return look;
+}
+
+/** The markup to show for a box's current words: its saved formatting if it still fits, else plain. */
+export function lookFor(markup: string | null | undefined, text: string): string {
+  const m = String(markup ?? "");
+  if (!m || !text) return text;
+  if (stripRich(m) === text) return m;
+  const look = wholeLook(m);
+  return look ? text.split(/\r?\n/).map((l) => runsToLine([{ ...look, text: l }])).join("\n") : text;
+}
