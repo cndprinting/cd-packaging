@@ -26,7 +26,7 @@ type Shipment = {
   kind: string; leadId: string | null; prototypeId: string | null; proofId: string | null;
   coc: { id: string; label: string } | null; cocNeeded: boolean;
 };
-type Ready = { id: string; jobNumber: string; name: string | null; quantity: number; dueDate: string | null; companyId: string | null; customerName: string | null; poNumber: string | null; invoiceId: string | null; tally: Tally; shipTo: string | null; instructions: string | null; contactName: string | null; contactEmail: string | null;
+type Ready = { id: string; jobNumber: string; name: string | null; quantity: number; dueDate: string | null; companyId: string | null; customerName: string | null; poNumber: string | null; invoiceId: string | null; tally: Tally; shipTo: string | null; instructions: string | null; fmInstructions?: string | null; contactName: string | null; contactEmail: string | null;
   kind?: string; proofId?: string; prototypeId?: string; leadId?: string | null; itemText?: string };
 type Cust = { id: string; name: string; where: string; email: string | null; contact: string | null; address?: string | null };
 type Inv = { id: string; invoiceNumber: string; status: string; total: number; remaining: number; description: string | null };
@@ -51,7 +51,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 const money = (n: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(n);
 
 const KIND_LABEL: Record<string, string> = Object.fromEntries(SHIP_KINDS);
-const blank = { kind: "job", leadId: "", prototypeId: "", proofId: "", companyId: "", customerName: "", jobId: "", jobNumber: "", poNumber: "", invoiceId: "", contactName: "", contactEmail: "", shipTo: "", targetShipDate: "", carrier: "FedEx", trackingNumber: "", estimatedDelivery: "", cartons: "", pallets: "", weight: "", freightCost: "", isPartial: false, partialSetByHand: false, cod: false, notes: "", items: [{ description: "", quantity: "", boxes: "" }] as { description: string; quantity: string; boxes: string }[] };
+const blank = { kind: "job", leadId: "", prototypeId: "", proofId: "", companyId: "", customerName: "", jobId: "", jobNumber: "", poNumber: "", invoiceId: "", contactName: "", contactEmail: "", shipTo: "", targetShipDate: "", carrier: "FedEx", trackingNumber: "", estimatedDelivery: "", cartons: "", pallets: "", weight: "", freightCost: "", isPartial: false, partialSetByHand: false, cod: false, notes: "", autoNotes: "", fmNote: "", items: [{ description: "", quantity: "", boxes: "" }] as { description: string; quantity: string; boxes: string }[] };
 const RELEASE_ROLES = ["OWNER", "GM", "ADMIN", "ACCOUNTING"];
 const tallyText = (t: Tally) => (t && t.ordered ? `${t.shipped.toLocaleString()} of ${t.ordered.toLocaleString()} delivered${t.remaining > 0 ? `, ${t.remaining.toLocaleString()} left` : ", complete"}` : "");
 
@@ -112,7 +112,7 @@ export default function ShippingPage() {
     await load(); return true;
   };
 
-  const startNew = (r?: Ready) => { setEditId(null); setForm({ ...blank, ...(r && r.kind === "prototype" ? { kind: "prototype", prototypeId: r.prototypeId || "", leadId: r.leadId || "", companyId: r.companyId || "", customerName: r.customerName || "", shipTo: r.shipTo || "", contactName: r.contactName || "", contactEmail: r.contactEmail || "", items: [{ description: r.itemText || "Prototype", quantity: String(r.quantity || 1), boxes: "" }] } : r ? { kind: r.kind || "job", proofId: r.proofId || "", jobId: r.id, jobNumber: r.jobNumber, poNumber: r.poNumber || "", invoiceId: r.invoiceId || "", companyId: r.companyId || "", customerName: r.customerName || "", shipTo: r.shipTo || "", notes: r.instructions || "", contactName: r.contactName || "", contactEmail: r.contactEmail || "", items: [{ description: r.itemText || r.name || "", quantity: String(r.tally?.remaining ?? r.quantity ?? ""), boxes: "" }] } : {}) }); };
+  const startNew = (r?: Ready) => { setEditId(null); setForm({ ...blank, ...(r && r.kind === "prototype" ? { kind: "prototype", prototypeId: r.prototypeId || "", leadId: r.leadId || "", companyId: r.companyId || "", customerName: r.customerName || "", shipTo: r.shipTo || "", contactName: r.contactName || "", contactEmail: r.contactEmail || "", items: [{ description: r.itemText || "Prototype", quantity: String(r.quantity || 1), boxes: "" }] } : r ? { kind: r.kind || "job", proofId: r.proofId || "", jobId: r.id, jobNumber: r.jobNumber, poNumber: r.poNumber || "", invoiceId: r.invoiceId || "", companyId: r.companyId || "", customerName: r.customerName || "", shipTo: r.shipTo || "", notes: r.instructions || "", autoNotes: r.instructions || "", fmNote: r.fmInstructions || "", contactName: r.contactName || "", contactEmail: r.contactEmail || "", items: [{ description: r.itemText || r.name || "", quantity: String(r.tally?.remaining ?? r.quantity ?? ""), boxes: "" }] } : {}) }); };
   const startEdit = (s: Shipment) => {
     setEditId(s.id);
     setForm({ ...blank, kind: s.kind || "job", leadId: s.leadId || "", prototypeId: s.prototypeId || "", proofId: s.proofId || "", companyId: s.companyId || "", customerName: s.customerName || "", jobId: s.jobId || "", jobNumber: s.jobNumber || "", poNumber: s.poNumber || "", invoiceId: s.invoiceId || "", contactName: s.contactName || "", contactEmail: s.contactEmail || "", shipTo: s.shipTo || "", targetShipDate: d10(s.targetShipDate), carrier: s.carrier || "FedEx", trackingNumber: s.trackingNumber || "", estimatedDelivery: d10(s.estimatedDelivery), cartons: s.cartons?.toString() || "", pallets: s.pallets?.toString() || "", weight: s.weight?.toString() || "", freightCost: s.freightCost?.toString() || "", isPartial: s.isPartial, cod: s.cod, notes: s.notes || "", items: s.items.length ? s.items.map((i) => ({ description: i.description, quantity: String(i.quantity), boxes: i.boxes || "" })) : [{ description: "", quantity: "", boxes: "" }] });
@@ -330,7 +330,8 @@ function ShipmentForm({ form, setForm, editId, onClose, onSaved, onError }: { fo
     // The job ticket wins (Shayla 12/4/26): its PO and Delivery To replace anything filled in before.
     setForm({ ...form, jobId: j.id, jobNumber: j.jobNumber, companyId: j.companyId || form.companyId, customerName: j.customerName || form.customerName,
       poNumber: j.poNumber || form.poNumber || "", invoiceId: form.invoiceId || j.invoiceId || "", contactName: form.contactName || j.contactName || "", contactEmail: form.contactEmail || j.contactEmail || "",
-      shipTo: j.shipTo || form.shipTo || "", notes: form.notes || j.instructions || "",
+      // Instructions belong to the job: picking another job replaces the last job's, but keeps what was typed by hand.
+      shipTo: j.shipTo || form.shipTo || "", notes: !form.notes.trim() || form.notes === form.autoNotes ? j.instructions || "" : form.notes, autoNotes: j.instructions || "", fmNote: j.fmInstructions || "",
       items: form.items.some((i) => i.description.trim()) ? form.items : [{ description: j.name || "", quantity: String(j.tally?.remaining ?? j.quantity ?? ""), boxes: "" }] } as typeof blank);
   };
   const JobHits = () => jobHits.length ? (
@@ -413,6 +414,14 @@ function ShipmentForm({ form, setForm, editId, onClose, onSaved, onError }: { fo
               <button type="button" onClick={() => set("items", [...form.items, { description: "", quantity: "", boxes: "" }])} className="mt-1 text-xs text-brand-600 hover:underline">+ Add line</button>
             </div>
             <label className="block"><span className="text-gray-600">Special shipping instructions <span className="text-gray-400">(print on the packing slip)</span></span><textarea value={form.notes} onChange={(e) => set("notes", e.target.value)} rows={3} className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm" placeholder="e.g. Must deliver COC with each version. Deliver before 3:00." /></label>
+            {form.fmNote && form.notes.trim() !== form.fmNote.trim() && (
+              <div className="-mt-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                <div className="flex items-start justify-between gap-3">
+                  <div><span className="font-medium">FileMaker ticket said:</span> <span className="whitespace-pre-line">{form.fmNote}</span><div className="mt-0.5 text-amber-700">Often left over from an older ticket. Use it only if it fits this job.</div></div>
+                  <button type="button" onClick={() => { const v = form.notes.trim() ? `${form.notes.trim()}\n${form.fmNote}` : form.fmNote; setForm({ ...form, notes: v, autoNotes: form.notes === form.autoNotes ? v : form.autoNotes }); }} className="shrink-0 rounded border border-amber-300 bg-white px-2 py-1 font-medium hover:bg-amber-100">Use it</button>
+                </div>
+              </div>
+            )}
             <div className="flex justify-end gap-2"><Button variant="outline" onClick={onClose}>Cancel</Button><Button onClick={save} disabled={busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : editId ? "Save" : "Create shipment"}</Button></div>
           </div>
         )}

@@ -191,13 +191,17 @@ function fromTicket(j: any) {
   const special = String(j.generalNotes || "").split("\n").filter((l) => /^Special instructions:/i.test(l)).map((l) => l.replace(/^Special instructions:\s*/i, ""));
   // FileMaker jobs keep the ticket's shipping instructions as a "Shipping:" line in the notes.
   const fmShip = String(j.generalNotes || "").split("\n").filter((l) => /^Shipping:/i.test(l)).map((l) => l.replace(/^Shipping:\s*/i, ""));
-  const instructions = [shipLine ? shipLine.replace(/^Shipping:\s*/i, "") : "", ...special, ...fmShip].filter(Boolean).join("\n");
+  const instructions = [shipLine ? shipLine.replace(/^Shipping:\s*/i, "") : "", ...special].filter(Boolean).join("\n");
   void coAddr;
   return {
     // The ticket's Delivery To only (Shayla 12/4/26): the customer record's address is usually an old
     // billing address, so a job with no Delivery To leaves Ship to blank rather than fill in a wrong one.
     shipTo: address || null,
     instructions: instructions || null,
+    // FileMaker's "Shipping special instructions" is often left over from an older ticket the CSR copied
+    // (Caden 12/7/26: "random information that does not pertain to the job"), so it never fills the box.
+    // The form shows it as a hint with a "Use it" button instead.
+    fmInstructions: fmShip.join("\n") || null,
     contactName: j.contactName || co?.contacts?.[0]?.name || null,
     contactEmail: co?.contacts?.find((c: any) => c.email)?.email || null,
   };
