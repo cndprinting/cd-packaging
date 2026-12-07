@@ -20,6 +20,8 @@ type Talent = {
 const STATUSES = [
   { key: "SOURCED", label: "Sourced", cls: "bg-gray-100 text-gray-600 border-gray-200" },
   { key: "CONTACTED", label: "Contacted", cls: "bg-blue-50 text-blue-700 border-blue-200" },
+  // Benjy 12/7/26: spoke with them and they want to talk (e.g. sending a resume), before any interview.
+  { key: "INTERESTED", label: "Interested", cls: "bg-teal-50 text-teal-700 border-teal-200" },
   { key: "INTERVIEWING", label: "Interviewing", cls: "bg-amber-50 text-amber-700 border-amber-200" },
   { key: "OFFER", label: "Offer", cls: "bg-purple-50 text-purple-700 border-purple-200" },
   { key: "HIRED", label: "Hired", cls: "bg-green-50 text-green-700 border-green-200" },

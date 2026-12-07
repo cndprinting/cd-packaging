@@ -558,7 +558,7 @@ model Talent {
   linkedinUrl String?
   background  String?   // one-liner: what they sell / relevant experience
   source      String?   // where we found them (URL or "referral", "trade press")
-  status      String    @default("SOURCED") // SOURCED | CONTACTED | INTERVIEWING | OFFER | HIRED | PASSED
+  status      String    @default("SOURCED") // SOURCED | CONTACTED | INTERESTED | INTERVIEWING | OFFER | HIRED | PASSED
   rating      Int?      // 1-3 owner interest level
   ownerName   String?   // which owner is working this candidate
   notes       String?
