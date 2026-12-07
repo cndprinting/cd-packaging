@@ -10,6 +10,7 @@
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
+    "test:lead-verify": "tsx --test scripts/test-lead-verify.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

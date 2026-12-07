@@ -18,7 +18,7 @@ export function ImportLeads({ owners, defaultOwner, onClose, onDone }: { owners:
   const [mapping, setMapping] = useState<string[]>([]);
   const [owner, setOwner] = useState(owners.includes(defaultOwner) ? defaultOwner : "TBD");
   const [agentMayEmail, setAgentMayEmail] = useState(false);
-  const [research, setResearch] = useState(true);
+  const [research, setResearch] = useState(false); // off by default: AI research costs money per lead (Benjy 12/7/26)
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [res, setRes] = useState<Result | null>(null);
@@ -61,7 +61,7 @@ export function ImportLeads({ owners, defaultOwner, onClose, onDone }: { owners:
     if (!p) return;
     setBusy(true); setErr(null);
     try {
-      const r = await fetch("/api/leads/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ headers: p.headers, rows: p.rows, mapping, ownerName: owner, agentMayEmail }) });
+      const r = await fetch("/api/leads/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ headers: p.headers, rows: p.rows, mapping, ownerName: owner, agentMayEmail, research }) });
       const d = await r.json();
       if (!r.ok) { setErr(d.error || "Could not import"); setBusy(false); return; }
       setRes(d); setBusy(false);
@@ -122,7 +122,7 @@ export function ImportLeads({ owners, defaultOwner, onClose, onDone }: { owners:
               <label className="block text-sm"><span className="text-gray-600">Owner for rows with no Owner column</span>
                 <select value={owner} onChange={(e) => setOwner(e.target.value)} className="mt-1 w-full rounded-md border border-gray-300 px-2 py-2 text-sm">{owners.map((o) => <option key={o} value={o}>{o}</option>)}</select></label>
               <div className="space-y-2 pt-5 text-sm">
-                <label className="flex items-start gap-2"><input type="checkbox" checked={research} onChange={(e) => setResearch(e.target.checked)} className="mt-0.5" /><span>Research each company on the web (fit, what to pitch, where they make it, HQ, related companies)</span></label>
+                <label className="flex items-start gap-2"><input type="checkbox" checked={research} onChange={(e) => setResearch(e.target.checked)} className="mt-0.5" /><span>Also research each company with AI (fit, what to pitch, where they make it, HQ, related companies). Costs a few cents per company; you can run it later on any single lead with Research company.</span></label>
                 <label className="flex items-start gap-2"><input type="checkbox" checked={agentMayEmail} onChange={(e) => setAgentMayEmail(e.target.checked)} className="mt-0.5" /><span>Let Jessica (the outreach agent) email these contacts. Off: the leads are marked &quot;Don&apos;t email (agent)&quot;.</span></label>
               </div>
             </div>

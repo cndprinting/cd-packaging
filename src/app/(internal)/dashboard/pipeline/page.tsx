@@ -10,6 +10,8 @@ import { LeadEmail } from "@/components/leads/lead-email";
 import { MyPrototypes, protoWhere, type ProtoLite } from "@/components/prototypes/my-prototypes";
 import { DictateButton } from "@/components/leads/dictate";
 import { ImportLeads, CompanyProfile, fitBadge } from "@/components/leads/import-leads";
+import { LeadVerify, verdictBadge } from "@/components/leads/lead-verify-panel";
+import { VERDICTS } from "@/lib/lead-verify-shared";
 import { validateField, normalizeField, VALIDATED_FIELDS, type FieldName } from "@/lib/lead-validate";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -26,6 +28,7 @@ type Lead = {
   nextTask?: string | null; nextTaskKind?: string | null; nextTaskBasis?: string | null; nextTaskAt?: string | null;
   summary?: string | null; summaryAt?: string | null; summaryNotes?: number | null;
   profileFit?: string | null; profileStatus?: string | null;
+  verifyVerdict?: string | null;
   lastInteraction: string | null; priority: number | null; stage: string | null; pipelineStage: string;
   ownerName: string | null; volume: string | null; numbers: string | null; companyId: string | null; agentHold: boolean;
   followUpAt: string | null; followUpNote: string | null; followUpDoneAt: string | null;
@@ -381,6 +384,9 @@ export default function PipelinePage() {
   // email to work with. Counts confirmed primaries AND the candidate dumps.
   const [contactF, setContactF] = useState<Set<string>>(new Set());
   const [tierF, setTierF] = useState<Set<string>>(new Set());
+  // Verification filter + bulk run (Simon 12/7/26): free checks, a few at a time from the browser.
+  const [verifyF, setVerifyF] = useState<Set<string>>(new Set());
+  const [bulk, setBulk] = useState<{ done: number; total: number } | null>(null);
   const [view, setViewState] = useState<"summary" | "full">("summary");
   useEffect(() => { try { const v = localStorage.getItem("pipeline.view"); if (v === "full" || v === "summary") setViewState(v); } catch { /* private mode */ } }, []);
   const setView = (v: "summary" | "full") => { setViewState(v); try { localStorage.setItem("pipeline.view", v); } catch { /* ignore */ } };
@@ -476,6 +482,7 @@ export default function PipelinePage() {
     .filter((l) => active !== "CUSTOMER" || !activity || (activity === "inactive" ? l.stage === "Inactive" : l.stage !== "Inactive"))
     .filter((l) => subF.size === 0 || subF.has(l.stage || "—"))
     .filter((l) => tierF.size === 0 || tierF.has(l.tier ? String(l.tier) : "none"))
+    .filter((l) => verifyF.size === 0 || verifyF.has(l.verifyVerdict || "unchecked"))
     .filter((l) => { const k = [...contactF][0]; if (!k) return true; const i = contactInfo(l); return k === "phone" ? i.phone : k === "email" ? i.email : k === "any" ? (i.phone || i.email) : k === "both" ? (i.phone && i.email) : !(i.phone || i.email); })
     .filter((l) => !showOriginToggle || !originF || l.origin === originF)
     .filter((l) => !q || `${l.companyName} ${l.contactName || ""} ${l.contactEmail || ""} ${l.endMarket || ""} ${l.ownerName || ""} ${l.city || ""} ${l.state || ""} ${l.lastNote?.body || ""}`.toLowerCase().includes(q))
@@ -494,11 +501,13 @@ export default function PipelinePage() {
     const contact = { phone: 0, email: 0, any: 0, both: 0, none: 0 };
     const tier: Record<string, number> = { "1": 0, "2": 0, "3": 0, none: 0 };
     const sector: Record<string, number> = {};
+    const verify: Record<string, number> = {};
     const states = new Set<string>();
     inStage.forEach((l) => {
       owner[ownerKey(l)] = (owner[ownerKey(l)] || 0) + 1;
       sub[l.stage || "—"] = (sub[l.stage || "—"] || 0) + 1;
       tier[l.tier ? String(l.tier) : "none"]++;
+      verify[l.verifyVerdict || "unchecked"] = (verify[l.verifyVerdict || "unchecked"] || 0) + 1;
       { const i = contactInfo(l); if (i.phone) contact.phone++; if (i.email) contact.email++; if (i.phone || i.email) contact.any++; else contact.none++; if (i.phone && i.email) contact.both++; }
       for (const [n, rx] of INDUSTRIES) if (rx.test(`${l.endMarket || ""} ${l.productCategory || ""}`)) sector[n] = (sector[n] || 0) + 1;
       mode[l.mode] = (mode[l.mode] || 0) + 1;
@@ -509,9 +518,26 @@ export default function PipelinePage() {
       const s = (l.state || "").trim().toUpperCase();
       if (s) states.add(s);
     });
-    return { mode, type, region, owner, sub, sector, contact, tier, states: [...states].sort() };
+    return { mode, type, region, owner, sub, sector, contact, tier, verify, states: [...states].sort() };
   }, [inStage]);
-  const anyFilter = incOnly || modeF.size > 0 || typeF.size > 0 || regionF.size > 0 || ownerF.size > 0 || !!stateF || subF.size > 0 || contactF.size > 0 || tierF.size > 0 || !!industry || (showOriginToggle && !!originF);
+  const anyFilter = incOnly || modeF.size > 0 || typeF.size > 0 || regionF.size > 0 || ownerF.size > 0 || !!stateF || subF.size > 0 || contactF.size > 0 || tierF.size > 0 || verifyF.size > 0 || !!industry || (showOriginToggle && !!originF);
+  // Three at a time from the browser so nothing runs past a server time limit; the list updates as each lands.
+  const runBulkVerify = async (ids: string[]) => {
+    if (!ids.length || bulk) return;
+    let done = 0; setBulk({ done, total: ids.length });
+    const queue = [...ids];
+    const worker = async () => {
+      for (let id = queue.shift(); id; id = queue.shift()) {
+        try {
+          const r = await fetch("/api/leads/verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+          if (r.ok) { const x = await r.json(); setLeads((p) => p.map((l) => l.id === id ? { ...l, verifyVerdict: x.verdict } : l)); }
+        } catch { /* skip; it stays unchecked */ }
+        done++; setBulk({ done, total: ids.length });
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    setBulk(null);
+  };
 
   // Optimistic inline patch.
   // Saves must CONFIRM they landed (Benjy 7/20: he and Nitay both lost edits
@@ -665,6 +691,11 @@ The lead stays open in the pipeline — you're just telling Godzilla a human has
           </div>
         </div>
         <div className="flex items-center gap-2">
+            {(() => { const todo = visible.filter((l) => !l.verifyVerdict); return (todo.length > 0 || bulk) && (
+              <button type="button" disabled={!!bulk} onClick={() => runBulkVerify(todo.map((l) => l.id))} className="inline-flex items-center gap-1.5 rounded-lg text-xs px-2.5 py-1.5 font-semibold bg-emerald-50 text-emerald-800 hover:bg-emerald-100 disabled:opacity-70" title="Free check of every lead on screen that has not been verified yet (website, email domain, FDA recalls). No AI, no cost.">
+                {bulk ? `Verifying ${bulk.done} of ${bulk.total}…` : `Verify ${todo.length} unchecked`}
+              </button>
+            ); })()}
             <button onClick={() => setIncOnly((v) => !v)} className={`inline-flex items-center gap-1.5 rounded-lg text-xs px-2.5 py-1.5 font-semibold ${incOnly ? "bg-indigo-600 text-white" : "bg-indigo-50 text-indigo-700"}`} title="Only Inc. 5000 honorees">Inc 5000{incOnly ? "" : ` (${inStage.filter((l) => /inc\s*5/i.test(l.tags || "")).length})`}</button>
           {dueCount > 0 && (
             <button onClick={() => setDueOnly((v) => !v)} className={`inline-flex items-center gap-1.5 rounded-lg text-xs px-2.5 py-1.5 ${dueOnly ? "bg-amber-500 text-white" : "bg-amber-50 text-amber-700"}`}>
@@ -722,6 +753,8 @@ The lead stays open in the pipeline — you're just telling Godzilla a human has
           options={Object.keys(f.owner).sort((a, b) => (a === me ? -1 : b === me ? 1 : 0) || (f.owner[b] - f.owner[a]) || a.localeCompare(b)).map((k) => ({ key: k, label: k === me ? `⭐ Just mine (${ownerLabel(k)})` : ownerLabel(k), count: f.owner[k] }))} />
         <Dropdown label="Tier" all="All" allCount={inStage.length} selected={tierF} onChange={setTierF}
           options={[{ key: "1", label: "Tier 1", count: f.tier["1"] }, { key: "2", label: "Tier 2", count: f.tier["2"] }, { key: "3", label: "Tier 3", count: f.tier["3"] }, { key: "none", label: "No tier", count: f.tier.none }]} />
+        <Dropdown label="Verified" all="All" allCount={inStage.length} selected={verifyF} onChange={setVerifyF}
+          options={[...Object.entries(VERDICTS).map(([k, v]) => ({ key: k, label: v.label, count: f.verify[k] || 0 })), { key: "unchecked", label: "Not checked yet", count: f.verify.unchecked || 0 }]} />
         <Dropdown label="Contact info" all="Any" allCount={inStage.length} single selected={contactF} onChange={setContactF}
           options={[{ key: "phone", label: "Has a phone", count: f.contact.phone }, { key: "email", label: "Has an email", count: f.contact.email }, { key: "both", label: "Has phone and email", count: f.contact.both }, { key: "any", label: "Has phone or email", count: f.contact.any }, { key: "none", label: "No contact info", count: f.contact.none }]} />
         <Dropdown label="Sub-status" all="All" allCount={inStage.length} selected={subF} onChange={setSubF}
@@ -739,7 +772,7 @@ The lead stays open in the pipeline — you're just telling Godzilla a human has
         {/* Benjy 12/2/26: search sits after the last filter (State), where it is easier to spot */}
         <Input placeholder="Search company, market, owner, city, notes…" aria-label="Search the pipeline" value={search} onChange={(e) => setSearch(e.target.value)} className="h-8 w-72 border-gray-400 text-xs" />
         {anyFilter && (
-          <button type="button" onClick={() => { setModeF(new Set()); setTypeF(new Set()); setRegionF(new Set()); setOwnerF(new Set()); setStateF(""); setSubF(new Set()); setContactF(new Set()); setTierF(new Set()); setIndustry(""); setOriginF(""); }}
+          <button type="button" onClick={() => { setModeF(new Set()); setTypeF(new Set()); setRegionF(new Set()); setOwnerF(new Set()); setStateF(""); setSubF(new Set()); setContactF(new Set()); setTierF(new Set()); setVerifyF(new Set()); setIndustry(""); setOriginF(""); }}
             className="text-xs text-gray-500 hover:text-gray-800 hover:underline">Clear all</button>
         )}
         <span className="ml-auto inline-flex overflow-hidden rounded-md border border-gray-300 text-xs" title="Summary shows Company, Owner, Sub-status, Follow-up, Actions. Full shows every column.">
@@ -808,6 +841,7 @@ The lead stays open in the pipeline — you're just telling Godzilla a human has
                         {l.asi && <span className="ml-1.5 rounded bg-violet-100 px-1 text-[10px] font-semibold text-violet-800" title="ASI account: Denise handles it">ASI</span>}
                         {l.tier && <span className={`ml-1.5 rounded px-1 text-[10px] font-semibold ${l.tier === 1 ? "bg-emerald-100 text-emerald-800" : l.tier === 2 ? "bg-sky-100 text-sky-800" : "bg-gray-100 text-gray-600"}`} title="Account tier">T{l.tier}</span>}
                         {(() => { const fb = fitBadge(l.profileFit); return fb ? <span className={`ml-1.5 rounded px-1 text-[10px] font-semibold ${fb[1]}`} title="From the Company profile research">{fb[0]}</span> : null; })()}
+                        {(() => { const vb = verdictBadge(l.verifyVerdict); return vb ? <span className={`ml-1.5 rounded px-1 text-[10px] font-semibold ${vb.cls}`} title={vb.hint}>{vb.label}</span> : null; })()}
                         {/inc\s*5/i.test(l.tags || "") && <span className="ml-1.5 rounded bg-indigo-100 px-1 text-[10px] font-semibold text-indigo-800" title="Inc. 5000 honoree">Inc 5000</span>}
                         {isNewLead(l) && (l as any).source !== "customer_list" && <span className="ml-1.5 rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800" title={`Added ${fmtDay(l.createdAt!)}. New for 7 days: get a number on it.`}>New</span>}
                         {(() => { const d = dueState(l); if (!d || !l.followUpAt) return l.endMarket ? <span className="block text-xs text-gray-400">{l.endMarket}</span> : null;
@@ -1149,6 +1183,8 @@ The lead stays open in the pipeline — you're just telling Godzilla a human has
                         <AccountSummary l={l} onUpdate={(patchv) => setLeads((p) => p.map((x) => x.id === l.id ? { ...x, ...patchv } : x))} />
                         {/* Company profile (Simon 12/7/26): web research on the brand. */}
                         <CompanyProfile leadId={l.id} onFit={(fit) => setLeads((p) => p.map((x) => x.id === l.id ? { ...x, profileFit: fit, profileStatus: "done" } : x))} />
+                        {/* Free verification (Simon 12/7/26): website, email domain, FDA, NIH labels, Sunbiz link. */}
+                        <LeadVerify leadId={l.id} onChange={(patchv) => setLeads((p) => p.map((x) => x.id === l.id ? { ...x, ...patchv } : x))} />
                         <div className="sm:col-span-3">
                           <label className="block text-xs font-medium text-gray-500 mb-1">Notes <span className="font-normal text-gray-400">— each note is saved with your name and time; type @ to tag someone</span></label>
                           {/* Do NOT refetch the list here. Saving a note stamps

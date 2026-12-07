@@ -321,7 +321,12 @@ model Lead {
   profileSources       String?   // JSON [{title,url}]
   profileStatus        String?   // queued | done | failed
   profileAt            DateTime?
-  outreachTo      String?   // email the current in-progress sequence is aimed at
+  // Free verification (Simon 12/7/26): website, name, email domain, FDA recalls, NIH labels.
+  // No AI, no paid sources. verifyData = JSON (checks, sources, proposals) from lib/lead-verify.
+  verifyVerdict        String?   // verified | partially_verified | needs_review | dead_website | could_not_verify
+  verifyAt             DateTime?
+  verifyData           String?
+  outreachTo     String?   // email the current in-progress sequence is aimed at
   outreachStatus  String?   // null | intro_sent | followup_1 | replied | not_interested | unsubscribed | done
   outreachNextAt  DateTime? // clock for the next outbound action
   outreachConvId  String?   // Graph conversationId for the prospect thread (sent from the owner's mailbox)
