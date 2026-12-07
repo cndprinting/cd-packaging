@@ -88,7 +88,7 @@ export async function jobBilling(prisma: any, jobId: string) {
   const billTotal = r2(agreed + aa);
   const baseEstimate = estimate ? Number(estimate.original?.totalPrice ?? estimate.totalPrice) || 0 : 0;
   return {
-    job: { id: job.id, jobNumber: job.jobNumber, name: job.name, quantity: job.quantity, customerPO: job.customerPO, estimateNumber: job.estimateNumber, agreedPrice: agreed, aaCharges: aa, invoiceInstructions: job.invoiceInstructions || null,
+    job: { id: job.id, jobNumber: job.jobNumber, name: job.name, quantity: job.quantity, customerPO: job.customerPO, estimateNumber: job.estimateNumber, agreedPrice: agreed, aaCharges: aa, invoiceInstructions: stripRich(job.invoiceInstructions) || null,
       versions: (job.lineItems || []).filter((l: any) => l.quantity).map((l: any) => ({ description: l.description, quantity: l.quantity })) },
     estimate,
     lines,
@@ -96,4 +96,5 @@ export async function jobBilling(prisma: any, jobId: string) {
     // Billed vs the original estimate: change orders and AAs show up here.
     variance: estimate && baseEstimate ? r2(billTotal - baseEstimate) : null,
   };
-}
+}import { stripRich } from "@/lib/rich-text";
+

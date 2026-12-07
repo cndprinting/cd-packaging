@@ -19,6 +19,7 @@ import {
   DollarSign, Info, Plus, Send, CircleAlert, FileCheck, Copy, Paperclip,
 } from "lucide-react";
 import { AttachmentPanel } from "@/components/attachments/attachment-panel";
+import { RichTextBox } from "@/components/ui/rich-text-box";
 import { demoJobs, PRODUCT_TYPES } from "@/lib/demo-data";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -945,13 +946,7 @@ export default function JobDetailPage() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <textarea
-            defaultValue={job.generalNotes || ""}
-            placeholder="Critical info everyone on this job needs to see: deadlines, mask pin #s, customer quirks, quality warnings, cross-department coordination... Start a line with ** to print it in red, ## to print it large, **## for both."
-            rows={3}
-            className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
-            onBlur={(e) => updateJobField("generalNotes", e.target.value)}
-          />
+          <RichTextBox value={job.generalNotes || ""} label="General notes" rows={3} placeholder="Critical info everyone on this job needs to see: deadlines, mask pin #s, customer quirks, quality warnings, cross-department coordination... Select words and right-click to change size, style or color." className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500" onSave={(v) => updateJobField("generalNotes", v)} />
         </CardContent>
       </Card>
 
@@ -1445,13 +1440,7 @@ export default function JobDetailPage() {
             <CardTitle className="flex items-center gap-2 text-base"><FileCheck className="h-4 w-4" />Pre-Press Instructions</CardTitle>
           </CardHeader>
           <CardContent>
-            <textarea
-              defaultValue={job.prepressNotes || ""}
-              placeholder="Notes for Mike: proof rounds, structural design, plate requirements, trapping... Start a line with ** to print it in red, ## to print it large, **## for both."
-              rows={3}
-              className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
-              onBlur={(e) => updateJobField("prepressNotes", e.target.value)}
-            />
+            <RichTextBox value={job.prepressNotes || ""} label="Pre-press instructions" rows={3} placeholder="Notes for Mike: proof rounds, structural design, plate requirements, trapping... Select words and right-click to change size, style or color." className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500" onSave={(v) => updateJobField("prepressNotes", v)} />
           </CardContent>
         </Card>
       </div>
@@ -1598,13 +1587,7 @@ export default function JobDetailPage() {
 
           <div className="mt-4 pt-4 border-t border-gray-100">
             <SectionLabel>Press Notes</SectionLabel>
-            <textarea
-              defaultValue={job.pressNotes || ""}
-              placeholder="Press notes, special instructions... Start a line with ** to print it in red, ## to print it large, **## for both."
-              rows={3}
-              className="flex w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors resize-y"
-              onBlur={(e) => updateJobField("pressNotes", e.target.value)}
-            />
+            <RichTextBox value={job.pressNotes || ""} label="Press notes" rows={3} placeholder="Press notes, special instructions... Select words and right-click to change size, style or color." className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500" onSave={(v) => updateJobField("pressNotes", v)} />
           </div>
         </CardContent>
       </Card>
@@ -1620,13 +1603,7 @@ export default function JobDetailPage() {
           <BinderyLines jobId={jobId} />
           <div className="mt-4 pt-4 border-t border-gray-100">
             <SectionLabel>Bindery Instructions</SectionLabel>
-            <textarea
-              defaultValue={job.binderyNotes || ""}
-              rows={3}
-              placeholder="Special bindery instructions... Start a line with ** to print it in red, ## to print it large, **## for both."
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-              onBlur={(e) => updateJobField("binderyNotes", e.target.value)}
-            />
+            <RichTextBox value={job.binderyNotes || ""} label="Bindery instructions" rows={3} placeholder="Special bindery instructions... Select words and right-click to change size, style or color." className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" onSave={(v) => updateJobField("binderyNotes", v)} />
           </div>
         </CardContent>
       </Card>
@@ -1741,14 +1718,7 @@ export default function JobDetailPage() {
         </CardHeader>
         <CardContent>
           <SectionLabel>Invoicing Instructions <span className="font-normal normal-case text-gray-400">(prints on the ticket, like FileMaker)</span></SectionLabel>
-          <textarea
-            aria-label="Invoicing instructions"
-            defaultValue={job.invoiceInstructions || ""}
-            placeholder={"e.g. ADDRESS INVOICE TO: ...\nE-MAIL INVOICE TO: ..."}
-            rows={3}
-            className="mb-3 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
-            onBlur={(e) => updateJobField("invoiceInstructions", e.target.value)}
-          />
+          <RichTextBox value={job.invoiceInstructions || ""} label="Invoicing instructions" rows={3} placeholder={"e.g. ADDRESS INVOICE TO: ...\nE-MAIL INVOICE TO: ...\nSelect words and right-click to change size, style or color."} className="mb-3 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500" onSave={(v) => updateJobField("invoiceInstructions", v)} />
           <SectionLabel>Payment notes <span className="font-normal normal-case text-gray-400">(not printed)</span></SectionLabel>
           <textarea
             defaultValue={job.paymentNotes || ""}
@@ -1845,13 +1815,7 @@ export default function JobDetailPage() {
             </div>
             <div>
               <SectionLabel>Vendor Information</SectionLabel>
-              <textarea
-                defaultValue={job.vendorInfo || ""}
-                placeholder="Vendor notes, contact info... Start a line with ** to print it in red, ## to print it large, **## for both."
-                rows={6}
-                className="flex w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors resize-y"
-                onBlur={(e) => updateJobField("vendorInfo", e.target.value)}
-              />
+              <RichTextBox value={job.vendorInfo || ""} label="Vendor information" rows={6} placeholder="Vendor notes, contact info... Select words and right-click to change size, style or color." className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500" onSave={(v) => updateJobField("vendorInfo", v)} />
             </div>
           </div>
         </CardContent>

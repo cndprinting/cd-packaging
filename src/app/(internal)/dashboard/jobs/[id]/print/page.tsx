@@ -13,6 +13,8 @@ import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Loader2 } from "lucide-react";
 import { stockOut } from "@/lib/stock-out";
+import { parseLine, runStyle, hasRich } from "@/lib/rich-text";
+import { RichTextBox } from "@/components/ui/rich-text-box";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -43,7 +45,13 @@ const isBig = (l: string) => /^\s*(\*\*)?##/.test(l);
 function Lines({ text, min = 0, lineStyle, upper = true }: { text?: string | null; min?: number; lineStyle?: React.CSSProperties; upper?: boolean }) {
   const lines = String(text || "").split(/\r?\n/);
   while (lines.length < min) lines.push("");
-  return <>{lines.map((l, i) => <div key={i} style={{ borderBottom: "1px dotted #333", minHeight: 17, fontWeight: 700, fontSize: 12, paddingLeft: 2, whiteSpace: "pre-wrap", wordBreak: "break-word", textTransform: upper ? "uppercase" : undefined, color: isRed(l) ? "#d00000" : undefined, ...lineStyle, ...(isBig(l) ? { fontSize: 17, minHeight: 23 } : {}) }}>{l.replace(MARK, "")}</div>)}</>;
+  return <>{lines.map((l, i) => <div key={i} style={{ borderBottom: "1px dotted #333", minHeight: 17, fontWeight: 700, fontSize: 12, paddingLeft: 2, whiteSpace: "pre-wrap", wordBreak: "break-word", textTransform: upper ? "uppercase" : undefined, color: isRed(l) ? "#d00000" : undefined, ...lineStyle, ...(isBig(l) ? { fontSize: 17, minHeight: 23 } : {}) }}><Rich text={l.replace(MARK, "")} /></div>)}</>;
+}
+// Words formatted in the ticket box (Carrie 12/7/26): size, bold/italic/underline, color.
+function Rich({ text }: { text?: string | null }) {
+  const t = String(text ?? "");
+  if (!hasRich(t)) return <>{t}</>;
+  return <>{parseLine(t).map((r, i) => <span key={i} style={runStyle(r)}>{r.text}</span>)}</>;
 }
 const red = (t: any) => ({ ...(isRed(String(t || "")) ? { color: "#d00000" } : {}), ...(isBig(String(t || "")) ? { fontSize: 16 } : {}) });
 
@@ -97,7 +105,7 @@ export default function PrintJobTicketPage() {
     } catch { setStatus("That change did not save. Check your connection and try again."); }
   };
   const edStyle: React.CSSProperties = { width: "100%", boxSizing: "border-box", font: "inherit", fontWeight: 700, background: "#fff7c2", border: "1px solid #c99700", borderRadius: 2, padding: "0 2px", margin: 0, minHeight: 15, color: "#000", textTransform: "none" };
-  type XO = { kind?: "text" | "int" | "date" | "area"; rows?: number; raw?: any; style?: React.CSSProperties; onSave?: (v: string) => void; label?: string };
+  type XO = { kind?: "text" | "int" | "date" | "area"; rows?: number; raw?: any; style?: React.CSSProperties; onSave?: (v: string) => void; label?: string; rich?: boolean };
   /** In edit mode an input for this field; otherwise what the ticket prints. */
   const X = (field: string, shown: React.ReactNode, o: XO = {}): React.ReactNode => {
     if (!edit) return shown;
@@ -105,7 +113,8 @@ export default function PrintJobTicketPage() {
     const val = o.kind === "date" ? (raw ? new Date(raw).toISOString().slice(0, 10) : "") : raw == null ? "" : String(raw);
     const done = (v: string) => { if (v === val) return; if (o.onSave) o.onSave(v); else save({ [field]: o.kind === "int" ? v.replace(/[^0-9]/g, "") : v }); };
     const label = o.label || field;
-    if (o.kind === "area") return <textarea key={`${field}:${val}`} className="ed" defaultValue={val} rows={o.rows || Math.max(3, val.split("\n").length)} aria-label={label} style={{ ...edStyle, resize: "vertical", display: "block", whiteSpace: "pre-wrap", ...o.style }} onBlur={(e) => done(e.target.value)} />;
+    // Ticket boxes take formatting: select words, right-click, size / style / color (Carrie 12/7/26).
+    if (o.kind === "area" || o.rich) return <RichTextBox key={field} value={val} onSave={done} singleLine={o.kind !== "area"} rows={o.kind === "area" ? o.rows || Math.max(3, val.split("\n").length) : 1} label={label} className="ed" style={{ ...edStyle, display: "block", ...o.style }} />;
     return <input key={`${field}:${val}`} className="ed" type={o.kind === "date" ? "date" : "text"} inputMode={o.kind === "int" ? "numeric" : undefined} defaultValue={val} aria-label={label} style={{ ...edStyle, ...o.style }} onBlur={(e) => done(e.target.value)} />;
   };
   /** In edit mode a box or radio becomes clickable. */
@@ -235,7 +244,7 @@ export default function PrintJobTicketPage() {
                 <td>{X("fin", "", { raw: size(job.finishedWidth, job.finishedHeight), label: "Finished size, width X height", onSave: (v) => { const n = nums(v); save({ finishedWidth: n[0] ?? "", finishedHeight: n[1] ?? "" }); } })}</td>
                 <td>{X("inkFront", "", { label: "Ink" })}</td><td style={{ background: "#fff" }} />
               </> : <>
-              <td style={{ textAlign: "center" }}>{r ? num(r.qty) : ""}</td><td style={{ whiteSpace: "normal", height: "auto", wordBreak: "break-word", ...red(r?.desc) }}>{r?.desc || ""}</td>
+              <td style={{ textAlign: "center" }}>{r ? num(r.qty) : ""}</td><td style={{ whiteSpace: "normal", height: "auto", wordBreak: "break-word", ...red(r?.desc) }}><Rich text={r?.desc} /></td>
               <td style={{ textAlign: "center" }}>{r?.flat || "x"}</td><td style={{ textAlign: "center" }}>{r?.fin || "X"}</td>
               <td>{r?.ink || <span style={{ fontWeight: 400 }}>&nbsp;&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;-</span>}</td><td style={{ background: "#fff" }} />
               </>}
@@ -279,10 +288,10 @@ export default function PrintJobTicketPage() {
                 <td style={{ textAlign: "center" }}>{k === 0 ? X(`stock-size-${i}`, s?.size || "", { raw: stockBase()[i]?.size || "", label: `Stock ${i + 1} size`, onSave: (v) => saveStock(i, "size", v) }) : ""}</td>
                 <td style={{ textAlign: "center" }}>{k === 0 ? X(`stock-qty-${i}`, num(s?.qty), { raw: stockBase()[i]?.qty || "", label: `Stock ${i + 1} quantity`, onSave: (v) => saveStock(i, "qty", v) }) : ""}</td>
                 <td style={{ whiteSpace: "normal", height: "auto", wordBreak: "break-word", ...red(k === 0 ? s?.description : s?.detail) }}>{k === 0
-                  ? X(`stock-desc-${i}`, s?.description || "", { raw: stockBase()[i]?.description || "", label: `Stock ${i + 1} description`, onSave: (v) => saveStock(i, "description", v) })
-                  : X(`stock-detail-${i}`, s?.detail || "", { raw: stockBase()[i]?.detail || "", label: `Stock ${i + 1} second line`, onSave: (v) => saveStock(i, "detail", v) })}</td>
+                  ? X(`stock-desc-${i}`, <Rich text={s?.description} />, { rich: true, raw: stockBase()[i]?.description || "", label: `Stock ${i + 1} description`, onSave: (v) => saveStock(i, "description", v) })
+                  : X(`stock-detail-${i}`, <Rich text={s?.detail} />, { rich: true, raw: stockBase()[i]?.detail || "", label: `Stock ${i + 1} second line`, onSave: (v) => saveStock(i, "detail", v) })}</td>
                 <td style={{ background: "#ececec", fontSize: 10, fontWeight: 400, borderBottom: k === 1 ? "2px solid #fff" : undefined }}>{i < 4 ? (k === 0 ? "Date:" : "Time:") : ""}</td>
-                {row === 0 && <td rowSpan={stock.length * 2} style={{ borderLeft: "1px solid #ccc", whiteSpace: "normal", verticalAlign: "top", fontSize: 11, padding: "2px 4px" }}>{edit && X("vendorInfo", "", { kind: "area", rows: 3, style: { fontSize: 11, marginBottom: 3 }, label: "Vendor information" })}{(edit ? vendor.slice(job.vendorInfo ? 1 : 0) : vendor).join("\n").split(/\r?\n/).map((l, x) => <div key={x} style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", ...red(l) }}>{l}</div>)}</td>}
+                {row === 0 && <td rowSpan={stock.length * 2} style={{ borderLeft: "1px solid #ccc", whiteSpace: "normal", verticalAlign: "top", fontSize: 11, padding: "2px 4px" }}>{edit && X("vendorInfo", "", { kind: "area", rows: 3, style: { fontSize: 11, marginBottom: 3 }, label: "Vendor information" })}{(edit ? vendor.slice(job.vendorInfo ? 1 : 0) : vendor).join("\n").split(/\r?\n/).map((l, x) => <div key={x} style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", ...red(l) }}><Rich text={l} /></div>)}</td>}
               </tr>
             );
           }))}
@@ -312,7 +321,7 @@ export default function PrintJobTicketPage() {
               <td style={{ textAlign: "center" }}>{r?.numberUp || ""}</td><td style={{ textAlign: "center" }}>{r ? xx(r.inkSpec) : ""}</td>
               <td style={{ textAlign: "center" }}>{r ? num(r.firstPassCount) : ""}</td><td style={{ textAlign: "center" }}>{r ? num(r.finalPressCount) : ""}</td><td style={{ textAlign: "center" }}>{r?.pressmanInitials || ""}</td>
               </>}
-              <td style={{ border: 0, paddingLeft: 8, fontWeight: 400 }}>{BINDERY[i] && (() => { const [k, l, c] = BINDERY[i]; return <span style={{ display: "flex", alignItems: "center" }}><span className={`box${c ? tc : ""}`} {...(c ? tog(c) : {})}>{bOn(k, c) ? "X" : ""}</span><span style={{ width: 46, fontSize: 11.5 }}>{l}</span><span style={{ flex: 1, borderBottom: "1px solid #000", fontWeight: 700, fontSize: 10, textDecoration: bv[k] && !edit ? "underline" : undefined, whiteSpace: "normal", wordBreak: "break-word", lineHeight: 1.1, ...red(bv[k]) }}>{X(`bind-${k}`, bv[k] || "", { raw: (job.binderyValues || {})[k] || (k === "other" ? bv.other || "" : ""), label: `${l} instructions`, onSave: (v) => saveBind(k, v) })}</span></span>; })()}</td>
+              <td style={{ border: 0, paddingLeft: 8, fontWeight: 400 }}>{BINDERY[i] && (() => { const [k, l, c] = BINDERY[i]; return <span style={{ display: "flex", alignItems: "center" }}><span className={`box${c ? tc : ""}`} {...(c ? tog(c) : {})}>{bOn(k, c) ? "X" : ""}</span><span style={{ width: 46, fontSize: 11.5 }}>{l}</span><span style={{ flex: 1, borderBottom: "1px solid #000", fontWeight: 700, fontSize: 10, textDecoration: bv[k] && !edit ? "underline" : undefined, whiteSpace: "normal", wordBreak: "break-word", lineHeight: 1.1, ...red(bv[k]) }}>{X(`bind-${k}`, <Rich text={bv[k]} />, { rich: true, raw: (job.binderyValues || {})[k] || (k === "other" ? bv.other || "" : ""), label: `${l} instructions`, onSave: (v) => saveBind(k, v) })}</span></span>; })()}</td>
             </tr>
           ))}
         </tbody>

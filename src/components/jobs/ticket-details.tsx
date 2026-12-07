@@ -5,6 +5,7 @@
 // on the ticket: Customer # / Rep job # / due TIME / partials in the header,
 // the Proofs + MAILS box, the Size / Quantity / Stock rows, the samples count,
 // and the text on each bindery line ("Wrap: 100'S").
+import { RichTextBox } from "@/components/ui/rich-text-box";
 import { useEffect, useState } from "react";
 import { Plus, X } from "lucide-react";
 
@@ -82,14 +83,14 @@ export function TicketDetails({ jobId }: { jobId: string }) {
             <div key={i} className="grid grid-cols-12 gap-2">
               <input aria-label="Stock size" value={r.size} onChange={(e) => editStock(i, "size", e.target.value)} onBlur={() => putStock(stock)} placeholder="23 X 29" className={`col-span-3 sm:col-span-2 ${inp}`} />
               <input aria-label="Stock quantity" value={r.qty} onChange={(e) => editStock(i, "qty", e.target.value)} onBlur={() => putStock(stock)} placeholder="20,875" className={`col-span-3 sm:col-span-2 ${inp}`} />
-              <input aria-label="Stock description" value={r.description} onChange={(e) => editStock(i, "description", e.target.value)} onBlur={() => putStock(stock)} placeholder="80# MACGREGOR GLOSS COVER" className={`col-span-6 sm:col-span-4 ${inp}`} />
+              <div className="col-span-6 sm:col-span-4"><RichTextBox singleLine label="Stock description" value={r.description} onSave={(v) => putStock(stock.map((x, k) => (k === i ? { ...x, description: v } : x)))} placeholder="80# MACGREGOR GLOSS COVER" placeholderAt="left-2 top-1.5 right-2" className={`${inp.replace("h-9", "min-h-9")} py-1.5`} /></div>
               <input aria-label="Number out of the parent sheet" title="# out of the parent sheet. Blank = worked out from the sheet size and the running size." value={r.out || ""} onChange={(e) => editStock(i, "out", e.target.value)} onBlur={() => putStock(stock)} placeholder={sheetsOut(r.size, j.runningSize) ? `${sheetsOut(r.size, j.runningSize)} out` : "# out"} className={`col-span-3 sm:col-span-1 ${inp}`} />
-              <input aria-label="Second line" value={r.detail} onChange={(e) => editStock(i, "detail", e.target.value)} onBlur={() => putStock(stock)} placeholder="$184.70 /M or vendor + item #" className={`col-span-8 sm:col-span-2 ${inp}`} />
+              <div className="col-span-8 sm:col-span-2"><RichTextBox singleLine label="Second line" value={r.detail} onSave={(v) => putStock(stock.map((x, k) => (k === i ? { ...x, detail: v } : x)))} placeholder="$184.70 /M or vendor + item #" placeholderAt="left-2 top-1.5 right-2" className={`${inp.replace("h-9", "min-h-9")} py-1.5`} /></div>
               <button type="button" aria-label="Remove stock row" onClick={() => putStock(stock.filter((_, x) => x !== i))} className="col-span-1 flex items-center justify-center text-gray-400 hover:text-red-600"><X className="h-4 w-4" /></button>
             </div>
           ))}
         </div>
-        <p className="mt-1 text-xs text-gray-400">Use the rows for notes too, like FileMaker. Start a line with ** to print it in red. Add a row for boxes or anything else pulled or bought for the job (e.g. 15 x 12 x 10&quot; | 77 | 32 ECT corrugated boxes | ULINE S-20464).</p>
+        <p className="mt-1 text-xs text-gray-400">Use the rows for notes too, like FileMaker. Select words and right-click to change size, style or color. Add a row for boxes or anything else pulled or bought for the job (e.g. 15 x 12 x 10&quot; | 77 | 32 ECT corrugated boxes | ULINE S-20464).</p>
       </div>
     </div>
   );

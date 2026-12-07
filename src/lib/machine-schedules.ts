@@ -2,6 +2,7 @@
 // the die cutter and gluer for letterpress jobs, the production checkboxes, and
 // the job status. Plating is his nightly hand pick of what prints tomorrow.
 // He sets the order; the floor gets a printout (no screens at the machines yet).
+import { stripRich } from "@/lib/rich-text";
 import { JOBS_LIVE_SINCE } from "@/lib/press-gate";
 
 type Kind = "press" | "diecutter" | "gluer" | "task" | "status" | "plating";
@@ -89,7 +90,7 @@ export async function machineSchedules(prisma: any, codes?: string[], opts: { pl
   const shape = (j: any, placed: boolean, code?: string) => ({
     id: j.id, jobNumber: j.jobNumber, name: j.name, quantity: j.quantity, dueDate: j.dueDate, status: j.status, priority: j.priority,
     customer: j.order?.company?.name || "", inks: [j.inkFront, j.inkBack].filter(Boolean).join(" / ") || null, foils: j.foils || null,
-    dieNumber: j.dieNumber || null, routeStatus: j.routeStatus || null, notes: [j.routeNote, j.generalNotes].filter(Boolean).join(" · ") || null, placed,
+    dieNumber: j.dieNumber || null, routeStatus: j.routeStatus || null, notes: [j.routeNote, stripRich(j.generalNotes)].filter(Boolean).join(" · ") || null, placed,
     press: j.pressAssignment || null, plate: picked.has(j.id),
     // Operator card (Benjy 12/1/26): run day, impressions (qty / # up), sheet, paper, gluer + glue date.
     runDate: code ? dayOf(code, j.id) : null,
