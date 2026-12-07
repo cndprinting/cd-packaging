@@ -305,6 +305,19 @@ model Lead {
   summary         String?
   summaryAt       DateTime?
   summaryNotes    Int?      // how many notes it covered
+  // Company profile (Simon 12/7/26): researched on the web when a lead is imported.
+  // Is it a packaging fit for C&D, what to pitch, where they make it, where HQ is,
+  // related companies. Phone numbers are never filled in (reps find the right one).
+  profileFit           String?   // good | maybe | poor
+  profileFitWhy        String?
+  profilePitch         String?   // packaging they likely need / how to approach
+  profileManufacturing String?
+  profileHq            String?
+  profileAffiliates    String?
+  profileSummary       String?
+  profileSources       String?   // JSON [{title,url}]
+  profileStatus        String?   // queued | done | failed
+  profileAt            DateTime?
   outreachTo      String?   // email the current in-progress sequence is aimed at
   outreachStatus  String?   // null | intro_sent | followup_1 | replied | not_interested | unsubscribed | done
   outreachNextAt  DateTime? // clock for the next outbound action
