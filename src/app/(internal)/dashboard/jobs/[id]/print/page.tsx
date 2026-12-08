@@ -156,6 +156,19 @@ export default function PrintJobTicketPage() {
     save({ stockLines: rows });
   };
   const saveBind = (k: string, v: string) => save({ binderyValues: { ...(job.binderyValues || {}), [k]: v } });
+  // Versions (A, B...) edited on the ticket too (Carrie 12/8/26: a reorder with two names had
+  // its quantity, description and ink locked here).
+  const saveLine = async (id: string, patch: Record<string, unknown>) => {
+    setJob((j: any) => ({ ...j, lineItems: (j.lineItems || []).map((x: any) => (x.id === id ? { ...x, ...patch } : x)) }));
+    setStatus("Saving...");
+    try {
+      for (const [field, value] of Object.entries(patch)) {
+        const r = await fetch(`/api/jobs/${jobId}/lines`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "lineItem", itemId: id, field, value }) });
+        if (!r.ok) { setStatus("That change did not save. Check your connection and try again."); return; }
+      }
+      setStatus("Saved");
+    } catch { setStatus("That change did not save. Check your connection and try again."); }
+  };
   const cod = job.paymentTerms === "cod";
   const ink = (f: any, b: any, v: any) => (/\d\s*\/\s*\d/.test(String(f || "")) && !b ? `${f}${v ? ` -${v}` : ""}` : f || b || v ? `${f || ""} / ${b || ""}${v ? ` -${v}` : ""}` : "");
   // Job description rows
@@ -269,7 +282,17 @@ export default function PrintJobTicketPage() {
                 <td>{X("flat", "", { raw: size(job.flatSizeWidth, job.flatSizeHeight), label: "Flat size, width X height", onSave: (v) => { const n = nums(v); save({ flatSizeWidth: n[0] ?? "", flatSizeHeight: n[1] ?? "" }); } })}</td>
                 <td>{X("fin", "", { raw: size(job.finishedWidth, job.finishedHeight), label: "Finished size, width X height", onSave: (v) => { const n = nums(v); save({ finishedWidth: n[0] ?? "", finishedHeight: n[1] ?? "" }); } })}</td>
                 <td>{X("inkFront", "", { label: "Ink" })}</td><td style={{ background: "#fff" }} />
-              </> : <>
+              </> : edit && hasLines && i < job.lineItems.length ? (() => {
+                const li = job.lineItems[i];
+                const v = `version ${String.fromCharCode(65 + (i % 26))}`;
+                return <>
+                  <td style={{ textAlign: "center" }}>{X(`li${i}-qty`, "", { kind: "int", raw: li.quantity ?? "", label: `Quantity, ${v}`, onSave: (x) => { const n = parseInt(x.replace(/[^0-9]/g, ""), 10); if (Number.isFinite(n)) saveLine(li.id, { quantity: n }); } })}</td>
+                  <td style={{ whiteSpace: "normal", height: "auto" }}>{X(`li${i}-desc`, "", { raw: li.description || "", label: `Description, ${v}`, onSave: (x) => saveLine(li.id, { description: x.trim() }) })}</td>
+                  <td>{X(`li${i}-flat`, "", { raw: li.flatSize || "", label: `Flat size, ${v}`, onSave: (x) => saveLine(li.id, { flatSize: x.trim() }) })}</td>
+                  <td>{X(`li${i}-fin`, "", { raw: size(li.finishedWidth, li.finishedHeight), label: `Finished size, ${v}`, onSave: (x) => { const n = nums(x); saveLine(li.id, { finishedWidth: n[0] ?? null, finishedHeight: n[1] ?? null }); } })}</td>
+                  <td>{X(`li${i}-ink`, "", { raw: li.inkSpec || r?.ink || "", label: `Ink, ${v}`, onSave: (x) => saveLine(li.id, { inkSpec: x.trim() }) })}</td><td style={{ background: "#fff" }} />
+                </>;
+              })() : <>
               <td style={{ textAlign: "center" }}>{r ? (own(i) ? F("quantity", num(r.qty)) : num(r.qty)) : ""}</td><td style={{ whiteSpace: "normal", height: "auto", wordBreak: "break-word", ...red(r?.desc) }}><Rich text={own(i) ? lookFor(tf.description, r?.desc || "") : r?.desc} /></td>
               <td style={{ textAlign: "center" }}>{r?.flat ? (own(i) ? F("flat", r.flat) : r.flat) : "x"}</td><td style={{ textAlign: "center" }}>{r?.fin ? (own(i) ? F("fin", r.fin) : r.fin) : "X"}</td>
               <td>{r?.ink ? (own(i) ? F("inkFront", r.ink) : r.ink) : <span style={{ fontWeight: 400 }}>&nbsp;&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;-</span>}</td><td style={{ background: "#fff" }} />
@@ -442,7 +465,7 @@ export default function PrintJobTicketPage() {
 
       {edit && <div className="noprint" style={{ background: "#fff7c2", border: "1px solid #c99700", borderRadius: 6, padding: "6px 10px", marginBottom: 8, fontSize: 12.5 }}>
         <b>Editing.</b> Type in any yellow box, or click a round or square box to check it. Each change saves when you click out of the box. {status && <b role="status" style={{ color: /did not save|already exists|can't/i.test(status) ? "#b00000" : "#15803d" }}>{status}</b>}
-        {(hasLines || hasRuns) && <div style={{ marginTop: 2, color: "#444" }}>{hasLines && hasRuns ? "Version rows and press runs" : hasLines ? "Version rows" : "Press runs"} are changed on the job page. Customer address and phone are changed on the customer.</div>}
+        {hasRuns && <div style={{ marginTop: 2, color: "#444" }}>Press runs are changed on the job page. Customer address and phone are changed on the customer.</div>}
       </div>}
       {Array.from({ length: edit ? 1 : copies }, (_, n) => <div key={n} ref={n === 0 ? sheetRef : undefined} style={n < (edit ? 1 : copies) - 1 ? { breakAfter: "page", pageBreakAfter: "always" } : undefined}>{sheet}</div>)}
 

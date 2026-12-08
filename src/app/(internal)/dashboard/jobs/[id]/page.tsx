@@ -380,6 +380,8 @@ export default function JobDetailPage() {
             estimatedCost: j.estimatedCost || 0,
             fmHistory: j.source === "filemaker" && j.status === "INVOICED",
             fmEntered: j.enteredDate || null,
+            // Versions were dropped here, so saved lines never showed on the page (Carrie 12/8/26).
+            lineItems: Array.isArray(j.lineItems) ? j.lineItems : [],
           } as any;
           setJob(formatted);
           if (data.quoteRequest) setQuoteRequest(data.quoteRequest);
@@ -1015,7 +1017,19 @@ export default function JobDetailPage() {
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <SectionLabel>Quantity</SectionLabel>
-                <p className="text-sm font-medium text-gray-900">{formatNumber(job.quantity)}</p>
+                {/* Typed right here (Carrie 12/8/26: change the qty on a reorder). */}
+                <Input
+                  key={`qty-${job.quantity}`}
+                  aria-label="Quantity"
+                  inputMode="numeric"
+                  defaultValue={job.quantity ? String(job.quantity) : ""}
+                  className="max-w-[160px]"
+                  onBlur={(e) => {
+                    const n = parseInt(e.target.value.replace(/[,\s]/g, ""), 10);
+                    if (!Number.isFinite(n) || n <= 0) { e.target.value = job.quantity ? String(job.quantity) : ""; return; }
+                    if (n !== job.quantity) updateJobField("quantity", n);
+                  }}
+                />
               </div>
               {(job as any).quotedPrice > 0 && (
                 <div>
@@ -1084,11 +1098,14 @@ export default function JobDetailPage() {
 
             <div>
               <SectionLabel>Job Description</SectionLabel>
-              <Input
+              {/* Several lines allowed: FileMaker descriptions like "EA OF 2 NAMES / names" (Carrie 12/8/26). */}
+              <textarea
                 key={`desc-${job.description || ""}`}
                 aria-label="Job description"
+                rows={Math.min(6, Math.max(2, (job.description || "").split("\n").length))}
                 defaultValue={job.description || ""}
                 placeholder="Name of the piece, e.g. Poster"
+                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
                 onBlur={(e) => { const v = e.target.value.trim(); if (v !== (job.description || "")) updateJobField("description", v || null); }}
               />
             </div>
@@ -1160,60 +1177,72 @@ export default function JobDetailPage() {
                   }
                 }}>+ Add Row</Button>
               </div>
-              <div className="bg-gray-50 rounded-lg overflow-hidden border overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead><tr className="bg-gray-100"><th className="p-2 text-left font-medium">Qty</th><th className="p-2 text-left font-medium">Description</th><th className="p-2 text-left font-medium">Flat Size</th><th className="p-2 text-left font-medium">Finished Size</th><th className="p-2 text-left font-medium">Ink Spec</th><th className="p-2 w-8"></th></tr></thead>
-                  <tbody>
+              {/* One block per version, two rows of boxes, so it fits this half-width card (Carrie 12/8/26). */}
+              <div className="space-y-2">
                     {((job as any).lineItems && (job as any).lineItems.length > 0) ? (
                       (job as any).lineItems.map((li: any, i: number) => {
-                        // Click-to-edit cell: prompts for a new value, PATCHes, reloads.
-                        // Keeps markup tiny without rebuilding the whole table into a form.
-                        const editCell = async (field: string, label: string, current: any) => {
-                          const next = prompt(`${label}:`, String(current ?? ""));
-                          if (next === null) return;
-                          const res = await fetch(`/api/jobs/${jobId}/lines`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "lineItem", itemId: li.id, field, value: next }) });
-                          if (res.ok) {
-                            const lr = await fetch(`/api/jobs/${jobId}/lines`);
-                            const ld = await lr.json();
-                            if (ld.lineItems) setJob((prev: any) => prev ? { ...prev, lineItems: ld.lineItems } : prev);
-                          }
+                        // Boxes typed in place, saved when you leave the box (Carrie 12/8/26: the old
+                        // click-a-cell pop-ups could not be found).
+                        const saveLine = async (field: string, value: unknown) => {
+                          const res = await fetch(`/api/jobs/${jobId}/lines`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "lineItem", itemId: li.id, field, value }) });
+                          if (!res.ok) { flash("Couldn't save that change. Try again.", "error"); return; }
+                          const d = await res.json().catch(() => ({}));
+                          if (d.item) setJob((prev: any) => prev ? { ...prev, lineItems: prev.lineItems.map((x: any) => x.id === li.id ? { ...x, ...d.item } : x) } : prev);
+                          flash("Saved");
                         };
-                        const finSizeDisplay = li.finishedWidth ? `${li.finishedWidth}${li.finishedHeight ? ` x ${li.finishedHeight}` : ""}` : "—";
+                        const cellCls = "w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500";
+                        const lab = (t: string, box: React.ReactNode) => (
+                          <label className="block min-w-0"><span className="mb-0.5 block text-[11px] font-medium text-gray-500">{t}</span>{box}</label>
+                        );
+                        const text = (field: string, label: string, cur: any, extra = "") => (
+                          <input key={`${li.id}-${field}-${cur ?? ""}`} aria-label={`${label}, version ${i + 1}`} defaultValue={cur ?? ""} className={`${cellCls} ${extra}`}
+                            onBlur={(e) => { const v = e.target.value.trim(); if (v !== String(cur ?? "")) saveLine(field, v); }} />
+                        );
+                        const finSize = li.finishedWidth ? `${li.finishedWidth}${li.finishedHeight ? ` x ${li.finishedHeight}` : ""}` : "";
                         return (
-                          <tr key={li.id || i} className="border-t hover:bg-white">
-                            <td className="p-2 font-medium cursor-pointer" onClick={() => editCell("quantity", "Quantity", li.quantity)}>{li.quantity?.toLocaleString() || "—"}</td>
-                            <td className="p-2 cursor-pointer" onClick={() => editCell("description", "Description", li.description)}>{li.description || "—"}</td>
-                            <td className="p-2 cursor-pointer" onClick={() => editCell("flatSize", "Flat size (e.g. 11x17)", li.flatSize)}>{li.flatSize || "—"}</td>
-                            <td className="p-2 cursor-pointer" onClick={async () => {
-                              const next = prompt("Finished size (WxH, e.g. 8.5x11):", `${li.finishedWidth || ""}x${li.finishedHeight || ""}`);
-                              if (next === null) return;
-                              const [w, h] = next.split(/[xX]/).map(s => parseFloat(s.trim()));
-                              await fetch(`/api/jobs/${jobId}/lines`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "lineItem", itemId: li.id, field: "finishedWidth", value: isNaN(w) ? null : w }) });
-                              await fetch(`/api/jobs/${jobId}/lines`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "lineItem", itemId: li.id, field: "finishedHeight", value: isNaN(h) ? null : h }) });
-                              const lr = await fetch(`/api/jobs/${jobId}/lines`);
-                              const ld = await lr.json();
-                              if (ld.lineItems) setJob((prev: any) => prev ? { ...prev, lineItems: ld.lineItems } : prev);
-                            }}>{finSizeDisplay}</td>
-                            <td className="p-2 cursor-pointer" onClick={() => editCell("inkSpec", "Ink spec (e.g. 4/0 CMYK)", li.inkSpec)}>{li.inkSpec || "—"}</td>
-                            <td className="p-1 text-right">
-                              <button className="text-red-500 hover:text-red-700 text-xs" title="Delete line" onClick={async () => {
-                                if (!confirm("Delete this line item?")) return;
+                          <div key={li.id || i} className="rounded-lg border border-gray-200 bg-gray-50 p-2.5">
+                            <div className="mb-1.5 flex items-center justify-between">
+                              <span className="text-xs font-semibold text-gray-700">Version {String.fromCharCode(65 + (i % 26))}</span>
+                              <button type="button" className="text-xs text-red-600 hover:underline" onClick={async () => {
+                                if (!confirm(`Delete version ${String.fromCharCode(65 + (i % 26))}${li.description ? ` (${li.description})` : ""}?`)) return;
                                 await fetch(`/api/jobs/${jobId}/lines`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "lineItem", itemId: li.id }) });
                                 const lr = await fetch(`/api/jobs/${jobId}/lines`);
                                 const ld = await lr.json();
                                 if (ld.lineItems) setJob((prev: any) => prev ? { ...prev, lineItems: ld.lineItems } : prev);
-                              }}>✕</button>
-                            </td>
-                          </tr>
+                              }}>Delete</button>
+                            </div>
+                            <div className="grid grid-cols-[6rem_1fr] gap-2">
+                              {lab("Qty", (
+                                <input key={`${li.id}-qty-${li.quantity ?? ""}`} aria-label={`Quantity, version ${i + 1}`} inputMode="numeric" defaultValue={li.quantity ?? ""} className={`${cellCls} font-medium`}
+                                  onBlur={(e) => {
+                                    const n = parseInt(e.target.value.replace(/[,\s]/g, ""), 10);
+                                    if (!Number.isFinite(n) || n < 0) { e.target.value = li.quantity ?? ""; return; }
+                                    if (n !== li.quantity) saveLine("quantity", n);
+                                  }} />
+                              ))}
+                              {lab("Description", text("description", "Description", li.description))}
+                            </div>
+                            <div className="mt-2 grid grid-cols-[1fr_1fr_1.5fr] gap-2">
+                              {lab("Flat size", text("flatSize", "Flat size", li.flatSize))}
+                              {lab("Finished size", (
+                                <input key={`${li.id}-fin-${finSize}`} aria-label={`Finished size, version ${i + 1}`} defaultValue={finSize} placeholder="8.5 x 11" className={cellCls}
+                                  onBlur={async (e) => {
+                                    if (e.target.value.trim() === finSize) return;
+                                    const [w, h] = e.target.value.split(/[xX]/).map((s) => parseFloat(s.trim()));
+                                    await saveLine("finishedWidth", isNaN(w) ? null : w);
+                                    await saveLine("finishedHeight", isNaN(h) ? null : h);
+                                  }} />
+                              ))}
+                              {lab("Ink", text("inkSpec", "Ink spec", li.inkSpec))}
+                            </div>
+                          </div>
                         );
                       })
                     ) : (
-                      <tr className="border-t"><td className="p-2 font-medium">{job.quantity?.toLocaleString()}</td><td className="p-2">{job.description || "—"}</td><td className="p-2">{job.flatSizeWidth && job.flatSizeHeight ? `${job.flatSizeWidth}x${job.flatSizeHeight}` : "—"}</td><td className="p-2">{job.finishedWidth && job.finishedHeight ? `${job.finishedWidth} x ${job.finishedHeight}` : "—"}</td><td className="p-2">{job.inkFront || "—"}</td><td /></tr>
+                      <p className="rounded-lg border border-dashed border-gray-300 px-3 py-2 text-xs text-gray-500">No separate versions. The quantity, description and ink above are what print. Use + Add Row for a job with versions (names, kinds).</p>
                     )}
-                  </tbody>
-                </table>
               </div>
-              <p className="text-xs text-gray-400 mt-1">Click any cell to edit. Size and ink are per-version.</p>
+              <p className="text-xs text-gray-400 mt-1">Type in any box; it saves when you click out of it.</p>
             </div>
           </div>
         </CollapsibleCard>
