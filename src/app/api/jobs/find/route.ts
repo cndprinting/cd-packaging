@@ -71,23 +71,25 @@ const toNum = (s: string) => {
   return Number.isFinite(n) ? n : null;
 };
 
-export async function POST(req: NextRequest) {
-  const session = await getSession();
-  if (!session || session.role === "CUSTOMER" || session.role === "VENDOR") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const prisma = (await import("@/lib/prisma")).default;
-  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+const FROM = `
+    FROM "Job" j
+    JOIN "Order" o ON o.id = j."orderId"
+    LEFT JOIN "Company" c ON c.id = o."companyId"
+    LEFT JOIN "User" cs ON cs.id = j."csrId"
+    LEFT JOIN "User" sr ON sr.id = j."salesRepId"`;
+const wordsOf = (raw: string) => raw.replace(APOS, "").split(/[\s,;]+/).filter(Boolean);
 
-  const where: string[] = [];
-  const params: unknown[] = [];
+// Turns the filled boxes into SQL. Used for the search and, when nothing is found, box by box.
+function build(body: Record<string, unknown>, base: string[], baseParams: unknown[]) {
+  const where = [...base];
+  const params = [...baseParams];
   const add = (v: unknown) => { params.push(v); return `$${params.length}`; };
-
   for (const [k, places] of Object.entries(TEXT)) {
     const raw = typeof body[k] === "string" ? (body[k] as string).trim() : "";
     if (!raw) continue;
     // Each word must be found (FileMaker-style), in any of the box's places.
     // Commas separate words too ("500,occ,main").
-    const words = raw.replace(APOS, "").split(/[\s,;]+/).filter(Boolean);
-    for (const word of words.slice(0, 8)) {
+    for (const word of wordsOf(raw).slice(0, 8)) {
       const p = add(`%${esc(word)}%`);
       where.push(`(${places.map((s) => s.split("$P").join(p)).join(" OR ")})`);
     }
@@ -101,33 +103,95 @@ export async function POST(req: NextRequest) {
     const p = add(n);
     where.push(`(${places.map((s) => s.split("$N").join(p)).join(" OR ")})`);
   }
-  if (bad.length) return NextResponse.json({ error: `Numbers only in: ${bad.join(", ")}` }, { status: 400 });
   // "Cancelled tickets only" (Suzanne 12/4/26): works on its own or with other boxes.
   if (body.cancelled === "1") where.push(`j."archivedAt" IS NOT NULL`);
-  if (!where.length) return NextResponse.json({ error: "Fill in at least one box." }, { status: 400 });
+  return { where, params, bad, any: where.length > base.length };
+}
 
-  if (isLiveUser(session)) where.push(`j."isTest" = false`);
+// Typo help (Carrie 12/8/26 typed "ALL CILDREN"): customer names whose words start
+// with something close to each typed word.
+function dist(a: string, b: string) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+const close = (typed: string, word: string) => {
+  if (word.startsWith(typed)) return true;
+  const tol = typed.length <= 3 ? 0 : typed.length <= 6 ? 1 : 2;
+  // Compare against the start of the word, one letter shorter or longer too.
+  return tol > 0 && [-1, 0, 1].some((x) => dist(typed, word.slice(0, typed.length + x)) <= tol);
+};
+
+const LABEL: Record<string, string> = {
+  jobNumber: "Job #", customerPO: "Customer P.O.", estimate: "Estimate No.", contact: "Contact", customer: "Customer",
+  address: "Customer address / city / zip", title: "Job Title", csr: "CSR", salesperson: "Salesperson", vendor: "Vendor",
+  vendorDesc: "Vendor description", sheetSize: "Sheet Size", inkColors: "Ink Colors", width: "Width", length: "Length",
+  pages: "No. Pages", formSheet: "Form 1 Sheet Size", numberUp: "Form 1 No. Up", qty: "QTY", die: "DIE#", press: "Press",
+  item: "Item description", deliveryTo: "Delivery To", paper: "Paper", parentSize: "Parent size", drill: "Drill notes",
+  stitching: "Stitching", folding: "Folding notes", inserting: "Inserting", otherNotes: "Other notes",
+  prepress: "Pre-Press Instructions", shipTo: "Ship To Instructions", bindery: "Bindery Instructions", pressInstr: "PRESS Instructions",
+};
+
+export async function POST(req: NextRequest) {
+  const session = await getSession();
+  if (!session || session.role === "CUSTOMER" || session.role === "VENDOR") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const prisma = (await import("@/lib/prisma")).default;
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+
+  const base: string[] = [];
+  const baseParams: unknown[] = [];
+  if (isLiveUser(session)) base.push(`j."isTest" = false`);
   const sc = await repScope(prisma, session);
   if (!prisma) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
-  if (sc) where.push(`j.id = ANY(${add(sc.jobIds)}::text[])`);
+  if (sc) { baseParams.push(sc.jobIds); base.push(`j.id = ANY($1::text[])`); }
+
+  const { where, params, bad, any } = build(body, base, baseParams);
+  if (bad.length) return NextResponse.json({ error: `Numbers only in: ${bad.map((k) => LABEL[k] || k).join(", ")}` }, { status: 400 });
+  if (!any) return NextResponse.json({ error: "Fill in at least one box." }, { status: 400 });
 
   const sql = `
     SELECT j.id, j."jobNumber", j.name, j.quantity, j.status, j."routeStatus", j."isTest", j."archivedAt",
            COALESCE(j."enteredDate", j."createdAt") AS entered, j."dueDate",
            c.id AS "companyId", c.name AS company, cs.name AS csr, COALESCE(sr.name, j."repName") AS rep,
            COUNT(*) OVER () AS total
-    FROM "Job" j
-    JOIN "Order" o ON o.id = j."orderId"
-    LEFT JOIN "Company" c ON c.id = o."companyId"
-    LEFT JOIN "User" cs ON cs.id = j."csrId"
-    LEFT JOIN "User" sr ON sr.id = j."salesRepId"
+    ${FROM}
     WHERE ${where.join(" AND ")}
     ORDER BY COALESCE(j."enteredDate", j."createdAt") DESC
     LIMIT 500`;
   try {
     const rows: any[] = await prisma!.$queryRawUnsafe(sql, ...params);
     const day = (d: Date | null) => (d ? new Date(d).toISOString().slice(0, 10) : "");
+
+    // Nothing found: say which box found nothing on its own, and offer close customer names.
+    const help: { box: string; label: string; text: string; customers?: string[] }[] = [];
+    if (!rows.length) {
+      const filled = Object.keys(TEXT).concat(Object.keys(NUM)).filter((k) => typeof body[k] === "string" && (body[k] as string).trim());
+      let names: string[] | null = null;
+      for (const k of filled) {
+        const one = build({ [k]: body[k] }, base, baseParams);
+        const n: unknown[] = await prisma!.$queryRawUnsafe(`SELECT 1 ${FROM} WHERE ${one.where.join(" AND ")} LIMIT 1`, ...one.params);
+        if (n.length) continue;
+        const typed = (body[k] as string).trim();
+        const entry: (typeof help)[number] = { box: k, label: LABEL[k] || k, text: typed };
+        if (k === "customer" || k === "address") {
+          if (!names) {
+            const cs: { name: string }[] = await prisma!.$queryRawUnsafe(`SELECT DISTINCT c.name ${FROM} WHERE ${base.length ? base.join(" AND ") : "TRUE"} AND c.name IS NOT NULL`, ...baseParams);
+            names = cs.map((r) => r.name);
+          }
+          const tw = wordsOf(typed.toLowerCase());
+          entry.customers = names.filter((nm) => {
+            const ww = wordsOf(nm.toLowerCase());
+            return tw.length > 0 && tw.every((t) => ww.some((w) => close(t, w)));
+          }).sort().slice(0, 6);
+        }
+        help.push(entry);
+      }
+    }
+
     return NextResponse.json({
+      help,
       total: rows.length ? Number(rows[0].total) : 0,
       jobs: rows.map((r) => ({
         id: r.id, jobNumber: r.jobNumber, name: r.name, quantity: r.quantity, isTest: r.isTest,

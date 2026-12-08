@@ -10,14 +10,20 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
 type Hit = { id: string; jobNumber: string; name: string; quantity: number; entered: string; due: string; companyId: string; company: string; csr: string; rep: string; status: string; isTest: boolean };
-type Box = { k: string; label: string; wide?: boolean; area?: boolean; hint?: string };
+type Help = { box: string; label: string; text: string; customers?: string[] };
+type Box ={ k: string; label: string; wide?: boolean; area?: boolean; hint?: string };
 
 // Grouped in the order of the FileMaker screen.
+// Customer + Job Title get their own top row (Carrie 12/8/26: on her screen Customer was
+// cut off at the right edge, so she typed the customer into the address box).
 const GROUPS: { title: string; boxes: Box[] }[] = [
+  { title: "Customer and job title", boxes: [
+    { k: "customer", label: "Customer" }, { k: "title", label: "Job Title" },
+  ] },
   { title: "Job", boxes: [
     { k: "jobNumber", label: "Job #" }, { k: "customerPO", label: "Customer P.O." }, { k: "estimate", label: "Estimate No." },
-    { k: "contact", label: "Contact" }, { k: "customer", label: "Customer", wide: true }, { k: "address", label: "Customer address / city / zip", wide: true },
-    { k: "title", label: "Job Title", wide: true }, { k: "csr", label: "CSR" }, { k: "salesperson", label: "Salesperson" },
+    { k: "contact", label: "Contact" }, { k: "address", label: "Customer address / city / zip", wide: true },
+    { k: "csr", label: "CSR" }, { k: "salesperson", label: "Salesperson" },
     { k: "vendor", label: "Vendor" }, { k: "vendorDesc", label: "Vendor description", wide: true },
   ] },
   { title: "Specs", boxes: [
@@ -48,12 +54,13 @@ export default function PreviousJobsPage() {
   const [total, setTotal] = useState(0);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [help, setHelp] = useState<Help[]>([]);
 
   // Coming back from a job keeps the search and the results.
   useEffect(() => {
     // From the Jobs page "Cancelled" link: list every cancelled (archived) ticket.
     if (new URLSearchParams(window.location.search).get("cancelled") === "1") { const c = { cancelled: "1" }; setF(c); find(undefined, c); return; }
-    try { const s = JSON.parse(sessionStorage.getItem(KEY) || "null"); if (s) { setF(s.f || {}); setHits(s.hits || null); setTotal(s.total || 0); } } catch { /* fresh */ }
+    try { const s = JSON.parse(sessionStorage.getItem(KEY) || "null"); if (s) { setF(s.f || {}); setHits(s.hits || null); setTotal(s.total || 0); setHelp(s.help || []); } } catch { /* fresh */ }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const find = async (e?: React.FormEvent, given?: Record<string, string>) => {
@@ -64,11 +71,17 @@ export default function PreviousJobsPage() {
       const r = await fetch("/api/jobs/find", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(q) });
       const d = await r.json();
       if (!r.ok) { setErr(d.error || "Search failed"); setHits(null); return; }
-      setHits(d.jobs); setTotal(d.total);
-      sessionStorage.setItem(KEY, JSON.stringify({ f: q, hits: d.jobs, total: d.total }));
+      setHits(d.jobs); setTotal(d.total); setHelp(d.help || []);
+      sessionStorage.setItem(KEY, JSON.stringify({ f: q, hits: d.jobs, total: d.total, help: d.help || [] }));
     } catch { setErr("Search failed. Check your connection and try again."); } finally { setBusy(false); }
   };
-  const clear = () => { setF({}); setHits(null); setTotal(0); setErr(""); sessionStorage.removeItem(KEY); };
+  const clear = () => { setF({}); setHits(null); setTotal(0); setHelp([]); setErr(""); sessionStorage.removeItem(KEY); };
+  // "Did you mean": put the customer in the Customer box (out of the address box) and search again.
+  const pickCustomer = (box: string, name: string) => {
+    const q: Record<string, string> = { ...f, customer: name };
+    if (box === "address") delete q.address;
+    setF(q); find(undefined, q);
+  };
   const filled = Object.values(f).some((v) => v.trim());
 
   return (
@@ -85,13 +98,13 @@ export default function PreviousJobsPage() {
             {GROUPS.map((g) => (
               <fieldset key={g.title}>
                 <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">{g.title}</legend>
-                <div className={`grid gap-3 ${g.title === "Instructions" ? "md:grid-cols-2" : "grid-cols-2 md:grid-cols-4 lg:grid-cols-6"}`}>
+                <div className={`grid gap-3 ${g.title === "Instructions" || g.title === "Customer and job title" ? "md:grid-cols-2" : "grid-cols-2 md:grid-cols-4 lg:grid-cols-6"}`}>
                   {g.boxes.map((b) => (
                     <label key={b.k} className={`block ${b.wide ? "col-span-2" : ""}`}>
-                      <span className="mb-1 block text-xs font-medium text-gray-700">{b.label}</span>
+                      <span className={`mb-1 block font-medium text-gray-700 ${g.title === "Customer and job title" ? "text-sm" : "text-xs"}`}>{b.label}</span>
                       {b.area
                         ? <textarea rows={2} className={inCls} value={f[b.k] || ""} onChange={(e) => setF({ ...f, [b.k]: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); find(); } }} />
-                        : <input className={inCls} value={f[b.k] || ""} placeholder={b.hint} onChange={(e) => setF({ ...f, [b.k]: e.target.value })} />}
+                        : <input className={`${inCls} ${g.title === "Customer and job title" ? "py-2 text-base" : ""}`} autoFocus={b.k === "customer"} value={f[b.k] || ""} placeholder={b.hint} onChange={(e) => setF({ ...f, [b.k]: e.target.value })} />}
                     </label>
                   ))}
                 </div>
@@ -113,6 +126,23 @@ export default function PreviousJobsPage() {
             <p className="border-b px-4 py-3 text-sm text-gray-600">
               {total === 0 ? "No jobs match. Try fewer boxes or part of a word." : `${total.toLocaleString()} job${total === 1 ? "" : "s"} found${total > hits.length ? `, newest ${hits.length} shown. Add a box to narrow it down.` : "."}`}
             </p>
+            {total === 0 && help.length > 0 && (
+              <div className="space-y-3 border-b bg-amber-50 px-4 py-3 text-sm text-gray-800">
+                {help.map((h) => (
+                  <div key={h.box}>
+                    <p>No job has <b>&ldquo;{h.text}&rdquo;</b> in <b>{h.label}</b>.{h.box === "address" && h.customers?.length ? " That looks like a customer name. Customer names go in the Customer box at the top." : ""}</p>
+                    {h.customers && h.customers.length > 0 && (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                        <span className="text-gray-600">Did you mean:</span>
+                        {h.customers.map((name) => (
+                          <button key={name} type="button" onClick={() => pickCustomer(h.box, name)} className="rounded-md border border-brand-300 bg-white px-2.5 py-1 font-medium text-brand-700 hover:bg-brand-50">{name}</button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
             {hits.length > 0 && (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
