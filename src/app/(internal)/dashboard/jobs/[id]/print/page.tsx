@@ -74,7 +74,7 @@ export default function PrintJobTicketPage() {
   const [status, setStatus] = useState("");
   // Undo (Carrie 12/8/26): every change made on this screen is remembered with what it replaced,
   // so a box deleted or changed by accident can be put back, one step at a time.
-  type Step = { line?: string; before: Record<string, unknown> };
+  type Step = { line?: string; kind?: "lineItem" | "pressRun"; before: Record<string, unknown> };
   const [steps, setSteps] = useState<Step[]>([]);
   const [undoN, setUndoN] = useState(0); // remounts the text boxes so they show the restored words
   useEffect(() => {
@@ -151,6 +151,12 @@ export default function PrintJobTicketPage() {
     if (o.kind === "area" || o.rich) return <RichTextBox key={`${field}:${undoN}`} value={val} onSave={done} singleLine={o.kind !== "area"} rows={o.kind === "area" ? o.rows || Math.max(3, val.split("\n").length) : 1} label={label} className="ed" style={{ ...edStyle, display: "block", ...o.style }} />;
     return <input key={`${field}:${val}`} className="ed" type={o.kind === "date" ? "date" : "text"} inputMode={o.kind === "int" ? "numeric" : undefined} defaultValue={val} aria-label={label} style={{ ...edStyle, ...o.style }} onBlur={(e) => done(e.target.value)} />;
   };
+  // Press on the ticket: the same choices as the job page (CSR writes Komori or Digital; Darrin picks the exact press).
+  const pressPick = (cur: string, onPick: (v: string) => void, label: string) => {
+    const opts: [string, string][] = [["", "-"], ["KOM", "KOM"], ["DIG", "DIG"], ["SeCap", "SeCap"], ["Inserter", "Inserter"], ["Ltr Press", "Ltr Press"]];
+    if (cur && !opts.some(([v]) => v === cur)) opts.push([cur, pressName(cur) === cur ? cur : `${pressName(cur)} (${cur})`]);
+    return <select key={`${label}:${cur}:${undoN}`} className="ed" aria-label={label} defaultValue={cur} onChange={(e) => onPick(e.target.value)} style={{ ...edStyle, padding: 0 }}>{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>;
+  };
   /** In edit mode a box or radio becomes clickable. */
   const tog = (field: string, next?: unknown) => (edit ? { onClick: () => save({ [field]: next !== undefined ? next : !job[field] }), role: "button", title: "Click to change" } : {});
   const tc = edit ? " tg" : "";
@@ -169,25 +175,27 @@ export default function PrintJobTicketPage() {
     const last = steps[steps.length - 1];
     if (!last) return;
     setSteps((s) => s.slice(0, -1));
-    if (last.line) await saveLine(last.line, last.before, true); else await save(last.before, true);
+    if (last.line) await saveLine(last.line, last.before, true, last.kind || "lineItem"); else await save(last.before, true);
     setUndoN((n) => n + 1);
     setStatus("Undone");
   };
   const saveBind = (k: string, v: string) => save({ binderyValues: { ...(job.binderyValues || {}), [k]: v } });
   // Versions (A, B...) edited on the ticket too (Carrie 12/8/26: a reorder with two names had
   // its quantity, description and ink locked here).
-  const saveLine = async (id: string, patch: Record<string, unknown>, undoing = false) => {
+  // Also press rows (Carrie 12/8/26: press and X / X editable on the ticket).
+  const saveLine = async (id: string, patch: Record<string, unknown>, undoing = false, kind: "lineItem" | "pressRun" = "lineItem") => {
+    const list = kind === "pressRun" ? "pressRuns" : "lineItems";
     if (!undoing) {
-      const cur = (job.lineItems || []).find((x: any) => x.id === id) || {};
+      const cur = (job[list] || []).find((x: any) => x.id === id) || {};
       const before: Record<string, unknown> = {};
       for (const k of Object.keys(patch)) before[k] = cur[k] ?? null;
-      setSteps((s) => [...s.slice(-49), { line: id, before }]);
+      setSteps((s) => [...s.slice(-49), { line: id, kind, before }]);
     }
-    setJob((j: any) => ({ ...j, lineItems: (j.lineItems || []).map((x: any) => (x.id === id ? { ...x, ...patch } : x)) }));
+    setJob((j: any) => ({ ...j, [list]: (j[list] || []).map((x: any) => (x.id === id ? { ...x, ...patch } : x)) }));
     setStatus("Saving...");
     try {
       for (const [field, value] of Object.entries(patch)) {
-        const r = await fetch(`/api/jobs/${jobId}/lines`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "lineItem", itemId: id, field, value }) });
+        const r = await fetch(`/api/jobs/${jobId}/lines`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: kind, itemId: id, field, value }) });
         if (!r.ok) { setStatus("That change did not save. Check your connection and try again."); return; }
       }
       setStatus("Saved");
@@ -216,9 +224,10 @@ export default function PrintJobTicketPage() {
   // Vendor Information: what the CSR typed, plus purchases that name a vendor (not the auto-made checklist rows).
   const vendor = [job.vendorInfo, ...pos.map((p: any) => `${p.vendor} - ${(p.lines || [])[0]?.description?.split("\n")[0] || ""}  P.O. ${p.poNumber}  $${Number(p.totalAmount || 0).toFixed(2)}`), ...(job.purchases || []).filter((p: any) => p.vendor).map((p: any) => [p.description, p.vendor].filter(Boolean).join(" - "))].filter(Boolean);
   // Press runs (or one row from the job's press fields)
-  const runs: any[] = (job.pressRuns || []).length ? job.pressRuns : (job.pressAssignment || job.runningSize || job.imposition) ? [{
+  const jobXX = job.inkColors || xx(job.inkFront, job.inkBack);
+  const runs: any[] = (job.pressRuns || []).length ? job.pressRuns : (job.pressAssignment || job.runningSize || job.imposition || job.inkColors) ? [{
     press: job.pressAssignment, formNumber: job.pressFormat || "1", finishCount: job.finalPressCount, makeReady: job.makeReadyCount, runningSize: job.runningSize,
-    imposition: job.imposition, numberUp: job.numberUp, inkSpec: xx(job.inkFront, job.inkBack), firstPassCount: job.firstPassCount, finalPressCount: null, pressmanInitials: job.pressmanInitials,
+    imposition: job.imposition, numberUp: job.numberUp, inkSpec: jobXX, firstPassCount: job.firstPassCount, finalPressCount: null, pressmanInitials: job.pressmanInitials,
   }] : [];
   const P = (i: number, key: string, text: any) => (i === 0 && !hasRuns ? F(key, text) : text); // row 1 = the job's own press fields
   const pressRows = [...runs, ...Array(Math.max(0, 12 - runs.length)).fill(null)];
@@ -382,12 +391,23 @@ export default function PrintJobTicketPage() {
           {pressRows.map((r, i) => (
             <tr key={i} className="w">
               {edit && i === 0 && !hasRuns ? <>
-                <td style={{ textAlign: "center" }}>{pressName(job.pressAssignment)}</td><td>{X("pressFormat", "", { label: "Form number or info" })}</td>
+                <td>{pressPick(job.pressAssignment || "", (v) => save({ pressAssignment: v }), "Press")}</td><td>{X("pressFormat", "", { label: "Form number or info" })}</td>
                 <td>{X("finalPressCount", "", { kind: "int", label: "Finish count" })}</td><td>{X("makeReadyCount", "", { kind: "int", label: "Make ready" })}</td>
                 <td>{X("runningSize", "", { label: "Running size" })}</td><td>{X("imposition", "", { label: "Imposition" })}</td>
-                <td>{X("numberUp", "", { kind: "int", label: "Number up" })}</td><td style={{ textAlign: "center" }}>{xx(job.inkFront, job.inkBack)}</td>
+                <td>{X("numberUp", "", { kind: "int", label: "Number up" })}</td><td>{X("inkColors", "", { raw: jobXX, label: "X / X ink colors, like 4/0" })}</td>
                 <td>{X("firstPassCount", "", { kind: "int", label: "First pass count" })}</td><td /><td>{X("pressmanInitials", "", { label: "Pressman initials" })}</td>
-              </> : <>
+              </> : edit && hasRuns && i < job.pressRuns.length ? (() => {
+                const pr = job.pressRuns[i];
+                const n = `press row ${i + 1}`;
+                const t = (f: string, label: string, int = false) => X(`pr${i}-${f}`, "", { kind: int ? "int" : undefined, raw: pr[f] ?? "", label: `${label}, ${n}`, onSave: (v) => { if (int) { const x = parseInt(v.replace(/[^0-9]/g, ""), 10); saveLine(pr.id, { [f]: Number.isFinite(x) ? x : null }, false, "pressRun"); } else saveLine(pr.id, { [f]: v.trim() }, false, "pressRun"); } });
+                return <>
+                  <td>{pressPick(pr.press || "", (v) => saveLine(pr.id, { press: v }, false, "pressRun"), `Press, ${n}`)}</td><td>{t("formNumber", "Form number")}</td>
+                  <td>{t("finishCount", "Finish count", true)}</td><td>{t("makeReady", "Make ready", true)}</td>
+                  <td>{t("runningSize", "Running size")}</td><td>{t("imposition", "Imposition")}</td>
+                  <td>{t("numberUp", "Number up", true)}</td><td>{t("inkSpec", "X / X ink colors")}</td>
+                  <td>{t("firstPassCount", "First pass count", true)}</td><td>{t("finalPressCount", "Final press count", true)}</td><td>{t("pressmanInitials", "Pressman initials")}</td>
+                </>;
+              })() : <>
               <td style={{ textAlign: "center" }}>{r ? pressName(r.press) : ""}</td><td style={{ textAlign: "center" }}>{P(i, "pressFormat", r?.formNumber || "")}</td>
               <td style={{ textAlign: "center" }}>{r ? P(i, "finalPressCount", num(r.finishCount)) : ""}</td><td style={{ textAlign: "center" }}>{r ? P(i, "makeReadyCount", num(r.makeReady)) : ""}</td>
               <td style={{ textAlign: "center" }}>{P(i, "runningSize", r?.runningSize || "")}</td><td style={{ textAlign: "center" }}>{P(i, "imposition", r?.imposition || "")}</td>
@@ -490,7 +510,7 @@ export default function PrintJobTicketPage() {
 
       {edit && <div className="noprint" style={{ background: "#fff7c2", border: "1px solid #c99700", borderRadius: 6, padding: "6px 10px", marginBottom: 8, fontSize: 12.5 }}>
         <b>Editing.</b> Type in any yellow box, or click a round or square box to check it. Each change saves when you click out of the box. {status && <b role="status" style={{ color: /did not save|already exists|can't/i.test(status) ? "#b00000" : "#15803d" }}>{status}</b>}
-        {hasRuns && <div style={{ marginTop: 2, color: "#444" }}>Press runs are changed on the job page. Customer address and phone are changed on the customer.</div>}
+        <div style={{ marginTop: 2, color: "#444" }}>Customer address and phone are changed on the customer.</div>
       </div>}
       {Array.from({ length: edit ? 1 : copies }, (_, n) => <div key={n} ref={n === 0 ? sheetRef : undefined} style={n < (edit ? 1 : copies) - 1 ? { breakAfter: "page", pageBreakAfter: "always" } : undefined}>{sheet}</div>)}
 

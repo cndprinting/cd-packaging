@@ -739,6 +739,7 @@ model Job {
   finishedHeight   Float?
   inkFront         String?   // e.g. "4" for CMYK, "4+1PMS"
   inkBack          String?
+  inkColors        String?   // press table "X / X", e.g. "4/0"; blank = worked out from the ink words (Carrie 12/8/26)
   varnish          String?   // e.g. "AQ Gloss", "UV Spot", "Soft Touch"
   coating          String?
 

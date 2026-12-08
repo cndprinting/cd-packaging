@@ -110,6 +110,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         finishedHeight: sourceJob.finishedHeight,
         inkFront: sourceJob.inkFront,
         inkBack: sourceJob.inkBack,
+        inkColors: (sourceJob as any).inkColors,
         varnish: sourceJob.varnish,
         coating: sourceJob.coating,
 
@@ -152,7 +153,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         samplesChecked: false, // clear
 
         // Notes / misc
-        vendorInfo: sourceJob.vendorInfo,
+        // Outside services do not come forward (Carrie 12/8/26); POs and purchases are not copied either.
+        vendorInfo: null,
+        // The rest of the ticket comes forward too (Carrie 12/8/26: "bring all the information").
+        estimateSpecs: (sourceJob as any).estimateSpecs, plantLocation: (sourceJob as any).plantLocation,
+        invoiceInstructions: (sourceJob as any).invoiceInstructions, foils: (sourceJob as any).foils,
+        ticketFormat: (sourceJob as any).ticketFormat ?? undefined,
         pressNotes: sourceJob.pressNotes,
         prepressNotes: sourceJob.prepressNotes,
         generalNotes: sourceJob.generalNotes,
@@ -188,6 +194,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           inkSpec: li.inkSpec,
           poNumber: li.poNumber,
           sortOrder: li.sortOrder,
+        })),
+      });
+    }
+
+    // Press rows come forward too (Carrie 12/8/26); this run's counts and initials start blank.
+    if (sourceJob.pressRuns.length > 0) {
+      await prisma.pressRun.createMany({
+        data: sourceJob.pressRuns.map((r: any) => ({
+          jobId: newJob.id, press: r.press, formNumber: r.formNumber, finishCount: r.finishCount, makeReady: r.makeReady,
+          runningSize: r.runningSize, imposition: r.imposition, numberUp: r.numberUp, inkSpec: r.inkSpec, sortOrder: r.sortOrder,
+          firstPassCount: null, finalPressCount: null, pressmanInitials: null,
         })),
       });
     }

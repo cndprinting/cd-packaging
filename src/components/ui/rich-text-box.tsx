@@ -134,7 +134,11 @@ export function RichTextBox({ value, onSave, rows = 3, label, className, style, 
         onPaste={(e) => { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain")); }}
         onKeyDown={(e) => { if (singleLine && e.key === "Enter") { e.preventDefault(); ref.current?.blur(); return; } if ((e.ctrlKey || e.metaKey) && ["b", "i", "u"].includes(e.key.toLowerCase())) { e.preventDefault(); document.execCommand("styleWithCSS", false, "true"); document.execCommand({ b: "bold", i: "italic", u: "underline" }[e.key.toLowerCase()]!); } }}
       />
-      {menu && <FormatMenu x={menu.x} y={menu.y} onSize={setSize} onStyle={(k) => (k === "regular" ? regular() : toggle(k))} onColor={color} />}
+      {menu && <FormatMenu x={menu.x} y={menu.y} onSize={setSize} onStyle={(k) => (k === "regular" ? regular() : toggle(k))} onColor={color} clip={{
+        copy: () => { clipText(range.current?.toString() || ""); setMenu(null); restore(); },
+        cut: () => { clipText(range.current?.toString() || ""); setMenu(null); restore(); document.execCommand("delete"); check(); },
+        paste: async () => { setMenu(null); const t = await readClip(); restore(); if (t != null) { document.execCommand("insertText", false, t); check(); } },
+      }} />}
     </div>
   );
 }
@@ -152,11 +156,24 @@ export function useMenuClose(open: boolean, close: () => void) {
 }
 
 /** The right-click menu: Size / Style / Text Color (FileMaker style). */
-export function FormatMenu({ x, y, onSize, onStyle, onColor }: { x: number; y: number; onSize: (s: "" | "l" | "x") => void; onStyle: (k: "regular" | "bold" | "italic" | "underline") => void; onColor: (c: string) => void }) {
+// Copy / paste from this menu (Carrie 12/8/26): it replaces the browser's right-click menu, so
+// Cut, Copy and Paste have to be here too. Ctrl+X / C / V keep working as always.
+type Clip = { cut: () => void; copy: () => void; paste: () => void };
+const clipText = (t: string) => navigator.clipboard?.writeText(t).catch(() => {});
+const readClip = async (): Promise<string | null> => {
+  try { return await navigator.clipboard.readText(); } catch { window.alert("The browser blocked Paste from this menu. Press Ctrl+V to paste."); return null; }
+};
+export function FormatMenu({ x, y, onSize, onStyle, onColor, clip }: { x: number; y: number; onSize: (s: "" | "l" | "x") => void; onStyle: (k: "regular" | "bold" | "italic" | "underline") => void; onColor: (c: string) => void; clip?: Clip }) {
   const [sub, setSub] = useState<"" | "size" | "style" | "color">("");
   const item = "flex w-full items-center justify-between px-3 py-1.5 text-left text-sm text-gray-800 hover:bg-gray-100";
   return (
     <div data-rt-menu role="menu" onMouseDown={(e) => e.preventDefault()} aria-label="Format text" className="fixed z-[100] w-56 rounded-md border border-gray-200 bg-white py-1 shadow-lg" style={{ left: x, top: y, fontFamily: "system-ui, sans-serif", fontWeight: 400, textTransform: "none" }}>
+      {sub === "" && clip && <>
+        <button type="button" role="menuitem" className={item} onClick={clip.cut}>Cut <span className="text-xs text-gray-400">Ctrl+X</span></button>
+        <button type="button" role="menuitem" className={item} onClick={clip.copy}>Copy <span className="text-xs text-gray-400">Ctrl+C</span></button>
+        <button type="button" role="menuitem" className={item} onClick={clip.paste}>Paste <span className="text-xs text-gray-400">Ctrl+V</span></button>
+        <div className="my-1 border-t border-gray-100" />
+      </>}
       {sub === "" && <>
         <button type="button" role="menuitem" className={item} onClick={() => setSub("size")}>Size <span aria-hidden>›</span></button>
         <button type="button" role="menuitem" className={item} onClick={() => setSub("style")}>Style <span aria-hidden>›</span></button>
@@ -189,6 +206,9 @@ type Look = Omit<Run, "text">;
 export function StyledInput({ look, onLook, style, ...props }: { look: Look | null; onLook: (l: Look | null) => void } & React.InputHTMLAttributes<HTMLInputElement>) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   useMenuClose(!!menu, () => setMenu(null));
+  const box = useRef<HTMLInputElement>(null);
+  const span = useRef<[number, number]>([0, 0]);
+  const picked = () => { const v = box.current?.value || ""; const [a, b] = span.current; return a === b ? v : v.slice(a, b); }; // nothing selected: the whole box
   const set = (patch: Partial<Look>) => {
     const next: Look = { ...(look || {}), ...patch };
     (Object.keys(next) as (keyof Look)[]).forEach((k) => { if (!next[k]) delete next[k]; });
@@ -200,12 +220,17 @@ export function StyledInput({ look, onLook, style, ...props }: { look: Look | nu
     <>
       <input
         {...props}
+        ref={box}
         title="Right-click to change size, style or color"
         style={{ ...style, ...runStyle({ text: "", ...(look || {}) }) }}
-        onContextMenu={(e) => { e.preventDefault(); setMenu({ x: Math.min(e.clientX, window.innerWidth - 240), y: Math.min(e.clientY, window.innerHeight - 260) }); }}
+        onContextMenu={(e) => { e.preventDefault(); const el = e.currentTarget; span.current = [el.selectionStart ?? 0, el.selectionEnd ?? 0]; setMenu({ x: Math.min(e.clientX, window.innerWidth - 240), y: Math.min(e.clientY, window.innerHeight - 260) }); }}
         onKeyDown={(e) => { const k = e.key.toLowerCase(); if ((e.ctrlKey || e.metaKey) && (k === "b" || k === "i" || k === "u")) { e.preventDefault(); flip(k); } }}
       />
-      {menu && <FormatMenu x={menu.x} y={menu.y} onSize={(sz) => set({ s: sz || undefined })} onStyle={(k) => (k === "regular" ? set({ b: undefined, i: undefined, u: undefined }) : flip(k === "bold" ? "b" : k === "italic" ? "i" : "u"))} onColor={(c) => set({ c: c === "000000" ? undefined : c })} />}
+      {menu && <FormatMenu x={menu.x} y={menu.y} onSize={(sz) => set({ s: sz || undefined })} onStyle={(k) => (k === "regular" ? set({ b: undefined, i: undefined, u: undefined }) : flip(k === "bold" ? "b" : k === "italic" ? "i" : "u"))} onColor={(c) => set({ c: c === "000000" ? undefined : c })} clip={{
+        copy: () => { clipText(picked()); setMenu(null); box.current?.focus(); },
+        cut: () => { const el = box.current; if (!el) return; clipText(picked()); const [a, b] = span.current; if (a === b) el.value = ""; else el.setRangeText("", a, b, "start"); setMenu(null); el.focus(); },
+        paste: async () => { setMenu(null); const t = await readClip(); const el = box.current; if (t == null || !el) return; const [a, b] = span.current; el.focus(); el.setRangeText(t, a, b, "end"); },
+      }} />}
     </>
   );
 }
