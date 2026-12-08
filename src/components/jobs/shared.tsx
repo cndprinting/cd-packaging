@@ -25,6 +25,7 @@ export const ARTWORK: [string, string][] = [
   ["coming", "Customer is sending art"],
   ["design", "We're designing it"],
   ["reprint", "Exact reprint, no art changes"],
+  ["reprint_changes", "Reprint with changes"], // Carrie 12/8/26
 ];
 // Proof type on the ticket (Mike 11/19: "every job gets a proof as requested on the ticket").
 export const PROOF: [string, string][] = [

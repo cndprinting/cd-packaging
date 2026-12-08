@@ -77,7 +77,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         salesRepId: sourceJob.salesRepId,
         paymentTerms: (sourceJob as any).paymentTerms,
         hardProof: (sourceJob as any).hardProof,
-        artworkStatus: "reprint",
+        // Reprint with changes / new file need art work, so prepress preflights them (Carrie 12/8/26).
+        artworkStatus: body.jobType === "REPRINT_WITH_CHANGES" ? "reprint_changes" : body.jobType === "REPRINT_NEW_FILE" ? "ready" : "reprint",
         // FileMaker ticket fields (11/20)
         proofsNote: (sourceJob as any).proofsNote, mailDate: null, mailQty: null, mailDropCity: (sourceJob as any).mailDropCity,
         mailWeight: (sourceJob as any).mailWeight, mailPostage: null, samplesQty: (sourceJob as any).samplesQty,

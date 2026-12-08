@@ -16,7 +16,7 @@ const SUBMIT_ROLES = ["SALES_REP", "SALES_MANAGER", "OWNER", "ADMIN", "GM", "CSR
 const ENTER_ROLES = ["CSR", "OWNER", "ADMIN", "GM", "PRODUCTION_MANAGER", "SENIOR_PLANT_MANAGER"];
 // Mike (pre-press) sees the CSR queue too, read-only (Benjy 11/23/26).
 const VIEW_ROLES = ["PREPRESS_MANAGER"];
-const ARTWORK = ["ready", "coming", "design", "reprint"];
+const ARTWORK = ["ready", "coming", "design", "reprint", "reprint_changes"];
 
 export async function GET(request: NextRequest) {
   const session = await getSession();

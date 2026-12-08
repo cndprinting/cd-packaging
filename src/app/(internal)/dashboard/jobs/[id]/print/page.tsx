@@ -72,6 +72,11 @@ export default function PrintJobTicketPage() {
   const [viewOnly, setViewOnly] = useState(false);
   useEffect(() => { fetch("/api/auth/session").then((r) => r.json()).then((d) => setViewOnly(!!d.user?.ticketViewOnly)).catch(() => {}); }, []);
   const [status, setStatus] = useState("");
+  // Undo (Carrie 12/8/26): every change made on this screen is remembered with what it replaced,
+  // so a box deleted or changed by accident can be put back, one step at a time.
+  type Step = { line?: string; before: Record<string, unknown> };
+  const [steps, setSteps] = useState<Step[]>([]);
+  const [undoN, setUndoN] = useState(0); // remounts the text boxes so they show the restored words
   useEffect(() => {
     const off = () => flushSync(() => setEdit(false));
     window.addEventListener("beforeprint", off);
@@ -104,7 +109,12 @@ export default function PrintJobTicketPage() {
     save({ ticketFormat: next });
   };
 
-  const save = async (patch: Record<string, unknown>) => {
+  const save = async (patch: Record<string, unknown>, undoing = false) => {
+    if (!undoing) {
+      const before: Record<string, unknown> = {};
+      for (const k of Object.keys(patch)) before[k] = k === "customerNumber" ? job.order?.company?.customerNumber ?? null : job[k] ?? null;
+      setSteps((s) => [...s.slice(-49), { before }]);
+    }
     setJob((j: any) => {
       const next = { ...j, ...patch };
       if (patch.customerNumber !== undefined && j.order?.company) next.order = { ...j.order, company: { ...j.order.company, customerNumber: patch.customerNumber } };
@@ -135,10 +145,10 @@ export default function PrintJobTicketPage() {
         return <StyledInput key={`${field}:${val}`} look={look} onLook={(l) => saveLook(field, l ? runsToLine([{ ...l, text: shownText || "X" }]) : null)} className="ed" type={o.kind === "date" ? "date" : "text"} inputMode={o.kind === "int" ? "numeric" : undefined} defaultValue={val} aria-label={label} style={{ ...edStyle, ...o.style }} onBlur={(e) => done(e.target.value)} />;
       }
       const area = o.kind === "area";
-      return <RichTextBox key={field} value={lookFor(tf[field], val)} singleLine={!area} rows={area ? o.rows || Math.max(3, val.split("\n").length) : 1} label={label} className="ed" style={{ ...edStyle, display: "block", ...o.style }}
+      return <RichTextBox key={`${field}:${undoN}`} value={lookFor(tf[field], val)} singleLine={!area} rows={area ? o.rows || Math.max(3, val.split("\n").length) : 1} label={label} className="ed" style={{ ...edStyle, display: "block", ...o.style }}
         onSave={(v) => { const plain = stripRich(v); const look = hasRich(v) ? v : null; if ((look || null) !== (tf[field] || null) && (look || tf[field])) saveLook(field, look); done(plain); }} />;
     }
-    if (o.kind === "area" || o.rich) return <RichTextBox key={field} value={val} onSave={done} singleLine={o.kind !== "area"} rows={o.kind === "area" ? o.rows || Math.max(3, val.split("\n").length) : 1} label={label} className="ed" style={{ ...edStyle, display: "block", ...o.style }} />;
+    if (o.kind === "area" || o.rich) return <RichTextBox key={`${field}:${undoN}`} value={val} onSave={done} singleLine={o.kind !== "area"} rows={o.kind === "area" ? o.rows || Math.max(3, val.split("\n").length) : 1} label={label} className="ed" style={{ ...edStyle, display: "block", ...o.style }} />;
     return <input key={`${field}:${val}`} className="ed" type={o.kind === "date" ? "date" : "text"} inputMode={o.kind === "int" ? "numeric" : undefined} defaultValue={val} aria-label={label} style={{ ...edStyle, ...o.style }} onBlur={(e) => done(e.target.value)} />;
   };
   /** In edit mode a box or radio becomes clickable. */
@@ -155,10 +165,24 @@ export default function PrintJobTicketPage() {
     while (rows.length && !["size", "qty", "description", "detail"].some((k) => String(rows[rows.length - 1][k] || "").trim())) rows.pop();
     save({ stockLines: rows });
   };
+  const undo = async () => {
+    const last = steps[steps.length - 1];
+    if (!last) return;
+    setSteps((s) => s.slice(0, -1));
+    if (last.line) await saveLine(last.line, last.before, true); else await save(last.before, true);
+    setUndoN((n) => n + 1);
+    setStatus("Undone");
+  };
   const saveBind = (k: string, v: string) => save({ binderyValues: { ...(job.binderyValues || {}), [k]: v } });
   // Versions (A, B...) edited on the ticket too (Carrie 12/8/26: a reorder with two names had
   // its quantity, description and ink locked here).
-  const saveLine = async (id: string, patch: Record<string, unknown>) => {
+  const saveLine = async (id: string, patch: Record<string, unknown>, undoing = false) => {
+    if (!undoing) {
+      const cur = (job.lineItems || []).find((x: any) => x.id === id) || {};
+      const before: Record<string, unknown> = {};
+      for (const k of Object.keys(patch)) before[k] = cur[k] ?? null;
+      setSteps((s) => [...s.slice(-49), { line: id, before }]);
+    }
     setJob((j: any) => ({ ...j, lineItems: (j.lineItems || []).map((x: any) => (x.id === id ? { ...x, ...patch } : x)) }));
     setStatus("Saving...");
     try {
@@ -459,6 +483,7 @@ export default function PrintJobTicketPage() {
       <div className="noprint" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 0", borderBottom: "1px solid #ddd", marginBottom: 8 }}>
         <a href={viewOnly ? "/dashboard/jobs" : `/dashboard/jobs/${jobId}`} style={{ color: "#15803d", fontSize: 14, textDecoration: "none" }}>&larr; {viewOnly ? "Back to Jobs" : "Back to Job"}</a>
         {viewOnly ? <span style={{ fontSize: 13, color: "#666" }}>View only</span> : <button type="button" onClick={() => { setEdit((v) => !v); setStatus(""); }} aria-pressed={edit} style={{ background: edit ? "#fff7c2" : "#fff", color: "#000", padding: "8px 16px", borderRadius: 8, fontSize: 14, fontWeight: 700, border: "2px solid #c99700", cursor: "pointer" }}>{edit ? "Done editing" : "Edit this ticket"}</button>}
+        {edit && <button type="button" onClick={undo} disabled={!steps.length} title={steps.length ? "Put back the last change" : "Nothing to undo yet"} style={{ background: "#fff", color: steps.length ? "#000" : "#999", padding: "8px 16px", borderRadius: 8, fontSize: 14, fontWeight: 700, border: `2px solid ${steps.length ? "#c99700" : "#ddd"}`, cursor: steps.length ? "pointer" : "default" }}>&#8630; Undo{steps.length ? ` (${steps.length})` : ""}</button>}
         <span style={{ fontSize: 12, color: "#666" }}>Prints on 11 x 17 (ledger) · {copies === 1 ? <a href="?copies=3" style={{ color: "#15803d" }}>switch to 3 copies</a> : <>{copies} copies · <a href="?" style={{ color: "#15803d" }}>just 1</a></>}</span>
         <button onClick={() => { flushSync(() => setEdit(false)); window.print(); }} style={{ background: "#15803d", color: "#fff", padding: "9px 22px", borderRadius: 8, fontSize: 14, fontWeight: 700, border: 0, cursor: "pointer" }}>{copies > 1 ? `Print ${copies} copies` : "Print Job Ticket"}</button>
       </div>

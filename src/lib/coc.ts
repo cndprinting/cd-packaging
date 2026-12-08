@@ -32,7 +32,7 @@ export const needsCoc = (s: { kind?: string | null }, company: { cocRequired?: b
 export function cocDraft(s: any, job: any, co: any, by: string): CocData {
   const today = ymd(new Date());
   const finishing = [job?.dieNumber || job?.dieCutterCode ? "Diecut" : null, job?.gluerCode || job?.binderyGlue ? "Glue" : null, job?.binderyFold ? "Fold" : null, job?.binderyStitch ? "Stitch" : null, job?.coating || job?.varnish ? [job.coating, job.varnish].filter(Boolean).join(" / ") : null].filter(Boolean).join(", ");
-  const filePrep = job?.artworkStatus === "design" ? "C&D DESIGNED" : job?.artworkStatus === "reprint" ? "FILE ON HAND (REPRINT)" : "FILE SUPPLIED";
+  const filePrep = job?.artworkStatus === "design" ? "C&D DESIGNED" : job?.artworkStatus === "reprint" ? "FILE ON HAND (REPRINT)" : job?.artworkStatus === "reprint_changes" ? "FILE ON HAND (REPRINT W/ CHANGES)" : "FILE SUPPLIED";
   const lines: CocLine[] = (s.items || []).map((i: any) => ({ qty: i.quantity ? String(i.quantity) : "", description: i.description || "" }));
   return {
     to: (co?.name || s.customerName || "").toUpperCase(), attn: (s.contactName || job?.contactName || "").toUpperCase(),
