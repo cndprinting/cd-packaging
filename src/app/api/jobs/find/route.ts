@@ -8,10 +8,13 @@ import { isLiveUser } from "@/lib/test-mode";
 // looks (job ticket, item lines, press runs, outside purchases). Searches every job in
 // Godzilla, 2026 FileMaker history included. Sales reps still see only their own jobs.
 
-const LI = (col: string) => `EXISTS (SELECT 1 FROM "JobLineItem" x WHERE x."jobId" = j.id AND x."${col}" ILIKE $P)`;
-const PR = (col: string) => `EXISTS (SELECT 1 FROM "PressRun" x WHERE x."jobId" = j.id AND x."${col}" ILIKE $P)`;
-const PF = (col: string) => `EXISTS (SELECT 1 FROM "PurchaseFlag" x WHERE x."jobId" = j.id AND x."${col}" ILIKE $P)`;
-const like = (expr: string) => `${expr} ILIKE $P`;
+// Apostrophes are ignored on both sides like FileMaker (Carrie 12/8/26): "Children's"
+// finds "All Childrens Hospital" and the other way around.
+const APOS = /['‘’`]/g;
+const like = (expr: string) => `translate(${expr}, '''‘’\`', '') ILIKE $P`;
+const LI = (col: string) => `EXISTS (SELECT 1 FROM "JobLineItem" x WHERE x."jobId" = j.id AND ${like(`x."${col}"`)})`;
+const PR = (col: string) => `EXISTS (SELECT 1 FROM "PressRun" x WHERE x."jobId" = j.id AND ${like(`x."${col}"`)})`;
+const PF = (col: string) => `EXISTS (SELECT 1 FROM "PurchaseFlag" x WHERE x."jobId" = j.id AND ${like(`x."${col}"`)})`;
 const BV = (k: string) => like(`j."binderyValues"->>'${k}'`);
 
 // Box -> where it looks. Keys are what the page sends.
@@ -82,7 +85,9 @@ export async function POST(req: NextRequest) {
     const raw = typeof body[k] === "string" ? (body[k] as string).trim() : "";
     if (!raw) continue;
     // Each word must be found (FileMaker-style), in any of the box's places.
-    for (const word of raw.split(/\s+/).slice(0, 8)) {
+    // Commas separate words too ("500,occ,main").
+    const words = raw.replace(APOS, "").split(/[\s,;]+/).filter(Boolean);
+    for (const word of words.slice(0, 8)) {
       const p = add(`%${esc(word)}%`);
       where.push(`(${places.map((s) => s.split("$P").join(p)).join(" OR ")})`);
     }
