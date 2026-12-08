@@ -1,4 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { createHash } from "crypto";
+import { prisma } from "@/lib/prisma";
 import kb from "./site-assistant-kb.json";
 
 /**
@@ -10,7 +12,8 @@ import kb from "./site-assistant-kb.json";
  * written by tools/export_assistant_kb.mjs in the website repo), so a visitor cannot swap in a
  * different prompt and use C&D's key as a general chatbot.
  *
- * Nothing is read from or written to the database, and nothing is stored.
+ * No conversation is read from or written to the database. The one thing kept is a count of
+ * turns per visitor per day (overDailyAllowance below), under a scrambled id, not the address.
  */
 export const SITE_ASSISTANT_MODEL = "claude-opus-5-5";
 const MAX_TOKENS = 4000;          // includes the model's thinking; replies themselves are short
@@ -80,10 +83,53 @@ export type SiteAssistantTurn =
   | { ok: true; content: Block[]; stop: string; model: string }
   | { ok: false; code: "refused" | "rate_limited" | "upstream_error" | "invalid_request" | "sampling_disabled"; status: number };
 
+/**
+ * Daily allowance per visitor (Benjy 12/7/26). The 10-minute limits in the route live in each
+ * server's memory, so they do not add up across servers and forget on a restart. This count is in
+ * the database, so it holds everywhere: one row per visitor per day in "SiteAssistantUse".
+ *
+ * 120 turns a day is far more than a buyer uses (a question is 1 to 8 turns, a whole conversation
+ * is capped at 60 messages). Change it without a deploy: SITE_ASSISTANT_DAILY_TURNS in Vercel.
+ *
+ * The visitor's address is never stored: the row holds a one-way scramble of it that changes every
+ * day. Rows older than two weeks are cleared as we go. If the database cannot be reached the turn
+ * is allowed; the in-memory limits and the spend limit on the key still apply.
+ *
+ * Counts this turn. True when the visitor is over the allowance.
+ */
+export async function overDailyAllowance(ip: string): Promise<boolean> {
+  if (!ip || ip === "unknown") return false;
+  const db = prisma;
+  if (!db) return false;
+  const limit = Math.max(1, Math.floor(Number(process.env.SITE_ASSISTANT_DAILY_TURNS)) || 120);
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());   // 2026-12-07
+  const visitor = createHash("sha256").update(`${day}|${ip}|${process.env.NEXTAUTH_SECRET || ""}`).digest("hex").slice(0, 32);
+  try {
+    const rows = await db.$queryRaw<{ turns: number }[]>`
+      INSERT INTO "SiteAssistantUse" ("day", "visitor", "turns", "updatedAt") VALUES (${day}, ${visitor}, 1, now())
+      ON CONFLICT ("day", "visitor") DO UPDATE SET "turns" = "SiteAssistantUse"."turns" + 1, "updatedAt" = now()
+      RETURNING "turns"`;
+    const turns = Number(rows[0]?.turns || 0);
+    if (turns === limit + 1) console.warn("[site assistant] a visitor reached the daily allowance of", limit, "turns; guided mode for them until tomorrow");
+    if (Math.random() < 0.01) {
+      const old = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date(Date.now() - 14 * 86400000));
+      await db.$executeRaw`DELETE FROM "SiteAssistantUse" WHERE "day" < ${old}`;
+    }
+    return turns > limit;
+  } catch (e) {
+    console.error("[site assistant] daily allowance could not be counted, turn allowed:", e instanceof Error ? e.message : e);
+    return false;
+  }
+}
+
 /** One model turn. The browser runs any tools the model asks for and calls again with the results. */
 export async function siteAssistantTurn(context: SiteAssistantContext, messages: Msg[]): Promise<SiteAssistantTurn> {
-  if (!process.env.ANTHROPIC_API_KEY) return { ok: false, code: "sampling_disabled", status: 503 };
-  const client = new Anthropic();
+  // The website assistant can run on its own key (Benjy 12/7/26), so a monthly spend limit set on
+  // that key in the Anthropic Console caps what the public can cost us and can never stop Jessica,
+  // who stays on ANTHROPIC_API_KEY. Until SITE_ASSISTANT_ANTHROPIC_KEY is set, both share one key.
+  const apiKey = process.env.SITE_ASSISTANT_ANTHROPIC_KEY || process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) return { ok: false, code: "sampling_disabled", status: 503 };
+  const client = new Anthropic({ apiKey });
   const base = {
     model: SITE_ASSISTANT_MODEL,
     max_tokens: MAX_TOKENS,
@@ -112,6 +158,12 @@ export async function siteAssistantTurn(context: SiteAssistantContext, messages:
       return { ok: true, content: msg.content || [], stop: msg.stop_reason || "end_turn", model: msg.model || SITE_ASSISTANT_MODEL };
     } catch (e) {
       if (e instanceof Anthropic.RateLimitError) return { ok: false, code: "rate_limited", status: 429 };
+      // The key has hit its spend limit, has no credit, or is not accepted. Nothing the visitor did:
+      // answer "switched off" so the page drops to its step-by-step guided mode instead of an error.
+      if (e instanceof Anthropic.APIError && (e.status === 401 || e.status === 403 || /usage limits|credit balance|spend limit/i.test(e.message || ""))) {
+        console.error("[site assistant] KEY LIMIT OR KEY PROBLEM, assistant is in guided mode until fixed:", e.status, e.message);
+        return { ok: false, code: "sampling_disabled", status: 503 };
+      }
       if (e instanceof Anthropic.BadRequestError) {       // try the plain request once; if that is also refused, it is our request that is wrong
         lastStatus = 400;
         console.warn("[site assistant] 400 on attempt", i + 1, e.message);

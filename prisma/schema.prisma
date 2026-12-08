@@ -577,6 +577,18 @@ model CronRun {
   ranAt DateTime
 }
 
+// Website AI assistant: turns per visitor per day (Benjy 12/7/26), so the daily allowance holds
+// across every server. visitor is a one-way scramble of the address that changes daily, never the
+// address itself. Written with raw SQL in src/lib/site-assistant.ts (overDailyAllowance).
+model SiteAssistantUse {
+  day       String
+  visitor   String
+  turns     Int      @default(0)
+  updatedAt DateTime @default(now())
+
+  @@id([day, visitor])
+}
+
 // ─── ORDERS & JOBS ───────────────────────────────────────
 
 model Order {

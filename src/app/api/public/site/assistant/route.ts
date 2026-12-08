@@ -1,12 +1,13 @@
 import { NextRequest } from "next/server";
 import { clientIp, fromOurSite, preflight, reply, throttle } from "@/lib/site-public";
-import { cleanMessages, siteAssistantTurn } from "@/lib/site-assistant";
+import { cleanMessages, overDailyAllowance, siteAssistantTurn } from "@/lib/site-assistant";
 
 /**
  * Public website endpoint: one turn of the AI assistant on cndprinting.com (12/3/26).
  * The page sends the conversation so far; this answers with what the assistant says next, or
  * with the tools it wants the page to run (die search, plan card, price, request card).
- * No login. It reads and writes nothing in the database and keeps nothing.
+ * No login. No conversation is stored. The only thing kept is a count of turns per visitor per
+ * day, under a scrambled id (the daily allowance, see overDailyAllowance in site-assistant.ts).
  *
  * Switch it off without a deploy: set SITE_ASSISTANT=0 in Vercel. The page then falls back to its
  * step-by-step guided mode.
@@ -35,6 +36,9 @@ export async function POST(req: NextRequest) {
 
   const checked = cleanMessages(b.messages);
   if ("error" in checked) return reply(req, { ok: false, code: "invalid_request", error: checked.error }, 400);
+
+  // Over the daily allowance: answer "switched off", so the page carries on in its guided mode.
+  if (await overDailyAllowance(clientIp(req))) return reply(req, { ok: false, code: "sampling_disabled" }, 429);
 
   const context = b.context && typeof b.context === "object" ? (b.context as Record<string, unknown>) : {};
   const turn = await siteAssistantTurn(context, checked.messages);
