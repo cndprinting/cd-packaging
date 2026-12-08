@@ -45,6 +45,46 @@ export function throttle(max: number, windowMs = 10 * 60 * 1000) {
   };
 }
 
+/**
+ * The "are you a person" check on the website forms (Cloudflare Turnstile; Benjy 12/7/26, after
+ * a run of scripted form spam). The page gets a one-time token from Cloudflare and sends it with
+ * the form as `ts`; this asks Cloudflare whether that token is good.
+ *
+ * Off until TURNSTILE_SECRET_KEY is set in Vercel, so the code can ship before the keys exist.
+ * Switch it off again without a deploy by removing that variable.
+ *
+ *   "off"          no key set, nothing checked
+ *   "ok"           Cloudflare says a person sent it
+ *   "failed"       no token, a used or made-up token: turn the request away
+ *   "unavailable"  Cloudflare could not be reached, or OUR key is wrong: let the request through.
+ *                  Losing a real quote request is worse than letting one piece of spam in.
+ */
+export type HumanCheck = "off" | "ok" | "failed" | "unavailable";
+export async function humanCheck(req: NextRequest, token: unknown): Promise<HumanCheck> {
+  const secret = process.env.TURNSTILE_SECRET_KEY;
+  if (!secret) return "off";
+  const t = typeof token === "string" ? token.trim() : "";
+  if (!t || t.length > 2048) return "failed";
+  try {
+    const body = new URLSearchParams({ secret, response: t });
+    const ip = clientIp(req);
+    if (ip !== "unknown") body.set("remoteip", ip);
+    const r = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) { console.error("[Godzilla SITE] captcha check answered", r.status); return "unavailable"; }
+    const j = (await r.json()) as { success?: boolean; "error-codes"?: string[] };
+    if (j.success) return "ok";
+    const codes = j["error-codes"] || [];
+    if (codes.some((c) => c === "missing-input-secret" || c === "invalid-input-secret" || c === "internal-error")) {
+      console.error("[Godzilla SITE] captcha check is not working, letting requests through:", codes.join(", "));
+      return "unavailable";
+    }
+    return "failed";
+  } catch (e) {
+    console.error("[Godzilla SITE] captcha check could not be reached, letting the request through:", e instanceof Error ? e.message : e);
+    return "unavailable";
+  }
+}
+
 export const clean = (v: unknown, max: number) => String(v ?? "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").trim().slice(0, max);
 export const validEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 

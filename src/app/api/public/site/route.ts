@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { POST as intakePost } from "@/app/api/intake/route";
-import { allowedOrigins, clean, clientIp, newRef, ourUpload, preflight, reply, throttle, validEmail } from "@/lib/site-public";
+import { allowedOrigins, clean, clientIp, humanCheck, newRef, ourUpload, preflight, reply, throttle, validEmail } from "@/lib/site-public";
 
 /**
  * Public website endpoint (11/22/26). The new cndprinting.com pages post their forms here
@@ -57,6 +57,12 @@ export async function POST(req: NextRequest) {
   const ref = newRef();
   // A filled hidden field means a bot. Answer as if it worked and drop it.
   if (clean(b.hp, 50)) return reply(req, { ok: true, ref });
+  // The "are you a person" check (Cloudflare Turnstile). Does nothing until its key is set in Vercel.
+  // Checked before the test flag, so the review site proves the check end to end without creating a lead.
+  if ((await humanCheck(req, b.ts)) === "failed") {
+    console.warn("[Godzilla SITE] form turned away, captcha not passed:", JSON.stringify({ kind, company, email, hasToken: !!b.ts }));
+    return reply(req, { error: "We could not confirm that request. Please try again, or call 727-572-9999 or email sales@cndprinting.com.", code: "captcha" }, 400);
+  }
   // The review site sends test:true, which proves the connection end to end and creates nothing.
   if (b.test === true) return reply(req, { ok: true, ref: "TEST-" + ref.slice(2), test: true });
 
