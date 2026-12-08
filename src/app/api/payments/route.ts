@@ -153,7 +153,9 @@ export async function POST(request: NextRequest) {
       // Sending a draft approves it (it enters AR now).
       if (cur.status === "draft") cur = await prisma.invoice.update({ where: { id: cur.id }, data: { status: "pending", notes: `${cur.notes ? cur.notes + "\n" : ""}Approved by ${session.name} on ${new Date().toLocaleDateString("en-US")}` }, include: { payments: true } });
       if (!cur.payToken) cur = await prisma.invoice.update({ where: { id: cur.id }, data: { payToken: newPayToken() }, include: { payments: true } });
-      if (to !== cur.contactEmail) cur = await prisma.invoice.update({ where: { id: cur.id }, data: { contactEmail: to }, include: { payments: true } });
+      // A copy sent to a C&D mailbox (Denise sends to herself, then forwards) is
+      // not the customer's address: keep the one on file (12/8/26, Old Hyde Park).
+      if (to !== cur.contactEmail && !/@cndprinting\.com$/i.test(to)) cur = await prisma.invoice.update({ where: { id: cur.id }, data: { contactEmail: to }, include: { payments: true } });
       const r = await sendEmail({ from: AR_FROM, to, cc: session.email && session.email !== AR_FROM ? [session.email] : undefined, subject: `${cur.kind === "final" ? "Invoice" : "Deposit invoice"} ${cur.invoiceNumber} · ${new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(remaining(cur))} | C&D Printing`, body: invoiceEmailHtml(cur) });
       if (!r.success) return NextResponse.json({ error: r.error || "Email failed" }, { status: 502 });
       await prisma.invoice.update({ where: { id: cur.id }, data: { sentAt: cur.sentAt || new Date(), notes: `${cur.notes ? cur.notes + "\n" : ""}Sent to ${to} by ${session.name} on ${new Date().toLocaleDateString("en-US")}` } });

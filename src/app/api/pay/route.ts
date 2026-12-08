@@ -41,7 +41,9 @@ export async function POST(request: NextRequest) {
       payment_method_types: method === "ach" ? ["us_bank_account"] : ["card"],
       line_items: [{ price_data: { currency: "usd", product_data: { name: `${inv.invoiceNumber} · ${part === "deposit" ? depositLabel(inv) : "Balance"} · ${inv.customerName}`, description: method === "card" ? `${base.toFixed(2)} + 3% card surcharge` : "Bank transfer, no fee" }, unit_amount: Math.round((base + surcharge) * 100) }, quantity: 1 }],
       mode: "payment",
-      customer_email: inv.contactEmail || undefined,
+      // Never prefill a C&D address: Stripe Link would text its code to C&D's
+      // phone instead of the customer's (12/8/26, Old Hyde Park invoice 263744).
+      customer_email: inv.contactEmail && !/@cndprinting\.com$/i.test(inv.contactEmail.trim()) ? inv.contactEmail : undefined,
       success_url: `${origin}/pay/${token}?paid=1`,
       cancel_url: `${origin}/pay/${token}`,
       metadata: { invoiceId: inv.id, paymentType: part, method, baseAmount: String(base) },
