@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
-import { researchLead, PROFILE_SELECT } from "@/lib/lead-research";
+import { researchLead, PROFILE_SELECT, leadResearchOn } from "@/lib/lead-research";
 
 // Research one lead on the web and fill its Company profile (Simon 12/7/26).
 // The import screen calls this for each new lead; the lead's "Research" button too.
@@ -9,6 +9,7 @@ export const maxDuration = 300;
 export async function POST(request: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!leadResearchOn()) return NextResponse.json({ error: "Company research is turned off" }, { status: 403 });
   const prisma = (await import("@/lib/prisma")).default;
   if (!prisma) return NextResponse.json({ error: "Database not available" }, { status: 500 });
   const u = await prisma.user.findUnique({ where: { id: session.id }, select: { pipelineAccess: true } });

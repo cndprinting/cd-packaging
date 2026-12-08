@@ -7,6 +7,11 @@ import { getClaude } from "@/lib/agent/claude";
 
 const MODEL = "claude-opus-4-8";
 
+// ARCHIVED 12/8/26 (Benjy): one 59-row import with research on used up the whole
+// Anthropic balance in ~25 minutes. Off unless LEAD_RESEARCH_ENABLED=true is set
+// on Vercel. Profiles already researched still show on the lead.
+export const leadResearchOn = () => process.env.LEAD_RESEARCH_ENABLED === "true";
+
 const RESEARCH_SYSTEM = `You research a company for the sales team at C&D Printing & Packaging (St. Petersburg, Florida). C&D makes folding cartons and paperboard boxes (offset Komori presses, die cutting, folder-gluing, foil, embossing, coating), commercial print (brochures, mailers, labels, inserts) and digital print. C&D does NOT make corrugated shipping boxes, flexible film, glass, plastic or metal containers.
 
 Use web search to find, about this company:
@@ -36,6 +41,7 @@ export type Profile = {
 
 /** Research one company on the web. Null if AI isn't configured or nothing came back. */
 export async function researchCompany(input: { name: string; website?: string | null; city?: string | null; state?: string | null; notes?: string | null }): Promise<Profile | null> {
+  if (!leadResearchOn()) return null;
   const claude = getClaude();
   if (!claude) return null;
   const user = `Company: ${input.name}${input.website ? `\nWebsite: ${input.website}` : ""}${input.city || input.state ? `\nLocation given: ${[input.city, input.state].filter(Boolean).join(", ")}` : ""}${input.notes ? `\nFrom the rep's import sheet: ${String(input.notes).slice(0, 600)}` : ""}`;
@@ -74,6 +80,7 @@ export async function researchCompany(input: { name: string; website?: string | 
 
 /** Research a lead and store its Company profile. Fills blank city/state/website/end market; never overwrites what the rep entered. */
 export async function researchLead(prisma: any, leadId: string): Promise<{ ok: boolean; error?: string; lead?: any }> {
+  if (!leadResearchOn()) return { ok: false, error: "Company research is turned off" };
   const l = await prisma.lead.findUnique({ where: { id: leadId }, select: { id: true, companyName: true, website: true, city: true, state: true, endMarket: true, commentary: true } });
   if (!l) return { ok: false, error: "Lead not found" };
   await prisma.lead.update({ where: { id: leadId }, data: { profileStatus: "queued" } });

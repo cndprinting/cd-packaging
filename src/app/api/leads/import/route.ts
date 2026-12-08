@@ -175,7 +175,7 @@ export async function POST(request: NextRequest) {
         ownerName: t(v.ownerName, 40) || defaultOwner,
         source: "prospecting", pipelineStage: "LEAD", stage: NEW_LEAD,
         agentHold: !agentMayEmail, // imported leads are not cold-emailed by the agent unless the rep says so
-        profileStatus: b.research === true ? "queued" : null, createdBy: session.id,
+        profileStatus: null, // research archived 12/8/26 createdBy: session.id,
         ...(contactName || validEmail ? { contacts: { create: [{ name: contactName || validEmail!, title: t(v.contactTitle, 120), email: validEmail, sort: 0 }] } } : {}),
       },
       select: { id: true, companyName: true },

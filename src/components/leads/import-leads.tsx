@@ -18,7 +18,7 @@ export function ImportLeads({ owners, defaultOwner, onClose, onDone }: { owners:
   const [mapping, setMapping] = useState<string[]>([]);
   const [owner, setOwner] = useState(owners.includes(defaultOwner) ? defaultOwner : "TBD");
   const [agentMayEmail, setAgentMayEmail] = useState(false);
-  const [research, setResearch] = useState(false); // off by default: AI research costs money per lead (Benjy 12/7/26)
+  const research = false; // AI company research ARCHIVED 12/8/26 (Benjy): it used up the whole Anthropic balance
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [res, setRes] = useState<Result | null>(null);
@@ -122,7 +122,6 @@ export function ImportLeads({ owners, defaultOwner, onClose, onDone }: { owners:
               <label className="block text-sm"><span className="text-gray-600">Owner for rows with no Owner column</span>
                 <select value={owner} onChange={(e) => setOwner(e.target.value)} className="mt-1 w-full rounded-md border border-gray-300 px-2 py-2 text-sm">{owners.map((o) => <option key={o} value={o}>{o}</option>)}</select></label>
               <div className="space-y-2 pt-5 text-sm">
-                <label className="flex items-start gap-2"><input type="checkbox" checked={research} onChange={(e) => setResearch(e.target.checked)} className="mt-0.5" /><span>Also research each company with AI (fit, what to pitch, where they make it, HQ, related companies). Costs a few cents per company; you can run it later on any single lead with Research company.</span></label>
                 <label className="flex items-start gap-2"><input type="checkbox" checked={agentMayEmail} onChange={(e) => setAgentMayEmail(e.target.checked)} className="mt-0.5" /><span>Let Jessica (the outreach agent) email these contacts. Off: the leads are marked &quot;Don&apos;t email (agent)&quot;.</span></label>
               </div>
             </div>
@@ -163,45 +162,25 @@ const FIT: Record<string, [string, string]> = { good: ["Good fit", "bg-green-100
 export const fitBadge = (fit: string | null | undefined) => (fit && FIT[fit] ? FIT[fit] : null);
 
 // Company profile on the lead (Simon 12/7/26): what the web research found.
-export function CompanyProfile({ leadId, onFit }: { leadId: string; onFit?: (fit: string | null) => void }) {
+export function CompanyProfile({ leadId }: { leadId: string; onFit?: (fit: string | null) => void }) {
+  // Research is ARCHIVED (12/8/26): no button. Profiles researched before then still show.
   const [l, setL] = useState<any>(null);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
   useEffect(() => { fetch(`/api/leads/research?id=${leadId}`).then((r) => r.json()).then((d) => d.lead && setL(d.lead)).catch(() => {}); }, [leadId]);
-  const run = async () => {
-    setBusy(true); setErr(null);
-    try {
-      const r = await fetch("/api/leads/research", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: leadId }) });
-      const d = await r.json();
-      if (!r.ok) setErr(d.error || "Research failed"); else { setL(d.lead); onFit?.(d.lead.profileFit); }
-    } catch { setErr("Could not reach the server"); }
-    setBusy(false);
-  };
+  if (l?.profileStatus !== "done") return null;
   let sources: { title: string; url: string }[] = [];
-  try { sources = l?.profileSources ? JSON.parse(l.profileSources) : []; } catch { /* none */ }
-  const fb = fitBadge(l?.profileFit);
-  const has = l?.profileStatus === "done";
+  try { sources = l.profileSources ? JSON.parse(l.profileSources) : []; } catch { /* none */ }
+  const fb = fitBadge(l.profileFit);
   const row = (label: string, v: string | null) => v ? <div><div className="text-[11px] font-medium uppercase tracking-wide text-gray-500">{label}</div><div className="text-sm text-gray-800">{v}</div></div> : null;
   return (
     <div className="sm:col-span-3 rounded-md border border-gray-200 bg-white p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-medium text-gray-500">Company profile{has && l.profileAt && <span className="ml-2 font-normal text-gray-400">researched {new Date(l.profileAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>}</span>
-        <button type="button" onClick={run} disabled={busy} className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs text-gray-700 hover:bg-gray-50 disabled:opacity-50">
-          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}{busy ? "Researching (about a minute)…" : has ? "Research again" : "Research company"}
-        </button>
+      <span className="text-xs font-medium text-gray-500">Company profile{l.profileAt && <span className="ml-2 font-normal text-gray-400">researched {new Date(l.profileAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>}</span>
+      <div className="mt-2 space-y-2">
+        {fb && <div className="flex flex-wrap items-center gap-2"><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${fb[1]}`}>{fb[0]}</span>{l.profileFitWhy && <span className="text-sm text-gray-700">{l.profileFitWhy}</span>}</div>}
+        {row("Summary", l.profileSummary)}
+        {row("What to pitch", l.profilePitch)}
+        <div className="grid gap-2 sm:grid-cols-3">{row("Where they make it", l.profileManufacturing)}{row("Headquarters", l.profileHq)}{row("Related companies", l.profileAffiliates)}</div>
+        {sources.length > 0 && <div className="text-xs text-gray-500">Sources: {sources.map((s, i) => <a key={i} href={s.url} target="_blank" rel="noreferrer" className="mr-2 text-brand-700 hover:underline">{s.title.length > 40 ? `${s.title.slice(0, 40)}…` : s.title}</a>)}</div>}
       </div>
-      {err && <div className="mt-1 text-xs text-red-600">{err}</div>}
-      {has ? (
-        <div className="mt-2 space-y-2">
-          {fb && <div className="flex flex-wrap items-center gap-2"><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${fb[1]}`}>{fb[0]}</span>{l.profileFitWhy && <span className="text-sm text-gray-700">{l.profileFitWhy}</span>}</div>}
-          {row("Summary", l.profileSummary)}
-          {row("What to pitch", l.profilePitch)}
-          <div className="grid gap-2 sm:grid-cols-3">{row("Where they make it", l.profileManufacturing)}{row("Headquarters", l.profileHq)}{row("Related companies", l.profileAffiliates)}</div>
-          {sources.length > 0 && <div className="text-xs text-gray-500">Sources: {sources.map((s, i) => <a key={i} href={s.url} target="_blank" rel="noreferrer" className="mr-2 text-brand-700 hover:underline">{s.title.length > 40 ? `${s.title.slice(0, 40)}…` : s.title}</a>)}</div>}
-        </div>
-      ) : (
-        <p className="mt-1 text-xs text-gray-400">{l?.profileStatus === "queued" ? "Research is running or was interrupted. Click Research company to run it." : l?.profileStatus === "failed" ? "The last research came back empty. Try again." : "Looks the company up on the web: is it a packaging fit for C&D, what to pitch, where they make it, where HQ is, and related companies."}</p>
-      )}
     </div>
   );
 }
