@@ -373,6 +373,36 @@ export async function POST(req: NextRequest) {
   // eslint-disable-next-line no-console
   console.log("[Godzilla INTAKE] new lead", lead.id, company, productCategory);
 
+  // New-lead heads-up to the owners + Simon (Benjy 12/7/26), like the old Elementor
+  // notification. One email per form lead: blocked/scam and existing-account leads
+  // already get their own owner alert below, so they are skipped here.
+  if (!blockedReason && !scamHigh && !existingRel) {
+    try {
+      const { OWNERS, agentSend } = await import("@/lib/agent/agent");
+      const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      const ref = pick("website reference");
+      const row = (k: string, v?: string | null) => v ? `<tr><td style="padding:2px 12px 2px 0;color:#666;vertical-align:top;">${k}</td><td style="padding:2px 0;">${esc(v)}</td></tr>` : "";
+      const next = notAQuote
+        ? `Screened as <strong>not a quote</strong> (${esc(claude?.notAQuoteReason || "a solicitation, not a print/packaging request")}). Filed to Lost; Jessica will not reply. If that is wrong, pick it up from the Leads tab.`
+        : `Jessica is handling it: she will ask the customer for anything missing and send the brief to Mary. Benjy, Albert and Simon are copied on those emails as usual.`;
+      const notice = {
+        to: OWNERS,
+        subject: `${notAQuote ? "New form lead (not a quote)" : "New lead"}: ${lead.companyName}`,
+        body: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;color:#1a1a1a;"><p>A new lead just came in through the website form.</p>`
+          + `<table style="border-collapse:collapse;font-size:14px;">`
+          + row("Company", lead.companyName) + row("Contact", contactName) + row("Email", email) + row("Phone", phone)
+          + row("Product", [productField, otherType].filter(Boolean).join(" · ") || productCategory) + row("Quantity", quantity)
+          + row("Artwork", artwork ? "Uploaded" : "None sent") + row("Website ref", ref) + row("Page", sourceUrl)
+          + `</table>`
+          + (inquiry ? `<p><strong>Their message:</strong><br>${esc(inquiry).replace(/\n/g, "<br>")}</p>` : "")
+          + (isVip ? `<p><strong>Potential major client.</strong> ${esc(claude?.vipReason || "")}</p>` : "")
+          + (dupNote ? `<p>${esc(dupNote)}</p>` : "")
+          + `<p>${next}</p><p><a href="https://packaging.cndprinting.com/dashboard/pipeline">Open the Leads tab in Godzilla</a></p></div>`,
+      };
+      await agentSend(notice);
+    } catch (e) { console.error("[Godzilla INTAKE] new-lead notice failed", e); }
+  }
+
   // Fraud guard: blocked or high scam risk → the agent does NOT contact anyone.
   // Alert the owners so a human can decide if it's actually legit.
   if (blockedReason || scamHigh) {
