@@ -58,6 +58,8 @@ export function isHumanOwned(lead: LeadViewInput): boolean {
 
 export function leadMode(lead: LeadViewInput): LeadMode {
   if (isHumanOwned(lead)) return "human";
+  // Marked as spam by a person (Benjy 12/7/26): already decided, nothing waits on anyone.
+  if (lead.stage === "Spam") return "idle";
   const a = lead.agentStatus || "";
   const o = lead.outreachStatus || "";
   if (NEEDS_YOU_AGENT.includes(a) || NEEDS_YOU_OUTREACH.includes(o)) return "needs_you";

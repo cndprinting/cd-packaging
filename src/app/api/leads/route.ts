@@ -157,7 +157,48 @@ export async function PUT(request: NextRequest) {
   const g = await gate();
   if ("error" in g) return NextResponse.json({ error: g.error }, { status: g.status });
   const body = await request.json();
+  if (typeof body?.markSpam === "boolean") return markSpam(g.prisma, body.id, body.markSpam, g.session.name || g.session.email || "someone");
   return updateLead(g.prisma, body);
+}
+
+// "Mark as spam" button (Benjy 12/7/26, the Sun Coast Roofers Supply case: four
+// fake form leads from one address). Spam = Lost + stage "Spam" + agent blocked,
+// so Jessica never chases or answers it. Every other non-customer lead from the
+// same email address goes with it, and intake files future forms from that
+// address as spam (see /api/intake). "Not spam" reopens the lead clicked and
+// clears the address (its other leads stay in Lost, relabeled).
+async function markSpam(prisma: any, id: string, spam: boolean, by: string) {
+  if (!id) return NextResponse.json({ error: "ID required" }, { status: 400 });
+  const lead = await prisma.lead.findUnique({ where: { id }, select: { id: true, contactEmail: true, pipelineStage: true } });
+  if (!lead) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+  if (lead.pipelineStage === "CUSTOMER") return NextResponse.json({ error: "This is a customer. Customers can't be marked as spam." }, { status: 400 });
+  const day = new Date().toLocaleDateString("en-US", { month: "numeric", day: "numeric", year: "numeric", timeZone: "America/New_York" });
+
+  if (!spam) {
+    // The address is cleared: its other spam leads stay in Lost but lose the
+    // "Spam" label, so intake stops filing this sender's forms as spam.
+    const em = String(lead.contactEmail || "").trim();
+    if (em) await prisma.lead.updateMany({ where: { id: { not: id }, contactEmail: { equals: em, mode: "insensitive" }, stage: "Spam" }, data: { stage: "Not spam (was marked spam)" } });
+    const cur = await prisma.lead.findUnique({ where: { id }, select: { commentary: true } });
+    const updated = await prisma.lead.update({ where: { id }, data: {
+      pipelineStage: "LEAD", stage: "Reopened - not spam", agentStatus: "owner_handling", agentNextAt: null, agentHold: true,
+      commentary: `[Not spam] Reopened by ${by} ${day}. Jessica stays off it; a person follows up.\n${cur?.commentary || ""}`.slice(0, 8000),
+    } });
+    return NextResponse.json({ lead: updated, ids: [id] });
+  }
+
+  const email = String(lead.contactEmail || "").trim().toLowerCase();
+  const targets = email
+    ? await prisma.lead.findMany({ where: { contactEmail: { equals: email, mode: "insensitive" }, pipelineStage: { not: "CUSTOMER" } }, select: { id: true, commentary: true, outreachStatus: true } })
+    : await prisma.lead.findMany({ where: { id }, select: { id: true, commentary: true, outreachStatus: true } });
+  for (const t of targets) {
+    await prisma.lead.update({ where: { id: t.id }, data: {
+      pipelineStage: "LOST", stage: "Spam", agentStatus: "blocked", agentNextAt: null, agentHold: true, outreachNextAt: null,
+      ...(t.outreachStatus && !["unsubscribed", "bounced"].includes(t.outreachStatus) ? { outreachStatus: "done" } : {}),
+      commentary: `[Spam] Marked as spam by ${by} ${day}. Jessica will not contact or answer them.\n${t.commentary || ""}`.slice(0, 8000),
+    } });
+  }
+  return NextResponse.json({ ok: true, ids: targets.map((t: any) => t.id) });
 }
 
 // Shared by PUT and by the page-unload beacon (navigator.sendBeacon can only

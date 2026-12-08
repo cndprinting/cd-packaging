@@ -573,6 +573,17 @@ export default function PipelinePage() {
     setLeads((p) => p.map((l) => (l.id === id ? { ...l, leadType: value, leadTypeOverride: value } : l)));
     await savePut({ id, leadTypeOverride: value });
   };
+  // Mark as spam / Not spam (Benjy 12/7/26). Spam moves every lead from the same
+  // email to Lost, so reload the list afterward to show all of them.
+  const setSpam = async (l: Lead, spam: boolean) => {
+    const who = l.contactEmail ? ` from ${l.contactEmail}` : "";
+    const msg = spam
+      ? `Mark ${l.companyName} as spam?\n\nThis moves it${l.contactEmail ? " and every other lead" + who : ""} to Lost, and Jessica will not contact or answer them. Future website forms${who} are filed as spam automatically.`
+      : `Reopen ${l.companyName} as a real lead?\n\nIt moves back to Leads. Jessica stays off it, so a person needs to follow up.`;
+    if (!confirm(msg)) return;
+    const ok = await savePut({ id: l.id, markSpam: spam });
+    if (ok) load();
+  };
   const patch = async (id: string, field: string, value: any) => {
     setLeads((p) => p.map((l) => l.id === id ? { ...l, [field]: value } : l));
     await savePut({ id, [field]: value });
@@ -1033,6 +1044,12 @@ The lead stays open in the pipeline — you're just telling Godzilla a human has
                         <a href={`/dashboard/csr-queue?handoff=1&leadId=${encodeURIComponent(l.id)}${(l as any).companyId ? `&companyId=${encodeURIComponent((l as any).companyId)}` : ""}&customer=${encodeURIComponent(l.companyName || "")}&contact=${encodeURIComponent(l.contactName || "")}&email=${encodeURIComponent(l.contactEmail || "")}`}
                           className="w-fit rounded-md bg-brand-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-brand-700">Won it? Send to CSR</a>
                       )}
+                      {/* Mark as spam (Benjy 12/7/26): Lost + Jessica blocked, for every lead from this email, and future forms from it. */}
+                      {l.pipelineStage !== "CUSTOMER" && (l.stage === "Spam"
+                        ? <button type="button" onClick={() => setSpam(l, false)}
+                            className="w-fit rounded-md border border-gray-300 px-2 py-1 text-[11px] font-medium text-gray-700 hover:bg-gray-50">Not spam</button>
+                        : <button type="button" onClick={() => setSpam(l, true)}
+                            className="w-fit rounded-md border border-red-300 px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-50">Mark as spam</button>)}
                       {/* Outreach + agent skip live here too (Benjy 9/23): the
                           Summary view hides the Outreach column, and the skip
                           switch must never be more than one click away. */}

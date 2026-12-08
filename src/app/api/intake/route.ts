@@ -221,6 +221,25 @@ export async function POST(req: NextRequest) {
     return;
   }
 
+  // Someone on the team already marked this address as spam (the "Mark as spam"
+  // button, Benjy 12/7/26) → file it straight to Lost as Spam. No Jessica, no
+  // Mary, no new-lead email; the row is kept so the repeat is visible.
+  if (email) {
+    // "Not spam" relabels every Spam lead from the address, so this clears with it.
+    const spammer = await prisma.lead.findFirst({ where: { contactEmail: { equals: email, mode: "insensitive" }, stage: "Spam" }, select: { id: true } });
+    if (spammer) {
+      const l = await prisma.lead.create({ data: {
+        companyName: company || contactName || "Web inquiry", contactName, contactEmail: email, contactPhone: phone,
+        ownerName: "Jessica", source: "inbound", pipelineStage: "LOST", stage: "Spam", agentStatus: "blocked", agentHold: true,
+        commentary: `[Spam] Filed automatically: this email address was already marked as spam.\n${pick("looking for", "what are you", "message", "comments", "tell us", "details", "project", "describe your") || ""}`.slice(0, 8000),
+        intakeRaw: JSON.stringify(flat), lastInteraction: new Date(),
+      } });
+      leadSaved = true;
+      console.log("[Godzilla INTAKE] spam sender, filed to Lost", l.id, email);
+      return NextResponse.json({ ok: true, id: l.id, spam: true });
+    }
+  }
+
   const productField = pick("what type", "type of product", "product");
   const otherType = entries.filter(([k]) => /if other|describe|specify|please describe/i.test(k)).map(([, v]) => v).filter(Boolean).join(" · ");
   const quantity = pick("quantity", "qty") || null;
