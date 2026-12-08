@@ -5,10 +5,10 @@
 
 export const BLOCKLIST = {
   emails: ["wellborndelta@gmail.com"],          // full or partial email
-  domains: [] as string[],                       // email domain, e.g. "scam-broker.com" (csbcolorado.com removed - the BANK is legit, the person was a spoofer)
+  domains: ["suncoastrooferssupplys.com"] as string[], // email domain, e.g. "scam-broker.com" (csbcolorado.com removed - the BANK is legit, the person was a spoofer). suncoastrooferssupplys.com = form spam, Benjy 12/7/26
   names: ["chris taunt", "james wellborn"],      // contact-name substring
   phones: ["7256961153"],                        // any digits substring
-  companies: ["mid-pacific road runners"],       // company-name substring (Citizens State Bank itself is fine - only the spoofed person is blocked)
+  companies: ["mid-pacific road runners", "sun coast roofers", "suncoast roofers"], // roofers = form spam (Benjy 12/7/26); real Suncoast customers are NOT blocked       // company-name substring (Citizens State Bank itself is fine - only the spoofed person is blocked)
 };
 
 // Test traffic from our own agency (Habib) — silently ignored at intake: no
