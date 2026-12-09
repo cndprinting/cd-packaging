@@ -500,6 +500,7 @@ export default function PrintJobTicketPage() {
         .tk .dot:has(.ed), .tk .g td:has(.ed), .tk .w td:has(.ed) { overflow: visible; height: auto; }
       `}</style>
 
+      <ResultsBar jobId={jobId} editing={edit} />
       <div className="noprint" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 0", borderBottom: "1px solid #ddd", marginBottom: 8 }}>
         <a href={viewOnly ? "/dashboard/jobs" : `/dashboard/jobs/${jobId}`} style={{ color: "#15803d", fontSize: 14, textDecoration: "none" }}>&larr; {viewOnly ? "Back to Jobs" : "Back to Job"}</a>
         {viewOnly ? <span style={{ fontSize: 13, color: "#666" }}>View only</span> : <button type="button" onClick={() => { setEdit((v) => !v); setStatus(""); }} aria-pressed={edit} style={{ background: edit ? "#fff7c2" : "#fff", color: "#000", padding: "8px 16px", borderRadius: 8, fontSize: 14, fontWeight: 700, border: "2px solid #c99700", cursor: "pointer" }}>{edit ? "Done editing" : "Edit this ticket"}</button>}
@@ -539,6 +540,45 @@ export default function PrintJobTicketPage() {
           </div>
         );
       })()}
+    </div>
+  );
+}
+
+// Carrie 12/9/26: in FileMaker, after a Previous Jobs search she opens one ticket and then
+// scrolls through every full ticket in the results. This bar walks the saved search results
+// (the Previous Jobs page keeps them in sessionStorage) one ticket at a time; arrow keys too.
+function ResultsBar({ jobId, editing }: { jobId: string; editing: boolean }) {
+  const [ids, setIds] = useState<string[] | null>(null);
+  const [total, setTotal] = useState(0);
+  useEffect(() => {
+    try {
+      const s = JSON.parse(sessionStorage.getItem("gz-jobs-find") || "null");
+      const list: string[] = Array.isArray(s?.hits) ? s.hits.map((h: any) => String(h.id)) : [];
+      if (list.includes(jobId)) { setIds(list); setTotal(Number(s.total) || list.length); }
+    } catch { /* no saved search */ }
+  }, [jobId]);
+  const i = ids ? ids.indexOf(jobId) : -1;
+  const go = (k: number) => { if (ids && ids[k]) window.location.href = `/dashboard/jobs/${ids[k]}/print`; };
+  useEffect(() => {
+    if (!ids || editing) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (e.key === "ArrowRight" || e.key === "PageDown") { e.preventDefault(); go(i + 1); }
+      if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); go(i - 1); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+  if (!ids || i < 0) return null;
+  const btn = (on: boolean): React.CSSProperties => ({ background: on ? "#15803d" : "#e5e7eb", color: on ? "#fff" : "#9ca3af", padding: "7px 16px", borderRadius: 8, fontSize: 14, fontWeight: 700, border: 0, cursor: on ? "pointer" : "default" });
+  return (
+    <div className="noprint" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, padding: "8px 10px", margin: "6px 0 0", background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 8 }}>
+      <a href="/dashboard/jobs/find" style={{ color: "#15803d", fontSize: 14, textDecoration: "none" }}>&larr; Back to results</a>
+      <button type="button" onClick={() => go(i - 1)} disabled={i === 0} style={btn(i > 0)}>&#9664; Previous</button>
+      <span style={{ fontSize: 14, fontWeight: 700 }}>Ticket {i + 1} of {ids.length}{total > ids.length ? ` (first ${ids.length} of ${total} found)` : ""}</span>
+      <button type="button" onClick={() => go(i + 1)} disabled={i >= ids.length - 1} style={btn(i < ids.length - 1)}>Next &#9654;</button>
+      <span style={{ fontSize: 12, color: "#666" }}>{editing ? "Click Done editing to use the arrow keys." : "Or use the arrow keys ← →"}</span>
     </div>
   );
 }

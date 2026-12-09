@@ -152,10 +152,10 @@ export default function PreviousJobsPage() {
                   <tbody>
                     {hits.map((j) => (
                       <tr key={j.id} className="border-t hover:bg-gray-50">
-                        <td className="px-3 py-2"><Link href={`/dashboard/jobs/${j.id}`} className="font-mono text-xs font-medium text-brand-700 hover:underline">{j.jobNumber}</Link>{j.isTest && <span className="ml-1 rounded bg-yellow-300 px-1 text-[10px] font-bold text-yellow-900">TEST</span>}</td>
+                        <td className="px-3 py-2"><Link href={`/dashboard/jobs/${j.id}/print`} title="Open the full ticket" className="font-mono text-xs font-medium text-brand-700 hover:underline">{j.jobNumber}</Link>{j.isTest && <span className="ml-1 rounded bg-yellow-300 px-1 text-[10px] font-bold text-yellow-900">TEST</span>}</td>
                         <td className="px-3 py-2 whitespace-nowrap">{day(j.entered)}</td>
                         <td className="min-w-[10rem] px-3 py-2">{j.companyId ? <Link href={`/dashboard/customers/${j.companyId}`} className="hover:underline">{j.company}</Link> : j.company}</td>
-                        <td className="min-w-[16rem] px-3 py-2"><Link href={`/dashboard/jobs/${j.id}`} className="hover:underline">{j.name}</Link></td>
+                        <td className="min-w-[16rem] px-3 py-2"><Link href={`/dashboard/jobs/${j.id}/print`} title="Open the full ticket" className="hover:underline">{j.name}</Link></td>
                         <td className="px-3 py-2 text-right">{j.quantity ? j.quantity.toLocaleString() : ""}</td>
                         <td className="px-3 py-2 whitespace-nowrap">{day(j.due)}</td>
                         <td className="px-3 py-2">{j.csr}</td>
