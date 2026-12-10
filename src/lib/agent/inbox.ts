@@ -1,8 +1,9 @@
 import { getGraphClient } from "@/lib/email/graph-client";
-import { agentSend, agentMarySend, agentCustomerSend, OWNERS, MARY, SHAYLA, onMaryQuote, kickoffMailerCity, onMailerCityReply, isAutoReply, isWeekendET, firstName } from "@/lib/agent/agent";
+import { agentSend, agentMarySend, agentCustomerSend, sendMaryUploads, OWNERS, MARY, SHAYLA, onMaryQuote, kickoffMailerCity, onMailerCityReply, isAutoReply, isWeekendET, firstName } from "@/lib/agent/agent";
 import { READ_MAILBOXES, leadAgentName, leadAgentFirst, BREVITY, AGENT_MAILBOX } from "@/lib/agent/identity";
 import { handleNewJobEmail, isNewJobSubject } from "@/lib/estimate-intake";
 import { getClaude } from "@/lib/agent/claude";
+import { maryJustNeedsUpload } from "@/lib/agent/lead-files";
 import { isTestSubmission } from "@/lib/agent/blocklist";
 
 // Inbound reply handler (Benjy 6/26) — the second half of the lead↔agent
@@ -328,6 +329,8 @@ export async function pollAgentInbox(prisma: any): Promise<{ checked: number; ha
 [Agent] Mary says C&D can't produce this (${mCls?.reason || "capability blocker"}). Sent the customer a courteous decline and closed to Lost.`.slice(0, 8000) } });
           await agentSend({ to: OWNERS, subject: `FYI - declined ${ml.companyName} (can't produce)`, body: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;"><p>Mary flagged <strong>${ml.companyName}</strong> as un-producible${mCls?.reason ? ` (${mCls.reason})` : ""}. I let the customer know politely and moved the lead to Lost - nothing needed from you. Reopen it from the pipeline if you see an angle.</p>${quoted(reply)}</div>` });
         }
+      } else if (mKind === "needs_from_customer" && maryJustNeedsUpload(mCls?.reason || "") && await sendMaryUploads(prisma, ml)) {
+        // She asked for artwork the customer already uploaded. Sent her the link; the customer is not emailed.
       } else if (mKind === "needs_from_customer" && ml.contactEmail) {
         // Mary needs something from the CUSTOMER (art file, dieline, sample) →
         // relay her ask; the customer's reply routes back through the agent.

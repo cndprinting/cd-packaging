@@ -1,5 +1,6 @@
 import { randomBytes } from "crypto";
 import { acceptLine } from "@/lib/quote-accept";
+import { leadUploads, uploadsHtml } from "@/lib/agent/lead-files";
 import { sendEmail } from "@/lib/email/graph-client";
 import { AGENT_MAILBOX, AGENT_NAME, leadMailbox, leadAgentName, leadAgentFirst } from "@/lib/agent/identity";
 
@@ -285,12 +286,30 @@ export async function kickoffAgent(prisma: any, lead: any): Promise<void> {
     ${proposedCarton(lead) ? `<p><strong>The customer already agreed to a heavier folding carton instead of corrugated</strong>, as long as it's sturdy enough to ship. Please quote it on carton board. If carton can't work, tell me why and I'll get the owners involved.</p>` : ""}
     <p><strong>${lead.companyName}</strong>${lead.contactName ? ` · ${lead.contactName}` : ""}${lead.contactEmail ? ` · ${lead.contactEmail}` : ""}${lead.contactPhone ? ` · ${lead.contactPhone}` : ""}</p>
     <pre style="white-space:pre-wrap;background:#f7f7f7;border-radius:6px;padding:12px;font-family:inherit;">${(lead.commentary || "").replace(/</g, "&lt;")}</pre>
+    ${uploadsHtml(await leadUploads(prisma, lead.id))}
     <p>Thanks,<br>${leadAgentFirst(lead)}</p>`);
   await agentMarySend(prisma, lead, { body });
   await prisma.lead.update({
     where: { id: lead.id },
     data: { agentStatus: "awaiting_mary", agentToken: token, agentNextAt: addHours(new Date(), 24), stage: "Awaiting Mary", agentLog: logLine(lead.agentLog, "Sent to Mary for quote") },
   });
+}
+
+// Mary asked for artwork the customer already uploaded on the website: send HER the
+// link and keep her clock running, instead of asking the customer again (12/10/26).
+// Only once per lead; if she asks again, it goes to the customer like before.
+export async function sendMaryUploads(prisma: any, lead: any): Promise<boolean> {
+  if (/Sent Mary the customer's uploaded file/.test(lead.agentLog || "")) return false;
+  const files = uploadsHtml(await leadUploads(prisma, lead.id));
+  if (!files) return false;
+  await agentMarySend(prisma, lead, { body: wrap(`
+    <p>Hi Mary,</p>
+    <p>${lead.companyName} already sent this with their request.</p>
+    ${files}
+    <p>If you need something different, reply and tell me what, and I'll ask them.</p>
+    <p>Thanks,<br>${leadAgentFirst(lead)}</p>`) });
+  await prisma.lead.update({ where: { id: lead.id }, data: { agentStatus: "awaiting_mary", stage: "Awaiting Mary", agentNextAt: addHours(new Date(), 24), agentLog: logLine(lead.agentLog, "Sent Mary the customer's uploaded file") } });
+  return true;
 }
 
 // ── Step 0 (when specs are missing): ask the CUSTOMER first ────────────────

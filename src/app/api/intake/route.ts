@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { checkBlocked, isTestSubmission } from "@/lib/agent/blocklist";
 import { sendEmail } from "@/lib/email/graph-client";
+import { attachUpload, asksForArtwork } from "@/lib/agent/lead-files";
+import { ourUpload } from "@/lib/site-public";
 
 // Last-resort safety net (Benjy 8/11 — a real lead, Louis Hunt / LOUIS DELL LLC,
 // silently vanished when the DB was over its Neon transfer cap and the intake
@@ -289,6 +291,7 @@ export async function POST(req: NextRequest) {
         ...(stopCold ? { agentHold: true, outreachStatus: "replied", outreachNextAt: null } : {}),
       },
     });
+    await attachUpload(prisma, known.id, ourUpload(artwork));
     try {
       const { OWNERS, agentSend } = await import("@/lib/agent/agent");
       await agentSend({
@@ -389,6 +392,7 @@ export async function POST(req: NextRequest) {
   });
 
   leadSaved = true; // the lead is safely in the DB; any later failure is non-fatal
+  await attachUpload(prisma, lead.id, ourUpload(artwork)); // before Jessica writes to Mary, so the link is in that email
   // eslint-disable-next-line no-console
   console.log("[Godzilla INTAKE] new lead", lead.id, company, productCategory);
 
@@ -468,7 +472,8 @@ export async function POST(req: NextRequest) {
     const named = { ...lead, productName: claude?.normalizedProduct || productCategory };
     const artworkMissing = !artwork;
     const ARTWORK_ASK = "Your print-ready artwork (or a rough proof/mockup) so we can confirm the look and exact details";
-    const blockers = claude?.quoteBlockers || [];
+    // Never ask for artwork they already uploaded (12/10/26).
+    const blockers = (claude?.quoteBlockers || []).filter((b) => artworkMissing || !asksForArtwork(b));
     // C&D does NOT do corrugated. If they asked for it, propose a heavier folding
     // carton and ask if that works, instead of quoting something we can't make.
     const wantsCorrugated = !!claude?.corrugated || /corrugat|e-?flute|b-?flute|c-?flute|\bflute\b|rsc box/i.test(`${productField} ${otherType} ${inquiry}`);
