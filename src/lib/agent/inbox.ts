@@ -1,8 +1,9 @@
 import { getGraphClient } from "@/lib/email/graph-client";
-import { agentSend, agentMarySend, agentCustomerSend, sendMaryUploads, OWNERS, MARY, SHAYLA, onMaryQuote, kickoffMailerCity, onMailerCityReply, isAutoReply, isWeekendET, firstName } from "@/lib/agent/agent";
+import { agentSend, agentMarySend, agentCustomerSend, sendMaryUploads, holdDecline, sendDecline, keepQuoting, OWNERS, MARY, SHAYLA, onMaryQuote, kickoffMailerCity, onMailerCityReply, isAutoReply, isWeekendET, firstName } from "@/lib/agent/agent";
 import { READ_MAILBOXES, leadAgentName, leadAgentFirst, BREVITY, AGENT_MAILBOX } from "@/lib/agent/identity";
 import { handleNewJobEmail, isNewJobSubject } from "@/lib/estimate-intake";
 import { getClaude } from "@/lib/agent/claude";
+import { declineAnswer } from "@/lib/agent/decline";
 import { maryJustNeedsUpload } from "@/lib/agent/lead-files";
 import { isTestSubmission } from "@/lib/agent/blocklist";
 
@@ -157,6 +158,26 @@ export async function pollAgentInbox(prisma: any): Promise<{ checked: number; ha
     // Only fires on a held quote (quote_received); once sent, re-polls no-op.
     if (OWNERS.some((o) => o.toLowerCase() === from)) {
       const subj = (m.subject || "").replace(/^((re|fw|fwd):\s*)+/i, "").trim();
+      // Same idea for "Approve decline: X" (Benjy 12/10/26). Only a plain yes sends it.
+      const dm = subj.match(/^approve decline:\s*(.+)$/i);
+      if (dm) {
+        const lead = await prisma.lead.findFirst({ where: { companyName: { equals: dm[1].trim(), mode: "insensitive" }, agentStatus: "decline_pending" }, orderBy: { updatedAt: "desc" } });
+        if (lead) {
+          let txt = (m.bodyPreview || "").trim();
+          try {
+            const fm: any = await client.api(`/users/${MAILBOX}/messages/${m.id}`).header("Prefer", 'outlook.body-content-type="text"').select("uniqueBody").get();
+            if (fm?.uniqueBody?.content?.trim()) txt = fm.uniqueBody.content.trim();
+          } catch { /* preview fallback */ }
+          const ans = declineAnswer(txt);
+          try { await client.api(`/users/${MAILBOX}/messages/${m.id}`).patch({ isRead: true }); } catch { /* ignore */ }
+          const said = ans === "send" ? await sendDecline(prisma, lead) : ans === "quote" ? await keepQuoting(prisma, lead) : false;
+          if (said) {
+            await agentSend({ to: OWNERS, subject: `${ans === "send" ? "Decline sent" : "Still quoting"}: ${lead.companyName}`, body: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;"><p>${from.split("@")[0]} replied. ${ans === "send" ? `I told <strong>${lead.companyName}</strong> we can't make it and moved the lead to Lost.` : `I did not decline <strong>${lead.companyName}</strong>. It's back with Mary for a quote.`}</p></div>` });
+            handled++;
+          }
+          continue;
+        }
+      }
       const am = subj.match(/^approve quote:\s*(.+)$/i);
       if (am) {
         const lead = await prisma.lead.findFirst({
@@ -204,7 +225,7 @@ export async function pollAgentInbox(prisma: any): Promise<{ checked: number; ha
       // a revised price, an answer, freight from Shayla — after the lead has
       // moved to quote_received/needs_owner/sent, and those were dropped on the
       // floor because the matcher only looked at awaiting_mary.
-      const LIVE_FOR_INTERNAL = ["awaiting_mary", "quote_received", "needs_owner", "needs_info", "awaiting_customer_file", "awaiting_customer_info", "info_nudge_1", "sent", "followup_1", "followup_2", "followup_3", "quote_no_reply", "replied"];
+      const LIVE_FOR_INTERNAL = ["awaiting_mary", "decline_pending", "quote_received", "needs_owner", "needs_info", "awaiting_customer_file", "awaiting_customer_info", "info_nudge_1", "sent", "followup_1", "followup_2", "followup_3", "quote_no_reply", "replied"];
       // Match on the AGENT's own conversation/state, NOT on who owns the lead
       // (Benjy 7/27): embe is Suzanne's but the agent had asked Mary for that
       // quote, and her reply was being dropped because the owner wasn't
@@ -306,6 +327,11 @@ export async function pollAgentInbox(prisma: any): Promise<{ checked: number; ha
 
       if (mKind === "quote" && /\$/.test(reply)) {
         await onMaryQuote(prisma, ml, reply); // has a price → run it as the quote
+      } else if (mKind === "partial") {
+        // She can do part of it, or pricing is coming: we ARE quoting. The customer hears nothing yet.
+        await prisma.lead.update({ where: { id: ml.id }, data: { agentStatus: "awaiting_mary", stage: "Awaiting Mary", agentDraft: null, agentNextAt: new Date(Date.now() + 2 * 24 * 3600 * 1000), commentary: `${ml.commentary || ""}
+[Agent] Mary is quoting this, but not all of it: ${mCls?.reason || "see her reply"}`.slice(0, 8000) } });
+        await agentSend({ to: OWNERS, subject: `Mary is quoting part of ${ml.companyName}`, body: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;"><p>Mary is quoting <strong>${ml.companyName}</strong>, but there's a part we can't do. I haven't told the customer, so please mention it when the quote goes out. Her note:</p>${quoted(reply)}</div>` });
       } else if (mKind === "cannot_do") {
         if (mCls?.corrugated && !mCls?.otherBlocker) {
           // Only blocker is corrugated → run the standard play: propose a
@@ -319,15 +345,9 @@ export async function pollAgentInbox(prisma: any): Promise<{ checked: number; ha
             await agentSend({ to: OWNERS, subject: `FYI - ${ml.companyName} is corrugated; proposed folding carton`, body: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;"><p>Mary flagged <strong>${ml.companyName}</strong> as corrugated (we don't make corrugated), so I stopped chasing her and asked the customer whether a heavier folding carton works. Her note:</p>${quoted(reply)}</div>` });
           }
         } else {
-          // Hard blocker (size / process) → close the loop OURSELVES: tell the
-          // customer honestly, move the lead to Lost, one-time FYI to owners.
-          // No digest nagging for a decision that has no real choice (Benjy 7/14).
-          if (ml.contactEmail) {
-            await agentCustomerSend(prisma, ml, { body: `<div style="font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;font-size:14px;line-height:1.6;"><p>Hi ${(ml.contactName || "there").trim().split(/\s+/)[0].replace(/["'“”]/g, "") || "there"},</p><p>Thank you for your patience while our production team took a close look. I have to be straight with you: ${mCls?.reason ? mCls.reason.replace(/</g, "&lt;") : "this one falls outside what our equipment can produce"}, so we are not able to make this project for you, and I did not want to leave you waiting on a quote that was not coming.</p><p>If your needs ever shift toward folding cartons or printed pieces in our range, we would genuinely love to help. Wishing you the best with this one.</p><p>Best regards,<br>${leadAgentName(ml)}</p></div>` });
-          }
-          await prisma.lead.update({ where: { id: ml.id }, data: { agentStatus: "declined", stage: `Can't produce - customer told`, pipelineStage: "LOST", agentNextAt: null, commentary: `${ml.commentary || ""}
-[Agent] Mary says C&D can't produce this (${mCls?.reason || "capability blocker"}). Sent the customer a courteous decline and closed to Lost.`.slice(0, 8000) } });
-          await agentSend({ to: OWNERS, subject: `FYI - declined ${ml.companyName} (can't produce)`, body: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;"><p>Mary flagged <strong>${ml.companyName}</strong> as un-producible${mCls?.reason ? ` (${mCls.reason})` : ""}. I let the customer know politely and moved the lead to Lost - nothing needed from you. Reopen it from the pipeline if you see an angle.</p>${quoted(reply)}</div>` });
+          // Hard blocker (size / process): draft the decline and wait for an owner's
+          // OK. Never emailed to the customer on its own (Benjy 12/10/26).
+          await holdDecline(prisma, ml, mCls?.reason || "", reply);
         }
       } else if (mKind === "needs_from_customer" && maryJustNeedsUpload(mCls?.reason || "") && await sendMaryUploads(prisma, ml)) {
         // She asked for artwork the customer already uploaded. Sent her the link; the customer is not emailed.
@@ -341,7 +361,7 @@ export async function pollAgentInbox(prisma: any): Promise<{ checked: number; ha
       } else {
         // Genuinely still working it — give Mary room, keep the normal cadence.
         const grace = new Date(Date.now() + 2 * 24 * 3600 * 1000);
-        await prisma.lead.update({ where: { id: ml.id }, data: { agentNextAt: grace } });
+        await prisma.lead.update({ where: { id: ml.id }, data: { agentNextAt: grace, ...(ml.agentStatus === "decline_pending" ? { agentStatus: "awaiting_mary", stage: "Awaiting Mary", agentDraft: null } : {}) } });
         await agentSend({ to: OWNERS, subject: `Mary replied on ${ml.companyName}`, body: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;"><p>Mary replied on <strong>${ml.companyName}</strong> (working on it, no price yet):</p>${quoted(reply)}<p>The agent will keep following up until the quote is in.</p></div>` });
       }
       handled++;
@@ -354,8 +374,8 @@ export async function pollAgentInbox(prisma: any): Promise<{ checked: number; ha
       where: {
         contactEmail: { equals: from, mode: "insensitive" },
         OR: [
-          { pipelineStage: "LEAD", agentStatus: { in: ["awaiting_customer_info", "info_nudge_1", "awaiting_mary", "quote_received", "sent", "followup_1", "followup_2", "followup_3", "quote_no_reply", "mailercity_qualifying", "awaiting_customer_file"] } },
-          { pipelineStage: "QUALIFIED", ownerName: { equals: "Jessica", mode: "insensitive" }, agentStatus: { in: ["awaiting_customer_info", "info_nudge_1", "awaiting_mary", "quote_received", "sent", "followup_1", "followup_2", "followup_3", "quote_no_reply", "mailercity_qualifying", "awaiting_customer_file", "closed"] } }, // agent-run qualified leads (Benjy 7/15)
+          { pipelineStage: "LEAD", agentStatus: { in: ["decline_pending", "awaiting_customer_info", "info_nudge_1", "awaiting_mary", "quote_received", "sent", "followup_1", "followup_2", "followup_3", "quote_no_reply", "mailercity_qualifying", "awaiting_customer_file"] } },
+          { pipelineStage: "QUALIFIED", ownerName: { equals: "Jessica", mode: "insensitive" }, agentStatus: { in: ["decline_pending", "awaiting_customer_info", "info_nudge_1", "awaiting_mary", "quote_received", "sent", "followup_1", "followup_2", "followup_3", "quote_no_reply", "mailercity_qualifying", "awaiting_customer_file", "closed"] } }, // agent-run qualified leads (Benjy 7/15)
           { pipelineStage: "LOST", agentStatus: "declined" }, // customer came back after a can't-produce decline (revised specs?)
         ],
       },
@@ -434,7 +454,7 @@ export async function pollAgentInbox(prisma: any): Promise<{ checked: number; ha
 
     // CASE 0: we're already quoting (Mary has it / owners reviewing). A customer
     // reply here is usually artwork or more detail — forward it to Mary, copy owners.
-    if (lead.agentStatus === "awaiting_mary" || lead.agentStatus === "quote_received") {
+    if (lead.agentStatus === "awaiting_mary" || lead.agentStatus === "quote_received" || lead.agentStatus === "decline_pending") {
       const preview = fullText.slice(0, 1500);
       await agentMarySend(prisma, lead, {
         body: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;"><p>Hi Mary,</p><p>${lead.companyName}${lead.contactName ? ` (${lead.contactName})` : ""} just sent this through${m.hasAttachments ? " (artwork attached)" : ""}. Please factor it into the quote. Thanks,<br>${leadAgentFirst(lead)}</p>${preview ? `<blockquote style="color:#555;border-left:3px solid #ddd;padding-left:10px;">${preview.replace(/</g, "&lt;")}</blockquote>` : ""}</div>`,

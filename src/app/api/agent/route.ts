@@ -107,6 +107,15 @@ export async function POST(req: NextRequest) {
     await prisma.lead.update({ where: { id: lead.id }, data: { agentStatus: "sent", agentDraft: null, agentNextAt: next } });
     return NextResponse.json({ ok: true, message: "Reply sent to the customer. The agent will keep following up if they go quiet again." });
   }
+  if (body.action === "send_decline" || body.action === "keep_quoting") {
+    const { sendDecline, keepQuoting } = await import("@/lib/agent/agent");
+    const send = body.action === "send_decline";
+    const text = String(body.text || "").trim().slice(0, 5000);
+    if (send && !text) return NextResponse.json({ error: "The email is empty" }, { status: 400 });
+    const ok = send ? await sendDecline(prisma, lead, text) : await keepQuoting(prisma, lead);
+    if (!ok) return NextResponse.json({ error: "This one was already handled." }, { status: 409 });
+    return NextResponse.json({ ok: true, message: send ? (lead.contactEmail ? "Sent to the customer. The lead is now in Lost." : "There's no email on file, so nothing was sent. The lead is now in Lost.") : "Nothing was sent. The lead is back with Mary for a quote." });
+  }
   if (body.action === "mark_replied") {
     await prisma.lead.update({ where: { id: lead.id }, data: { agentStatus: "active", stage: "Active (replied)", agentNextAt: null } });
     return NextResponse.json({ ok: true, message: "Marked active — follow-ups stopped, it's in your hands now." });

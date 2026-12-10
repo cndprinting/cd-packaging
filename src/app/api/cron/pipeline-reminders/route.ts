@@ -161,7 +161,7 @@ export async function GET(request: NextRequest) {
               // lead's Owner to yourself (not Jessica/TBD) tells Godzilla you're on it
               // and drops it from this digest (Benjy 7/14, Avini -> Suzanne).
               { agentStatus: { in: ["owner_handling", "needs_review", "needs_owner", "mailercity_handoff", "quote_no_reply"] }, OR: [{ ownerName: { in: ["Jessica", "TBD"], mode: "insensitive" } }, { ownerName: null }] },
-              { agentStatus: { in: ["quote_received", "needs_info"] } },
+              { agentStatus: { in: ["quote_received", "needs_info", "decline_pending"] } },
               { agentStatus: { in: ["awaiting_mary", "awaiting_customer_info", "info_nudge_1", "mailercity_qualifying", "awaiting_customer_file"] }, agentNextAt: { lt: stale } },
             ],
           },
@@ -189,6 +189,7 @@ export async function GET(request: NextRequest) {
       const needLabel = (l: any): string => {
         switch (l.agentStatus) {
           case "quote_received": return "Approve &amp; send Mary's quote to the customer (reply 'approved' to the Approve email)";
+          case "decline_pending": return "Mary says we can't make it - approve the decline, or say we're quoting it";
           case "replied": return "Customer replied - review and respond";
           // owner_handling means two things (Benjy 11/19): an existing account from intake, or Jessica stood down after a hand-off.
           case "owner_handling": return /^Quote accepted/i.test(l.stage || "") ? "Quote accepted online - confirm the order with the customer; the deposit invoice is with accounting" : /^Existing account/i.test(l.stage || "") ? "Existing account - reach out to them directly" : "Jessica stood down and no rep owns it - take it or assign an owner";
@@ -237,7 +238,7 @@ export async function GET(request: NextRequest) {
       select: { id: true, companyName: true, pipelineStage: true, stage: true, followUpNote: true, agentStatus: true, outreachStatus: true, commentary: true },
       take: 100,
     });
-    const ACTIVE_A = ["awaiting_customer_info", "info_nudge_1", "awaiting_mary", "quote_received", "sent", "followup_1", "followup_2", "followup_3", "quote_no_reply", "mailercity_qualifying", "awaiting_customer_file"];
+    const ACTIVE_A = ["decline_pending", "awaiting_customer_info", "info_nudge_1", "awaiting_mary", "quote_received", "sent", "followup_1", "followup_2", "followup_3", "quote_no_reply", "mailercity_qualifying", "awaiting_customer_file"];
     const ACTIVE_O = ["intro_sent", "followup_1"];
     // Benjy 9/22 ("if it's dead stop reminding me"): a lead the agent already
     // closed out (declined, disqualified, dead) is not a to-do for anyone.

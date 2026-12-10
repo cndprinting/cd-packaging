@@ -1,5 +1,6 @@
 import { randomBytes } from "crypto";
 import { acceptLine } from "@/lib/quote-accept";
+import { textToHtml } from "@/lib/agent/decline";
 import { leadUploads, uploadsHtml } from "@/lib/agent/lead-files";
 import { sendEmail } from "@/lib/email/graph-client";
 import { AGENT_MAILBOX, AGENT_NAME, leadMailbox, leadAgentName, leadAgentFirst } from "@/lib/agent/identity";
@@ -167,7 +168,7 @@ export function isAutoReply(subject?: string | null, body?: string | null): bool
   return /\bout of (the )?office\b|\bon (vacation|annual leave|holiday|leave|pto)\b|away from (the office|my email)|limited access to (my )?e-?mail|will (respond|reply|return).{0,30}(return|back in the office)|currently (out of|traveling|on leave)|i am (currently )?out\b|automated? (reply|response)|do not reply to this automated/i.test(b);
 }
 
-export async function agentSend(opts: { to: string | string[]; cc?: string | string[]; subject: string; body: string; attachments?: { name: string; contentType: string; base64Content: string }[] }) {
+export async function agentSend(opts: { ownersOnly?: boolean; to: string | string[]; cc?: string | string[]; subject: string; body: string; attachments?: { name: string; contentType: string; base64Content: string }[] }) {
   const subject = noEmDash(opts.subject);
   const body = noEmDash(opts.body);
   // Simon is copied on every agent notification (owner alerts, approvals,
@@ -176,7 +177,7 @@ export async function agentSend(opts: { to: string | string[]; cc?: string | str
   const toList = Array.isArray(opts.to) ? opts.to : [opts.to];
   const ccIn = opts.cc ? (Array.isArray(opts.cc) ? opts.cc : [opts.cc]) : [];
   const toLower = new Set(toList.map((e) => e.toLowerCase()));
-  const cc = [...new Set([...ccIn, ...AGENT_COPY])].filter((e) => !toLower.has(e.toLowerCase()));
+  const cc = [...new Set([...ccIn, ...(opts.ownersOnly ? [] : AGENT_COPY)])].filter((e) => !toLower.has(e.toLowerCase()));
   const test = process.env.AGENT_TEST_TO;
   if (test) {
     // AGENT_TEST_TO may be a comma-separated list so several owners can watch a dry run.
@@ -243,7 +244,7 @@ export async function dropIfDuplicate(prisma: any, lead: any): Promise<boolean> 
     const orMatch: any[] = [{ companyName: { equals: lead.companyName, mode: "insensitive" } }];
     if (lead.contactEmail) orMatch.push({ contactEmail: { equals: lead.contactEmail, mode: "insensitive" } });
     const dup = await prisma.lead.findFirst({
-      where: { id: { not: lead.id }, agentStatus: { in: ["awaiting_mary", "quote_received", "awaiting_customer_info", "info_nudge_1"] }, createdAt: { gte: cutoff }, OR: orMatch },
+      where: { id: { not: lead.id }, agentStatus: { in: ["awaiting_mary", "quote_received", "awaiting_customer_info", "info_nudge_1", "decline_pending"] }, createdAt: { gte: cutoff }, OR: orMatch },
       select: { id: true, companyName: true, agentStatus: true, commentary: true },
     });
     if (!dup) return false;
@@ -293,6 +294,52 @@ export async function kickoffAgent(prisma: any, lead: any): Promise<void> {
     where: { id: lead.id },
     data: { agentStatus: "awaiting_mary", agentToken: token, agentNextAt: addHours(new Date(), 24), stage: "Awaiting Mary", agentLog: logLine(lead.agentLog, "Sent to Mary for quote") },
   });
+}
+
+// ── Declines wait for an owner (Benjy 12/10/26, Securance) ─────────────────
+// Mary ruled the whole job out. Nothing goes to the customer: the draft waits on
+// the lead until Benjy, Albert or Nitay approves it (link, or reply "approved").
+export async function holdDecline(prisma: any, lead: any, reason: string, maryNote: string): Promise<void> {
+  if (lead.agentStatus === "decline_pending") return; // already asked
+  const token = lead.agentToken || newToken();
+  const why = (reason || "").trim().replace(/[.\s]+$/, "");
+  const draft = `Hi ${firstName(lead.contactName)},
+
+Thank you for your patience while our production team took a close look. Unfortunately, we are not able to make this project for you.${why ? ` ${why}.` : ""}
+
+If you ever need folding cartons or printed pieces in our range, we would be glad to help.
+
+Best regards,
+${leadAgentName(lead)}`;
+  await prisma.lead.update({ where: { id: lead.id }, data: {
+    agentStatus: "decline_pending", agentToken: token, agentNextAt: null, agentDraft: draft, stage: "Can't produce - needs your OK",
+    commentary: `${lead.commentary || ""}\n[Agent] Mary says C&D can't produce this (${why || "capability blocker"}). Decline is waiting for an owner's OK; the customer has not been told.`.slice(0, 8000),
+    agentLog: logLine(lead.agentLog, "Decline waiting for owner approval"),
+  } });
+  await agentSend({ ownersOnly: true, to: OWNERS, subject: `Approve decline: ${lead.companyName}`, body: wrap(`
+    <p>Mary says we can't make <strong>${lead.companyName}</strong>. <strong>I have not told the customer.</strong> Her note:</p>
+    <blockquote style="color:#555;border-left:3px solid #ddd;padding-left:10px;">${maryNote.slice(0, 600).replace(/</g, "&lt;")}</blockquote>
+    <p>This is what I'd send ${lead.contactEmail || "them (no email on file)"}:</p>
+    <div style="background:#f7f7f7;border-radius:6px;padding:12px;">${textToHtml(draft)}</div>
+    <p>${btn(link(lead.id, token, "decline"), "Review the decline")}</p>
+    <p>Or reply <strong>approved</strong> to send it, or <strong>no</strong> if we're quoting it.</p>`) });
+}
+
+/** Owner said yes: email the customer and close the lead. False if it was already handled. */
+export async function sendDecline(prisma: any, lead: any, text?: string): Promise<boolean> {
+  const draft = (text || lead.agentDraft || "").trim();
+  if (!draft) return false;
+  // Claim it first so a double click, or a click plus an email reply, can't send it twice.
+  const claim = await prisma.lead.updateMany({ where: { id: lead.id, agentStatus: "decline_pending" }, data: { agentStatus: "declined", stage: lead.contactEmail ? "Can't produce - customer told" : "Can't produce", pipelineStage: "LOST", agentNextAt: null, agentDraft: null, agentLog: logLine(lead.agentLog, "Owner approved the decline") } });
+  if (!claim.count) return false;
+  await agentCustomerSend(prisma, lead, { body: wrap(textToHtml(draft)) });
+  return true;
+}
+
+/** Owner said no, we're quoting it: back to Mary's clock. */
+export async function keepQuoting(prisma: any, lead: any): Promise<boolean> {
+  const r = await prisma.lead.updateMany({ where: { id: lead.id, agentStatus: "decline_pending" }, data: { agentStatus: "awaiting_mary", stage: "Awaiting Mary", agentDraft: null, agentNextAt: addHours(new Date(), 24), commentary: `${lead.commentary || ""}\n[Agent] An owner said we're quoting this. No decline was sent.`.slice(0, 8000), agentLog: logLine(lead.agentLog, "Owner turned down the decline - quoting it") } });
+  return !!r.count;
 }
 
 // Mary asked for artwork the customer already uploaded on the website: send HER the

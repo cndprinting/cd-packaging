@@ -68,6 +68,18 @@ function Inner() {
           {err && <p style={{ color: "#c00", fontSize: 13 }}>{err}</p>}
           <button style={button} disabled={busy || !replyText.trim()} onClick={() => post("approve_reply", { reply: `<p>${replyText.replace(/\n/g, "<br>")}</p>` })}>{busy ? "Sending…" : "Send reply to customer"}</button>
         </>
+      ) : doAction === "decline" ? (
+        lead.agentStatus !== "decline_pending" ? <p>This one was already handled. Nothing to do here.</p> : (
+        <>
+          <p style={{ fontWeight: "bold" }}>Mary says we can't make this. The customer has not been told.</p>
+          <p style={{ fontSize: 13, color: "#666" }}>Email to {lead.contactEmail || "(no email on file)"}. You can change it before sending.</p>
+          <textarea style={{ ...ta, minHeight: 220 }} aria-label="Decline email" value={replyText} onChange={(e) => setReplyText(e.target.value)} />
+          {err && <p style={{ color: "#c00", fontSize: 13 }}>{err}</p>}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 8 }}>
+            <button style={button} disabled={busy || !replyText.trim()} onClick={() => post("send_decline", { text: replyText })}>{busy ? "Working..." : "Send decline and close the lead"}</button>
+            <button style={{ ...button, background: "#fff", color: "#1a1a1a", border: "1px solid #d1d5db" }} disabled={busy} onClick={() => post("keep_quoting")}>Don't send, we're quoting it</button>
+          </div>
+        </>)
       ) : doAction === "approve" ? (
         <>
           <p style={{ fontWeight: "bold" }}>Quote to send the customer:</p>
