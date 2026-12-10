@@ -3,6 +3,7 @@ import { checkBlocked, isTestSubmission } from "@/lib/agent/blocklist";
 import { sendEmail } from "@/lib/email/graph-client";
 import { attachUpload, asksForArtwork } from "@/lib/agent/lead-files";
 import { ourUpload } from "@/lib/site-public";
+import { flexToNitay, isFlexLead } from "@/lib/agent/flex-review";
 
 // Last-resort safety net (Benjy 8/11 — a real lead, Louis Hunt / LOUIS DELL LLC,
 // silently vanished when the DB was over its Neon transfer cap and the intake
@@ -407,6 +408,8 @@ export async function POST(req: NextRequest) {
       const row = (k: string, v?: string | null) => v ? `<tr><td style="padding:2px 12px 2px 0;color:#666;vertical-align:top;">${k}</td><td style="padding:2px 0;">${esc(v)}</td></tr>` : "";
       const next = notAQuote
         ? `Screened as <strong>not a quote</strong> (${esc(claude?.notAQuoteReason || "a solicitation, not a print/packaging request")}). Filed to Lost; Jessica will not reply. If that is wrong, pick it up from the Leads tab.`
+        : flexToNitay() && isFlexLead(lead)
+        ? `Jessica is handling it: she will ask the customer for anything missing, price it on the FlexPack estimator and send it to Nitay to approve.`
         : `Jessica is handling it: she will ask the customer for anything missing and send the brief to Mary. Benjy, Albert and Simon are copied on those emails as usual.`;
       const notice = {
         to: OWNERS,

@@ -1,0 +1,122 @@
+// Wording and rules for flexible packaging quotes (Benjy 12/10/26): for now, pouches and other
+// flexible packaging are priced on Nitay's FlexPack engine and go to NITAY to approve, not to Mary.
+// Pure functions only; the sending lives in flex-quote.ts.
+import { priceFlexJob, cleanSpec, ZIPPER_LABELS, FINISH_LABELS, type FlexSpec } from "@/lib/flex-staff-quote";
+
+export const NITAY = "nlaor@cndprinting.com";
+export const FLEX_MARGIN = 40; // same margin as the website price
+
+/** Off switch: FLEX_TO_NITAY=off in Vercel sends flexible packaging back to Mary. */
+export const flexToNitay = () => process.env.FLEX_TO_NITAY !== "off";
+
+// Markers in the lead's agentLog.
+export const FLEX_LOG = "Flexible quote sent to Nitay";
+export const FLEX_TO_MARY_LOG = "Nitay sent this one to Mary";
+
+/** Is this one Nitay's? Goes by the product, not stray words: cartons that HOLD sachets are Mary's. */
+export function isFlexLead(lead: { productCategory?: string | null; intakeRaw?: string | null; agentLog?: string | null }): boolean {
+  const log = String(lead.agentLog || "");
+  if (log.includes(FLEX_TO_MARY_LOG) || /Proposed folding carton alternative/.test(log)) return false;
+  if (/flexible|pouch|rollstock/i.test(lead.productCategory || "")) return true;
+  try {
+    const raw = JSON.parse(lead.intakeRaw || "{}");
+    return Object.entries(raw).some(([k, v]) => /^product$/i.test(k) && /pouch|sachet|rollstock|flexible/i.test(String(v)));
+  } catch { return false; }
+}
+
+export type FlexRead = {
+  options: Partial<FlexSpec>[];   // one per quantity or version the customer asked about
+  assumptions: string[];
+  not_in_price: string[];         // things they asked for that the engine doesn't price (tear notch, hang hole...)
+  cannot_price_reason: string;    // why the flexible part can't be priced; empty when it can
+  other_items: string;            // anything that isn't flexible packaging, for Mary ("100 to 150 counter display boxes")
+};
+export type FlexPriced = { spec: FlexSpec; price: number; unit: number; cost: number; margin: number; notes: string[] };
+
+/** Price every option on Nitay's engine. An option that can't be priced lands in errors. */
+export function priceOptions(options: Partial<FlexSpec>[]): { priced: FlexPriced[]; errors: string[] } {
+  const priced: FlexPriced[] = [], errors: string[] = [];
+  for (const o of options.slice(0, 4)) {
+    const { spec } = cleanSpec(o);
+    const r = priceFlexJob(spec, { mode: "margin", pct: FLEX_MARGIN });
+    if (!r.ok) { errors.push(r.error || `Missing: ${r.missing.join(", ")}`); continue; }
+    const price = Math.max(r.priceTotal, 250);
+    const notes = r.notes.filter((n) => !/order minimum/.test(n));
+    if (r.priceTotal < 250) notes.push("Raised to our $250 order minimum.");
+    const per = spec.quantity / spec.skus;
+    if (/pouch/.test(spec.product) && per < 500) notes.push(`${Math.round(per).toLocaleString("en-US")} per design is under our 500 minimum.`);
+    if (/pouch/.test(spec.product) && per > 25000) notes.push(`${Math.round(per).toLocaleString("en-US")} per design is over the 25,000 the website will price.`);
+    if (spec.product === "rollstock" && spec.quantity < 5000) notes.push("Under our 5,000 rollstock minimum.");
+    if (spec.product === "roll_label" && per < 250) notes.push("Under our 250 per design label minimum.");
+    priced.push({ spec, price, unit: price / spec.quantity, cost: r.costTotal, margin: Math.round(((price - r.costTotal) / price) * 1000) / 10, notes });
+  }
+  return { priced, errors };
+}
+
+export const usd = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const usdUnit = (n: number) => (n < 1 ? `$${n.toFixed(3)}` : usd(n));
+
+const NAMES = { stand_up_pouch: "stand-up pouches", flat_pouch: "flat pouches", rollstock: "rollstock impressions", roll_label: "roll labels" } as const;
+const LOOK: Record<string, string> = {
+  matte_barrier: "matte barrier film", gloss_barrier: "gloss barrier film", soft_touch_barrier: "soft-touch barrier film", clear_pe: "clear film", white_pe: "white film",
+  label_white_bopp: "white BOPP", label_uncoated_paper: "uncoated paper", label_wetstrength_paper: "wet-strength paper",
+};
+const INK: Record<string, string> = { cmyk_w: "full color plus white", cmyk: "full color", cmy_w: "full color plus white", cmyk_ovg_w: "expanded-gamut color plus white", k: "black only" };
+
+/** The job in the customer's words: `2,000 flat pouches, 3" x 5", matte barrier film, ...` */
+export function customerLine(s: FlexSpec): string {
+  const size = s.product === "rollstock" ? `${s.slit_width_in}" wide with a ${s.cutoff_in}" repeat`
+    : `${s.width_in}" x ${s.height_in}"${s.product === "stand_up_pouch" && s.gusset_in ? ` with a ${s.gusset_in}" bottom gusset` : ""}`;
+  const bits = [`${s.quantity.toLocaleString("en-US")} ${NAMES[s.product]}`, size, LOOK[s.structure], INK[s.colors]];
+  if (s.zipper && s.zipper !== "none") bits.push(ZIPPER_LABELS[s.zipper].toLowerCase());
+  if (s.finish && s.finish !== "none") bits.push(FINISH_LABELS[s.finish].toLowerCase());
+  if (s.skus > 1) bits.push(`${s.skus} designs`);
+  if (s.rush !== "standard_15_day") bits.push(`${s.rush.match(/\d+/)?.[0]} business day rush`);
+  return bits.filter(Boolean).join(", ");
+}
+
+export const PRICE_BLANK = "$____";
+
+/** The email Nitay approves. A fixed template, never AI wording. With nothing priced it has a blank for his price. */
+export function flexDraft(o: { first: string; sender: string; product: string; priced: FlexPriced[]; others: boolean }): string {
+  const rush = o.priced.some((p) => p.spec.rush !== "standard_15_day");
+  const lines = o.priced.length
+    ? o.priced.map((p) => `${customerLine(p.spec)}: ${usd(p.price)} (${usdUnit(p.unit)} each)`).join("\n\n")
+    : `${o.product}: ${PRICE_BLANK}`;
+  return [
+    `Hi ${o.first},`,
+    "Thank you for reaching out. Here is your quote:",
+    lines,
+    `Shipping and any sales tax are extra.${rush ? "" : " Our standard lead time is 2 to 3 weeks after payment and final approval."}`,
+    o.others ? "We are pricing the rest of your request and will send that separately." : "",
+    "Happy to adjust the quantity or specs, just reply.",
+    `Best regards,\n${o.sender}`,
+  ].filter(Boolean).join("\n\n");
+}
+
+/** Why this email can't go out yet, or "" when it can. */
+export function draftProblem(text: string): string {
+  if (/_{2,}/.test(text)) return "Fill in the price first.";
+  if (!/\$\s?\d/.test(text)) return "There's no price in the email.";
+  return "";
+}
+
+/** The quote itself, without the greeting and sign-off: what the lead keeps as its quote. */
+export const quoteFromEmail = (text: string) =>
+  text.trim().split(/\n\s*\n/).filter((p) => !/^(hi|hello|dear)\b.{0,40}$/i.test(p.trim()) && !/^(best|thanks|thank you|regards|sincerely)\b[^.]{0,20},?\n/i.test(p.trim())).join("\n\n").trim();
+
+/** Nitay's reply to the approve email. Only a plain yes sends; a yes with a change in it is held. */
+export function flexAnswer(reply: string): "send" | "hold" {
+  const text = (reply || "").split(/\n\s*(?:On \w{3},? \w{3} \d|From: )/)[0].trim();
+  const line = (text.split(/\r?\n/)[0] || "").trim().toLowerCase();
+  if (!/^(approved?|yes|ok|okay|send( it)?|go ahead|looks good|lgtm|perfect)([\s,.!]+(please|send( it)?|thanks?|thank you|approved?|go ahead|looks good))*[\s.!]*$/.test(line)) return "hold";
+  return /[$?]|\b(but|change|instead|make it|except|wait|hold|don'?t|also)\b/i.test(text) ? "hold" : "send";
+}
+
+/** When the newest review email went to Nitay. An older "approved" must never approve a newer price. */
+export function lastReviewAt(agentLog: string | null | undefined): Date | null {
+  try {
+    const hit = (JSON.parse(agentLog || "[]") as any[]).filter((e) => String(e?.event || "").startsWith(FLEX_LOG)).pop();
+    return hit ? new Date(hit.at) : null;
+  } catch { return null; }
+}

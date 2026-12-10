@@ -1,6 +1,7 @@
 import { randomBytes } from "crypto";
 import { acceptLine } from "@/lib/quote-accept";
 import { textToHtml } from "@/lib/agent/decline";
+import { flexToNitay, isFlexLead } from "@/lib/agent/flex-review";
 import { leadUploads, uploadsHtml } from "@/lib/agent/lead-files";
 import { sendEmail } from "@/lib/email/graph-client";
 import { AGENT_MAILBOX, AGENT_NAME, leadMailbox, leadAgentName, leadAgentFirst } from "@/lib/agent/identity";
@@ -57,13 +58,13 @@ const reviewAll = () => process.env.AGENT_REVIEW_ALL === "true";
 const QUOTE_REVIEW_THRESHOLD = 5000;
 // Pull the order value out of Mary's free-text quote (largest $ figure wins).
 // Quotes under this go out, then the lead parks in Lost with no chase (Benjy 10/6).
-const SMALL_QUOTE_LOST = Number(process.env.SMALL_QUOTE_LOST || 500);
-function quoteAmount(q: string): number {
+export const SMALL_QUOTE_LOST = Number(process.env.SMALL_QUOTE_LOST || 500);
+export function quoteAmount(q: string): number {
   const nums = (q.match(/\$\s?[\d,]+(?:\.\d{1,2})?/g) || []).map((s) => parseFloat(s.replace(/[^0-9.]/g, ""))).filter((n) => !isNaN(n));
   return nums.length ? Math.max(...nums) : 0;
 }
 
-const newToken = () => randomBytes(16).toString("hex");
+export const newToken = () => randomBytes(16).toString("hex");
 // Greet customers by first name only (full name reads stiff/automated).
 // Quote-aware (Benjy 7/13, the `Hi "Alex"` bug): a quoted nickname means "call
 // me this" — use it WITHOUT the quotes; otherwise first token, quotes stripped.
@@ -128,24 +129,24 @@ export function informalCompany(name?: string | null): string {
   n = n.replace(/[\s,]+$/, "").replace(/\s{2,}/g, " ").trim();
   return n || (name || "").trim();
 }
-const link = (id: string, token: string, action: string) => `${BASE}/agent?id=${id}&token=${token}&do=${action}`;
+export const link = (id: string, token: string, action: string) => `${BASE}/agent?id=${id}&token=${token}&do=${action}`;
 
 // Business-day clock — skips weekends.
-function addBusinessDays(from: Date, n: number): Date {
+export function addBusinessDays(from: Date, n: number): Date {
   const d = new Date(from);
   let added = 0;
   while (added < n) { d.setDate(d.getDate() + 1); const dow = d.getUTCDay(); if (dow !== 0 && dow !== 6) added++; }
   return d;
 }
 const addHours = (from: Date, h: number) => new Date(from.getTime() + h * 3600 * 1000);
-function logLine(prev: string | null, event: string): string {
+export function logLine(prev: string | null, event: string): string {
   let arr: any[] = [];
   try { arr = prev ? JSON.parse(prev) : []; } catch { /* reset */ }
   arr.push({ at: new Date().toISOString(), event });
   return JSON.stringify(arr.slice(-50));
 }
 
-const wrap = (inner: string) => `<div style="font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;font-size:14px;line-height:1.6;">${inner}</div>`;
+export const wrap = (inner: string) => `<div style="font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;font-size:14px;line-height:1.6;">${inner}</div>`;
 
 // All agent email goes through here. AGENT_TEST_TO redirects every message to
 // one inbox (the owner running the test) so a dry run never reaches Mary or a
@@ -187,7 +188,7 @@ export async function agentSend(opts: { ownersOnly?: boolean; to: string | strin
   }
   return sendEmail({ from: SENDER, to: opts.to, cc: cc.length ? cc : undefined, subject, body, attachments: opts.attachments });
 }
-const btn = (href: string, label: string) => `<a href="${href}" style="display:inline-block;background:#27AAE1;color:#fff;text-decoration:none;padding:10px 18px;border-radius:6px;font-weight:bold;">${label}</a>`;
+export const btn = (href: string, label: string) => `<a href="${href}" style="display:inline-block;background:#27AAE1;color:#fff;text-decoration:none;padding:10px 18px;border-radius:6px;font-weight:bold;">${label}</a>`;
 
 // One stable subject per customer so all their emails group into one thread.
 export const customerSubject = (lead: any) => `Your quote from C&D Printing - ${informalCompany(lead.companyName)}`;
@@ -244,7 +245,7 @@ export async function dropIfDuplicate(prisma: any, lead: any): Promise<boolean> 
     const orMatch: any[] = [{ companyName: { equals: lead.companyName, mode: "insensitive" } }];
     if (lead.contactEmail) orMatch.push({ contactEmail: { equals: lead.contactEmail, mode: "insensitive" } });
     const dup = await prisma.lead.findFirst({
-      where: { id: { not: lead.id }, agentStatus: { in: ["awaiting_mary", "quote_received", "awaiting_customer_info", "info_nudge_1", "decline_pending"] }, createdAt: { gte: cutoff }, OR: orMatch },
+      where: { id: { not: lead.id }, agentStatus: { in: ["awaiting_mary", "flex_review", "quote_received", "awaiting_customer_info", "info_nudge_1", "decline_pending"] }, createdAt: { gte: cutoff }, OR: orMatch },
       select: { id: true, companyName: true, agentStatus: true, commentary: true },
     });
     if (!dup) return false;
@@ -276,9 +277,15 @@ export async function dropIfDuplicate(prisma: any, lead: any): Promise<boolean> 
 }
 
 // ── Step 1: hand a new lead to Mary ────────────────────────────────────────
-export async function kickoffAgent(prisma: any, lead: any): Promise<void> {
+export async function kickoffAgent(prisma: any, lead: any, opts: { toMary?: boolean } = {}): Promise<void> {
   if (!agentEnabled()) return;
-  if (await dropIfDuplicate(prisma, lead)) return;
+  if (!opts.toMary && await dropIfDuplicate(prisma, lead)) return;
+  // Pouches and flexible packaging: priced on the FlexPack engine, to Nitay, for now (Benjy 12/10/26).
+  if (!opts.toMary && flexToNitay() && isFlexLead(lead)) {
+    const { kickoffFlex } = await import("@/lib/agent/flex-quote");
+    await kickoffFlex(prisma, lead);
+    return;
+  }
 
   const token = lead.agentToken || newToken();
   const body = wrap(`
@@ -476,7 +483,9 @@ export async function requestArtwork(prisma: any, lead: any): Promise<void> {
     <p>If it isn't ready yet, no problem, just let us know and we can recommend specs in the meantime.</p>
     <p>Best regards,<br>${leadAgentName(lead)}</p>`);
   await agentCustomerSend(prisma, lead, { body });
-  await prisma.lead.update({ where: { id: lead.id }, data: { agentLog: logLine(lead.agentLog, "Requested artwork from customer") } });
+  // Read the log fresh: the handoff just wrote to it, and the caller's copy is older.
+  const now = await prisma.lead.findUnique({ where: { id: lead.id }, select: { agentLog: true } });
+  await prisma.lead.update({ where: { id: lead.id }, data: { agentLog: logLine(now?.agentLog ?? lead.agentLog, "Requested artwork from customer") } });
 }
 
 // ── Mary submits her quote → notify owners to approve (or auto-send) ────────
@@ -612,7 +621,7 @@ export async function processDueAgentLeads(prisma: any): Promise<{ acted: number
     // Agent scope: Leads, plus QUALIFIED leads still owned by Jessica (the
     // agent's desk). Qualified + a human owner = agent out (Modern Canna rule);
     // qualified-but-agent-run leads keep working (Benjy 7/15, Diamondback).
-    where: { AND: [{ OR: [{ pipelineStage: "LEAD" }, { pipelineStage: "QUALIFIED", ownerName: { equals: "Jessica", mode: "insensitive" } }] }], agentNextAt: { not: null, lte: now }, agentStatus: { in: ["awaiting_customer_info", "info_nudge_1", "awaiting_mary", "quote_received", "sent", "followup_1", "followup_2", "mailercity_qualifying", "awaiting_customer_file"] } },
+    where: { AND: [{ OR: [{ pipelineStage: "LEAD" }, { pipelineStage: "QUALIFIED", ownerName: { equals: "Jessica", mode: "insensitive" } }] }], agentNextAt: { not: null, lte: now }, agentStatus: { in: ["awaiting_customer_info", "info_nudge_1", "awaiting_mary", "flex_review", "quote_received", "sent", "followup_1", "followup_2", "mailercity_qualifying", "awaiting_customer_file"] } },
     take: 100,
   });
   let acted = 0;
@@ -666,6 +675,9 @@ export async function processDueAgentLeads(prisma: any): Promise<{ acted: number
           await agentCustomerSend(prisma, l, { subject: "Your direct mail with C&D (MailerCity)", body: wrap(`<p>Hi ${firstName(l.contactName)},</p><p>Just checking in on your mailer. Whenever you have a minute: roughly how many pieces are you thinking, do you have your mailing list or would you like us to pull one for your area, and is there a timeline you're working toward? Happy to help with the design too.</p><p>Best regards,<br>${leadAgentName(l)}</p>`) });
           await prisma.lead.update({ where: { id: l.id }, data: { agentNextAt: addBusinessDays(now, 3), agentLog: logLine(l.agentLog, "Nudged MailerCity lead for campaign details") } });
         }
+      } else if (l.agentStatus === "flex_review") {
+        const { remindFlex } = await import("@/lib/agent/flex-quote");
+        await remindFlex(prisma, l);
       } else if (l.agentStatus === "quote_received") {
         await agentSend({to: OWNERS, subject: `Reminder — approve quote: ${l.companyName}`, body: wrap(`<p>Quote for <strong>${l.companyName}</strong> is waiting to go out.</p><p>${btn(link(l.id, l.agentToken, "approve"), "Approve &amp; send")}</p>`) });
         await prisma.lead.update({ where: { id: l.id }, data: { agentNextAt: addBusinessDays(now, 1), agentLog: logLine(l.agentLog, "Nudged owners to approve") } });

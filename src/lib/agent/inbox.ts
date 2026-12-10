@@ -4,6 +4,7 @@ import { READ_MAILBOXES, leadAgentName, leadAgentFirst, BREVITY, AGENT_MAILBOX }
 import { handleNewJobEmail, isNewJobSubject } from "@/lib/estimate-intake";
 import { getClaude } from "@/lib/agent/claude";
 import { declineAnswer } from "@/lib/agent/decline";
+import { NITAY, flexAnswer, lastReviewAt } from "@/lib/agent/flex-review";
 import { maryJustNeedsUpload } from "@/lib/agent/lead-files";
 import { isTestSubmission } from "@/lib/agent/blocklist";
 
@@ -178,6 +179,30 @@ export async function pollAgentInbox(prisma: any): Promise<{ checked: number; ha
           continue;
         }
       }
+      // "Approve flexible quote: X" (Benjy 12/10/26). Only a plain yes, newer than the newest price.
+      const { flexLeadBySubject, sendFlexQuote } = await import("@/lib/agent/flex-quote");
+      const fl = await flexLeadBySubject(prisma, subj);
+      if (fl) {
+        const asked = lastReviewAt(fl.agentLog), got = new Date(m.receivedDateTime), seen = `reply ${got.toISOString()}`;
+        if (!asked || got <= asked || (fl.agentLog || "").includes(seen)) continue;
+        let txt = (m.bodyPreview || "").trim();
+        try {
+          const fm: any = await client.api(`/users/${MAILBOX}/messages/${m.id}`).header("Prefer", 'outlook.body-content-type="text"').select("uniqueBody").get();
+          if (fm?.uniqueBody?.content?.trim()) txt = fm.uniqueBody.content.trim();
+        } catch { /* preview fallback */ }
+        try { await client.api(`/users/${MAILBOX}/messages/${m.id}`).patch({ isRead: true }); } catch { /* ignore */ }
+        const problem = flexAnswer(txt) === "send" ? await sendFlexQuote(prisma, fl) : "I only send on a plain \"approved\".";
+        const note = (subject: string, html: string) => agentSend({ ownersOnly: true, to: problem ? from : OWNERS, subject, body: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;">${html}</div>` });
+        const name = fl.companyName.replace(/</g, "&lt;");
+        if (!problem) await note(`Quote sent: ${fl.companyName}`, `<p>Approved by reply (${from.split("@")[0]}). The quote for <strong>${name}</strong> went to the customer and follow-ups are scheduled.</p>`);
+        else {
+          let log: any[] = []; try { log = JSON.parse(fl.agentLog || "[]"); } catch { /* start over */ }
+          await prisma.lead.update({ where: { id: fl.id }, data: { agentLog: JSON.stringify([...log, { at: new Date().toISOString(), event: `Held Nitay's ${seen}` }].slice(-50)) } });
+          await note(`Not sent yet: ${fl.companyName}`, `<p>I got your reply on <strong>${name}</strong> but I haven't sent anything. ${problem} To change the price, pass it to Mary or take it over, <a href="${BASE}/agent?id=${fl.id}&token=${fl.agentToken}&do=flex">open the quote</a>.</p>`);
+        }
+        handled++;
+        continue;
+      }
       const am = subj.match(/^approve quote:\s*(.+)$/i);
       if (am) {
         const lead = await prisma.lead.findFirst({
@@ -225,7 +250,7 @@ export async function pollAgentInbox(prisma: any): Promise<{ checked: number; ha
       // a revised price, an answer, freight from Shayla — after the lead has
       // moved to quote_received/needs_owner/sent, and those were dropped on the
       // floor because the matcher only looked at awaiting_mary.
-      const LIVE_FOR_INTERNAL = ["awaiting_mary", "decline_pending", "quote_received", "needs_owner", "needs_info", "awaiting_customer_file", "awaiting_customer_info", "info_nudge_1", "sent", "followup_1", "followup_2", "followup_3", "quote_no_reply", "replied"];
+      const LIVE_FOR_INTERNAL = ["awaiting_mary", "flex_review", "decline_pending", "quote_received", "needs_owner", "needs_info", "awaiting_customer_file", "awaiting_customer_info", "info_nudge_1", "sent", "followup_1", "followup_2", "followup_3", "quote_no_reply", "replied"];
       // Match on the AGENT's own conversation/state, NOT on who owns the lead
       // (Benjy 7/27): embe is Suzanne's but the agent had asked Mary for that
       // quote, and her reply was being dropped because the owner wasn't
@@ -296,6 +321,17 @@ export async function pollAgentInbox(prisma: any): Promise<{ checked: number; ha
       // and the normal nudge cadence resumes after. Benjy 7/13.
       if (isAutoReply(m.subject, preview)) {
         await prisma.lead.update({ where: { id: ml.id }, data: { agentNextAt: new Date(Date.now() + 2 * 24 * 3600 * 1000) } });
+        handled++;
+        continue;
+      }
+
+      // Nitay has the flexible part; Mary is pricing the rest (a carton, a display).
+      // Hers goes to him so one person answers the customer. Nothing is sent from here.
+      if (ml.agentStatus === "flex_review") {
+        try { await client.api(`/users/${MAILBOX}/messages/${m.id}/forward`).post({ toRecipients: [{ emailAddress: { address: NITAY } }], comment: `${from === MARY.toLowerCase() ? "Mary" : "Shayla"} replied on ${ml.companyName}. You have the pouch quote for this one, so please add this to it: ${BASE}/agent?id=${ml.id}&token=${ml.agentToken}&do=flex` }); }
+        catch (e) { console.error("[agent inbox] forward to Nitay failed", e); }
+        try { await prisma.lead.update({ where: { id: ml.id }, data: { commentary: `${ml.commentary || ""}
+[${from === MARY.toLowerCase() ? "Mary" : "Shayla"}] ${new Date().toLocaleDateString("en-US")}: ${preview.slice(0, 250)} (forwarded to Nitay)`.slice(0, 8000) } }); } catch { /* non-fatal */ }
         handled++;
         continue;
       }
@@ -374,8 +410,8 @@ export async function pollAgentInbox(prisma: any): Promise<{ checked: number; ha
       where: {
         contactEmail: { equals: from, mode: "insensitive" },
         OR: [
-          { pipelineStage: "LEAD", agentStatus: { in: ["decline_pending", "awaiting_customer_info", "info_nudge_1", "awaiting_mary", "quote_received", "sent", "followup_1", "followup_2", "followup_3", "quote_no_reply", "mailercity_qualifying", "awaiting_customer_file"] } },
-          { pipelineStage: "QUALIFIED", ownerName: { equals: "Jessica", mode: "insensitive" }, agentStatus: { in: ["decline_pending", "awaiting_customer_info", "info_nudge_1", "awaiting_mary", "quote_received", "sent", "followup_1", "followup_2", "followup_3", "quote_no_reply", "mailercity_qualifying", "awaiting_customer_file", "closed"] } }, // agent-run qualified leads (Benjy 7/15)
+          { pipelineStage: "LEAD", agentStatus: { in: ["decline_pending", "flex_review", "awaiting_customer_info", "info_nudge_1", "awaiting_mary", "quote_received", "sent", "followup_1", "followup_2", "followup_3", "quote_no_reply", "mailercity_qualifying", "awaiting_customer_file"] } },
+          { pipelineStage: "QUALIFIED", ownerName: { equals: "Jessica", mode: "insensitive" }, agentStatus: { in: ["decline_pending", "flex_review", "awaiting_customer_info", "info_nudge_1", "awaiting_mary", "quote_received", "sent", "followup_1", "followup_2", "followup_3", "quote_no_reply", "mailercity_qualifying", "awaiting_customer_file", "closed"] } }, // agent-run qualified leads (Benjy 7/15)
           { pipelineStage: "LOST", agentStatus: "declined" }, // customer came back after a can't-produce decline (revised specs?)
         ],
       },
@@ -448,6 +484,20 @@ export async function pollAgentInbox(prisma: any): Promise<{ checked: number; ha
         copyAttachmentsFrom: m.id,
       });
       await prisma.lead.update({ where: { id: lead.id }, data: { agentStatus: "awaiting_mary", stage: "Awaiting Mary", agentNextAt: new Date(Date.now() + 24 * 3600 * 1000) } });
+      handled++;
+      continue;
+    }
+
+    // Nitay has this one (flexible packaging): fold in what they said, reprice, send it to him again.
+    if (lead.agentStatus === "flex_review") {
+      const { kickoffFlex } = await import("@/lib/agent/flex-quote");
+      let atts: { name: string; contentType: string; base64Content: string }[] = [];
+      if (m.hasAttachments) {
+        try { const { fetchAttachments } = await import("@/lib/email/graph-client"); atts = (await fetchAttachments(MAILBOX, m.id)).filter((a) => a.size <= 3 * 1024 * 1024); } catch { /* best-effort */ }
+      }
+      const commentary = `${(lead.commentary || "").replace(/\n*\[Agent\] (Priced on FlexPack|Flexible packaging, sent to Nitay)[^\n]*/g, "")}\n\n[Customer's reply, verbatim] ${fullText}`.slice(0, 8000);
+      await prisma.lead.update({ where: { id: lead.id }, data: { commentary } });
+      await kickoffFlex(prisma, { ...lead, commentary }, { update: fullText, attachments: atts });
       handled++;
       continue;
     }

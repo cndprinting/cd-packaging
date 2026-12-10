@@ -39,7 +39,7 @@ export const HUMAN_OWNERS = ["benjy", "nitay", "albert", "shimmie", "suzanne", "
 
 // Agent statuses where a HUMAN has to do something next.
 const NEEDS_YOU_AGENT = [
-  "quote_received", "decline_pending", "replied", "needs_owner", "needs_review",
+  "quote_received", "flex_review", "decline_pending", "replied", "needs_owner", "needs_review",
   "needs_info", "mailercity_handoff", "owner_handling", "blocked", "quote_no_reply",
 ];
 const NEEDS_YOU_OUTREACH = ["needs_name", "bounced", "replied"];
@@ -89,6 +89,7 @@ const AGENT_STAGE: Record<string, StageLabel> = {
   mailercity_qualifying: "Getting specs",
   awaiting_mary: "With Mary",
   quote_received: "Quote needs approval",
+  flex_review: "Quote needs approval",
   sent: "Quote sent",
   followup_1: "Following up",
   followup_2: "Following up",

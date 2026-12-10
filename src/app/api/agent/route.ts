@@ -116,6 +116,17 @@ export async function POST(req: NextRequest) {
     if (!ok) return NextResponse.json({ error: "This one was already handled." }, { status: 409 });
     return NextResponse.json({ ok: true, message: send ? (lead.contactEmail ? "Sent to the customer. The lead is now in Lost." : "There's no email on file, so nothing was sent. The lead is now in Lost.") : "Nothing was sent. The lead is back with Mary for a quote." });
   }
+  if (body.action === "send_flex" || body.action === "flex_to_mary" || body.action === "flex_take_over") {
+    const { sendFlexQuote, flexToMary, flexTakeOver } = await import("@/lib/agent/flex-quote");
+    if (body.action === "send_flex") {
+      const problem = await sendFlexQuote(prisma, lead, String(body.text || "").trim().slice(0, 5000) || undefined);
+      if (problem) return NextResponse.json({ error: problem }, { status: 400 });
+      return NextResponse.json({ ok: true, message: "Sent to the customer. Follow-ups are now scheduled." });
+    }
+    const ok = body.action === "flex_to_mary" ? await flexToMary(prisma, lead) : await flexTakeOver(prisma, lead);
+    if (!ok) return NextResponse.json({ error: "This one was already handled." }, { status: 409 });
+    return NextResponse.json({ ok: true, message: body.action === "flex_to_mary" ? "Sent to Mary. Nothing went to the customer." : "It's yours. Nothing went to the customer, and Jessica won't email them." });
+  }
   if (body.action === "mark_replied") {
     await prisma.lead.update({ where: { id: lead.id }, data: { agentStatus: "active", stage: "Active (replied)", agentNextAt: null } });
     return NextResponse.json({ ok: true, message: "Marked active — follow-ups stopped, it's in your hands now." });

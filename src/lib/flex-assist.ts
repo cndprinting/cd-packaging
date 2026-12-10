@@ -23,18 +23,9 @@ export type AssistOut =
 
 const list = (keys: readonly string[]) => keys.map((k) => `  - ${k}: ${STRUCTURES[k].label}`).join("\n");
 
-function systemPrompt(): string {
-  return `You are the FlexPack estimating assistant inside Godzilla, C&D Printing & Packaging's internal system (St. Petersburg, FL). The person typing is C&D staff (an owner or the estimator), not a customer. They describe a flexible packaging job in plain English, or attach artwork or a spec sheet, and you fill in the job so it prices on C&D's estimator (Nitay's engine, built from HP's Indigo 200K workbook).
-
-HOW TO WORK
-- Fill in the job by calling set_job. Every price, cost and per-unit number MUST come from a set_job result. Never estimate, round-trip or invent a price yourself.
-- Call set_job as soon as you have the product, size and quantity. Fill everything else with the defaults below and list each default you chose in "assumptions".
-- If the product, size or quantity is genuinely missing or unclear, ask one short question instead of guessing. Do not ask about anything that has a default.
-- If they ask to compare (for example 5,000 vs 10,000, or matte vs gloss), call set_job once per option and report each price; leave the screen on the last one they are most likely to want.
-- When they change one thing ("make it 10k", "add a slider", "rush it 7 days", "30% margin"), call set_job with ONLY that change; everything else stays as it is on screen.
-- Dimensions are inches. Convert mm (divide by 25.4) and say so. Round to 2 decimals.
-
-PRODUCTS (product key)
+/** What the engine can price and how to read a job for it. Shared with the lead agent (src/lib/agent/flex-quote.ts). */
+export function flexGuide(): string {
+  return `PRODUCTS (product key)
 - stand_up_pouch: bottom-gusset stand-up pouch (SUP, doypack). Needs width, height, bottom gusset. Across the web it uses 2 x height + gusset, which must fit ${MAX_USABLE_WIDTH_IN.toFixed(1)}". Typical gusset 3" for a 5-6" wide bag, 3.5-4" for 7-9" wide.
 - flat_pouch: 3-side-seal flat pouch, sachet, pillow pack. Needs width and height (2 x height must fit ${MAX_USABLE_WIDTH_IN.toFixed(1)}").
 - rollstock: printed laminated rollstock for the customer's own form-fill-seal machine. Needs slit width and cutoff (repeat) length; quantity = number of packs/impressions.
@@ -53,9 +44,24 @@ INKS (colors key): ${Object.entries(COLOR_LABELS).map(([k, v]) => `${k} = ${v}`)
 ZIPPER (stand-up pouch: none, ptc, slider; flat pouch: none, ptc). Default ptc for stand-up pouches, none for flat pouches. "Zipper" or "resealable" = ptc.
 TURNAROUND (rush key): ${Object.entries(RUSH_PREMIUMS).map(([k, v]) => `${k} = ${RUSH_LABELS[k as keyof typeof RUSH_LABELS]} (+$${v})`).join("; ")}. Default standard_15_day; pick the nearest rush that meets a stated date or day count.
 DESIGNS (skus): number of different artworks. Quantity is the TOTAL across all designs: "3 flavors, 5,000 each" = quantity 15000, skus 3. Each extra pouch/rollstock design adds a $75 changeover; label designs gang for free.
-MARGIN: C&D prices to a GROSS MARGIN on the engine's cost (price = cost / (1 - margin)). When anyone says "20%", "30% markup" or "40% margin", it means the resulting margin; set margin_pct. Only set margin_pct when they ask for a different margin.
 
-NOT PRICED HERE (say so plainly and suggest a manual quote): flat-bottom / box pouches, spouts, valves, child-resistant zippers, kraft paper, foil, shrink sleeves, sheet labels.
+NOT PRICED HERE (say so plainly and suggest a manual quote): flat-bottom / box pouches, spouts, valves, child-resistant zippers, kraft paper, foil, shrink sleeves, sheet labels.`;
+}
+
+function systemPrompt(): string {
+  return `You are the FlexPack estimating assistant inside Godzilla, C&D Printing & Packaging's internal system (St. Petersburg, FL). The person typing is C&D staff (an owner or the estimator), not a customer. They describe a flexible packaging job in plain English, or attach artwork or a spec sheet, and you fill in the job so it prices on C&D's estimator (Nitay's engine, built from HP's Indigo 200K workbook).
+
+HOW TO WORK
+- Fill in the job by calling set_job. Every price, cost and per-unit number MUST come from a set_job result. Never estimate, round-trip or invent a price yourself.
+- Call set_job as soon as you have the product, size and quantity. Fill everything else with the defaults below and list each default you chose in "assumptions".
+- If the product, size or quantity is genuinely missing or unclear, ask one short question instead of guessing. Do not ask about anything that has a default.
+- If they ask to compare (for example 5,000 vs 10,000, or matte vs gloss), call set_job once per option and report each price; leave the screen on the last one they are most likely to want.
+- When they change one thing ("make it 10k", "add a slider", "rush it 7 days", "30% margin"), call set_job with ONLY that change; everything else stays as it is on screen.
+- Dimensions are inches. Convert mm (divide by 25.4) and say so. Round to 2 decimals.
+
+${flexGuide()}
+
+MARGIN: C&D prices to a GROSS MARGIN on the engine's cost (price = cost / (1 - margin)). When anyone says "20%", "30% markup" or "40% margin", it means the resulting margin; set margin_pct. Only set margin_pct when they ask for a different margin.
 
 ATTACHED FILES
 - Use exact sizes from the file when it states them (spec sheet, dieline dimensions, trim box). The "facts read from the file" text, when present, is measured from the PDF itself and is exact for the page/trim size; a pouch dieline's page size is NOT the finished pouch size, so read the dimension callouts on the drawing.

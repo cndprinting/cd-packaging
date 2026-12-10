@@ -80,6 +80,21 @@ function Inner() {
             <button style={{ ...button, background: "#fff", color: "#1a1a1a", border: "1px solid #d1d5db" }} disabled={busy} onClick={() => post("keep_quoting")}>Don't send, we're quoting it</button>
           </div>
         </>)
+      ) : doAction === "flex" ? (
+        lead.agentStatus !== "flex_review" ? <p>This one was already handled. Nothing to do here.</p> : (
+        <>
+          <p style={{ fontWeight: "bold" }}>{/_{2,}/.test(String(lead.agentDraft || "")) ? "Fill in your price, then send. The customer has not been quoted." : "Check the quote, then send. The customer has not been quoted."}</p>
+          <p style={{ fontSize: 13, color: "#666" }}>Email to {lead.contactEmail || "(no email on file)"}. Change the price or anything else before sending.</p>
+          <textarea style={{ ...ta, minHeight: 300 }} aria-label="Quote email" value={replyText} onChange={(e) => setReplyText(e.target.value)} />
+          {err && <p role="alert" style={{ color: "#c00", fontSize: 13 }}>{err}</p>}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 8 }}>
+            <button style={button} disabled={busy || !replyText.trim()} onClick={() => post("send_flex", { text: replyText })}>{busy ? "Working..." : "Send to the customer"}</button>
+            <button style={{ ...button, background: "#fff", color: "#1a1a1a", border: "1px solid #d1d5db" }} disabled={busy} onClick={() => post("flex_take_over")}>Don't send, Nitay will handle it</button>
+            <button style={{ ...button, background: "#fff", color: "#1a1a1a", border: "1px solid #d1d5db" }} disabled={busy} onClick={() => post("flex_to_mary")}>Have Mary quote it</button>
+          </div>
+          <p style={{ fontWeight: "bold", marginTop: 20 }}>What they told us:</p>
+          <div style={pre}>{lead.commentary}</div>
+        </>)
       ) : doAction === "approve" ? (
         <>
           <p style={{ fontWeight: "bold" }}>Quote to send the customer:</p>
