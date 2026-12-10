@@ -229,9 +229,8 @@ export async function GET(request: NextRequest) {
   // Agent-desk (Jessica) follow-ups (Benjy 7/16): stale human follow-up dates on
   // agent-owned leads must not land in any personal list. If the agent has an
   // active sequence (or the lead is still queued for its intro), the human
-  // reminder is redundant — auto-complete it with a note. Anything left goes to
-  // the owners as ONE clearly-labeled agent-desk email.
-  let agentDesk = 0;
+  // reminder is redundant — auto-complete it with a note. Anything left just keeps
+  // its date on the lead: the "Agent desk" email is gone (Benjy 12/10/26).
   try {
     const jDue = await prisma.lead.findMany({
       where: { ownerName: { equals: "Jessica", mode: "insensitive" }, followUpAt: { not: null, lte: now }, followUpDoneAt: null, pipelineStage: { in: ["LEAD", "QUALIFIED", "CUSTOMER"] } },
@@ -243,7 +242,6 @@ export async function GET(request: NextRequest) {
     // Benjy 9/22 ("if it's dead stop reminding me"): a lead the agent already
     // closed out (declined, disqualified, dead) is not a to-do for anyone.
     const DEAD = ["closed", "declined", "disqualified", "duplicate", "unsubscribed", "lost", "not_interested", "dead", "bounced"];
-    const needHuman: typeof jDue = [];
     for (const l of jDue) {
       const agentOnIt = (l.agentStatus && ACTIVE_A.includes(l.agentStatus)) || (l.outreachStatus && ACTIVE_O.includes(l.outreachStatus)) || (l.pipelineStage === "LEAD" && l.outreachStatus === null);
       const dead = (l.agentStatus && DEAD.includes(l.agentStatus)) || (l.outreachStatus && DEAD.includes(l.outreachStatus));
@@ -255,15 +253,7 @@ export async function GET(request: NextRequest) {
       if (agentOnIt) {
         await prisma.lead.update({ where: { id: l.id }, data: { followUpDoneAt: now, commentary: `${l.commentary || ""}
 [Agent] Cleared a stale human follow-up date - this lead is on the agent cadence.`.slice(0, 8000) } });
-      } else {
-        needHuman.push(l);
       }
-    }
-    if (needHuman.length) {
-      const rows = needHuman.map((l) => `<li style="margin-bottom:8px;"><strong>${l.companyName}</strong> <span style="color:#888;">(${l.pipelineStage === "QUALIFIED" ? "Qualified" : "Lead"}${l.stage ? ` · ${l.stage}` : ""} · agent: ${l.outreachStatus || l.agentStatus || "idle"})</span>${l.followUpNote ? ` — ${l.followUpNote}` : ""}</li>`).join("");
-      const body = `<div style="font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;font-size:14px;line-height:1.6;"><p>These are <strong>agent-desk (Jessica) leads</strong> with a follow-up date due — the agent has no active sequence on them, so a human should decide: restart outreach, take it over, or clear the date. This is not your personal list.</p><ul style="padding-left:18px;">${rows}</ul><p style="margin-top:16px;"><a href="${PORTAL}" style="color:#27AAE1;">Open the sales pipeline →</a></p><p style="color:#aaa;font-size:11px;margin-top:20px;">Automated from Godzilla.</p></div>`;
-      await sendEmail({ from: SENDER, to: ["bwaxman@cndprinting.com", "nlaor@cndprinting.com", "awaxman@cndprinting.com"], subject: `Agent desk (Jessica): follow-ups due (${needHuman.length})`, body });
-      agentDesk = needHuman.length;
     }
   } catch (e) { console.error("[Godzilla CRON] agent-desk follow-ups failed", e); }
 
