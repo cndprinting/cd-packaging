@@ -789,6 +789,7 @@ model Job {
   pressNotes       String?
   paymentNotes     String?
   prepressNotes    String?
+  preflightReport  String?  // Mike 12/10/26: preflight findings, color builds
   // General Notes — cross-department critical info (deadlines, mask pin#s,
   // quality warnings). CSRs were cramming notes into random margins because
   // department-specific notes are only visible to one team. This field is

@@ -161,6 +161,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         ticketFormat: (sourceJob as any).ticketFormat ?? undefined,
         pressNotes: sourceJob.pressNotes,
         prepressNotes: sourceJob.prepressNotes,
+        preflightReport: sourceJob.preflightReport,
         generalNotes: sourceJob.generalNotes,
         softCover: sourceJob.softCover,
         plusCover: sourceJob.plusCover,
