@@ -267,7 +267,6 @@ export default function JobDetailPage() {
   // Purchases state
 
   // Save a single field to the API
-  const [preflightOpen, setPreflightOpen] = useState(false);
   const saveField = useCallback(
     (field: string, value: unknown) =>
       fetch(`/api/jobs/${jobId}`, {
@@ -1471,25 +1470,25 @@ export default function JobDetailPage() {
       <div>
         <Card>
           <CardHeader>
-            <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+            <CardTitle className="flex items-center gap-2 text-base">
               <FileCheck className="h-4 w-4" />Pre-Press Instructions
-              {/* Mike 12/10/26: preflight findings and color builds, tucked behind a button */}
-              <button type="button" aria-expanded={preflightOpen} onClick={() => setPreflightOpen((o) => !o)} className={`ml-3 rounded-lg border px-3 py-1 text-sm font-medium ${job.preflightReport ? "border-green-300 bg-green-50 text-green-700 hover:bg-green-100" : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"}`}>
-                Preflight Report{job.preflightReport ? " (has notes)" : ""}
-              </button>
             </CardTitle>
           </CardHeader>
           <CardContent>
             <RichTextBox value={job.prepressNotes || ""} label="Pre-press instructions" rows={3} placeholder="Notes for Mike: proof rounds, structural design, plate requirements, trapping... Select words and right-click to change size, style or color." className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500" onSave={(v) => updateJobField("prepressNotes", v)} />
-            {preflightOpen && (
-              <div className="mt-4 border-t border-gray-100 pt-4">
-                <p className="mb-1 text-xs font-medium uppercase tracking-wide text-gray-500">Preflight Report</p>
-                <RichTextBox value={job.preflightReport || ""} label="Preflight report" rows={6} placeholder="Preflight findings, color builds and anything to remember next time..." className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500" onSave={(v) => updateJobField("preflightReport", v)} />
-              </div>
-            )}
           </CardContent>
         </Card>
       </div>
+
+      {/* Always in view, in its own box (Mike and Carrie 12/10/26). */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base"><FileCheck className="h-4 w-4" />Preflight Report</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <RichTextBox value={job.preflightReport || ""} label="Preflight report" rows={3} placeholder="Preflight findings, color builds and anything to remember next time..." className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500" onSave={(v) => updateJobField("preflightReport", v)} />
+        </CardContent>
+      </Card>
 
       {/* Outside services & purchase orders: one card (demo feedback 12/4/26) */}
       <JobPurchaseOrders jobId={job.id} />
