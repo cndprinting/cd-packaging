@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
     const jobId = String(b.jobId || "");
     if (!(await prisma.job.findUnique({ where: { id: jobId }, select: { id: true } }))) return NextResponse.json({ error: "Job not found" }, { status: 404 });
     const d = /^\d{4}-\d{2}-\d{2}$/.test(String(b.runDate || "")) ? plateDay(String(b.runDate)) : null;
-    await prisma.scheduleOrder.upsert({ where: { machineCode_jobId: { machineCode: code, jobId } }, create: { machineCode: code, jobId, position: 9999, runDate: d, updatedBy: session.name }, update: { runDate: d, updatedBy: session.name } });
+    await prisma.scheduleOrder.upsert({ where: { machineCode_jobId: { machineCode: code, jobId } }, create: { machineCode: code, jobId, position: 9999, runDate: d, updatedBy: session.name }, update: { runDate: d, seq: null, updatedBy: session.name } });
     return NextResponse.json({ machines: await machineSchedules(prisma, [code], { plateDate: b.plateDate }) });
   }
   const ids: string[] = Array.isArray(b.order) ? b.order.map(String).slice(0, 300) : [];
@@ -46,5 +46,15 @@ export async function POST(request: NextRequest) {
     prisma.scheduleOrder.deleteMany({ where: { machineCode: code, jobId: { notIn: ids } } }),
     ...ids.map((jobId, i) => prisma.scheduleOrder.upsert({ where: { machineCode_jobId: { machineCode: code, jobId } }, create: { machineCode: code, jobId, position: i, updatedBy: session.name }, update: { position: i, updatedBy: session.name } })),
   ]);
+  // The arrows also renumber his order within each day (the # on the Letterpress view).
+  const dated = await prisma.scheduleOrder.findMany({ where: { machineCode: code, runDate: { not: null } } });
+  const perDay = new Map<string, number>();
+  for (const jobId of ids) {
+    const o = dated.find((x: any) => x.jobId === jobId);
+    if (!o) continue;
+    const k = o.runDate.toISOString(), n = (perDay.get(k) || 0) + 1;
+    perDay.set(k, n);
+    if (o.seq !== n) await prisma.scheduleOrder.update({ where: { id: o.id }, data: { seq: n } });
+  }
   return NextResponse.json({ machines: await machineSchedules(prisma, [code], { plateDate: b.plateDate }) });
 }

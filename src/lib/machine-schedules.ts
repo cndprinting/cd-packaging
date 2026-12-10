@@ -56,7 +56,8 @@ export async function machineSchedules(prisma: any, codes?: string[], opts: { pl
   // Press schedules also carry the plating checkbox, so their jobs are needed for Plating's order.
   if (list.some((m) => m.kind === "plating")) or.push({ pressAssignment: { in: PRESS_CODES } });
   const jobs = or.length ? await prisma.job.findMany({
-    where: { createdAt: { gte: JOBS_LIVE_SINCE }, routedAt: { not: null }, archivedAt: null, OR: or },
+    // A job given a machine on the Letterpress view counts even before its first status (12/10/26).
+    where: { createdAt: { gte: JOBS_LIVE_SINCE }, archivedAt: null, AND: [{ OR: [{ routedAt: { not: null } }, { dieCutterCode: { not: null } }, { gluerCode: { not: null } }] }], OR: or },
     select: { id: true, jobNumber: true, name: true, quantity: true, dueDate: true, status: true, priority: true, inkFront: true, inkBack: true, foils: true, dieNumber: true, routeStatus: true, routeTasks: true, generalNotes: true, routeNote: true, pressAssignment: true, dieCutterCode: true, gluerCode: true,
       numberUp: true, runningSize: true, imposition: true, stockDescription: true, stockLines: true, order: { select: { company: { select: { name: true } } } } } as any,
   }) : [];
@@ -67,11 +68,16 @@ export async function machineSchedules(prisma: any, codes?: string[], opts: { pl
     const o: any = code ? orders.find((x: any) => x.machineCode === code && x.jobId === jobId) : null;
     return o?.runDate ? new Date(o.runDate).toISOString().slice(0, 10) : null;
   };
+  const rowOf = (code: string | null | undefined, jobId: string): any => (code ? orders.find((x: any) => x.machineCode === code && x.jobId === jobId) : null);
   // Darrin's run day first (12/1/26), then his order within the day, then due date.
   const byOrder = (pos: Map<string, number>, code?: string) => (a: any, b: any) => {
     if (code) {
       const da = dayOf(code, a.id), db = dayOf(code, b.id);
       if (da !== db) return !da ? 1 : !db ? -1 : da < db ? -1 : 1;
+    }
+    if (code) {
+      const sa = rowOf(code, a.id)?.seq ?? null, sb = rowOf(code, b.id)?.seq ?? null;
+      if (sa !== sb) return sa === null ? 1 : sb === null ? -1 : sa - sb;
     }
     const pa = pos.has(a.id) ? (pos.get(a.id) as number) : 1e9, pb = pos.has(b.id) ? (pos.get(b.id) as number) : 1e9;
     if (pa !== pb) return pa - pb;
@@ -94,7 +100,10 @@ export async function machineSchedules(prisma: any, codes?: string[], opts: { pl
     press: j.pressAssignment || null, plate: picked.has(j.id),
     // Operator card (Benjy 12/1/26): run day, impressions (qty / # up), sheet, paper, gluer + glue date.
     runDate: code ? dayOf(code, j.id) : null,
-    numberUp: j.numberUp || null, impressions: j.quantity ? Math.ceil(j.quantity / (j.numberUp > 0 ? j.numberUp : 1)) : null,
+    numberUp: j.numberUp || null, impressions: rowOf(j.dieCutterCode, j.id)?.amount ?? (j.quantity ? Math.ceil(j.quantity / (j.numberUp > 0 ? j.numberUp : 1)) : null),
+    seq: rowOf(code, j.id)?.seq ?? null, // the order he typed for that day
+    // On a gluer: total pieces to glue, when he typed one.
+    runQty: code && code === j.gluerCode ? rowOf(code, j.id)?.amount ?? null : null,
     sheetSize: j.runningSize || null, layout: j.imposition || null, paper: paper(j),
     dieCutter: j.dieCutterCode || null, gluer: j.gluerCode || null, glueDate: dayOf(j.gluerCode, j.id),
   });

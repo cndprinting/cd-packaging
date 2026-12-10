@@ -76,8 +76,8 @@ function Sheets() {
                 <div key={j.id} style={{ display: "grid", gridTemplateColumns: "92px 1fr 1fr 190px", gap: 8, border: "2px solid #111", padding: 8, marginBottom: 8, pageBreakInside: "avoid" }}>
                   <div>
                     <div style={{ fontWeight: 700, fontSize: 14 }}>{runDay(j.runDate) || "No day"}</div>
-                    <div style={lab}>Priority</div><div style={{ ...box, fontSize: 18, textAlign: "center" }}>{n}</div>
-                    <div style={{ ...lab, marginTop: 4 }}>Qty</div><div style={box}>{(j.quantity || 0).toLocaleString()}</div>
+                    <div style={lab}>Priority</div><div style={{ ...box, fontSize: 18, textAlign: "center" }}>{(j as any).seq ?? n}</div>
+                    <div style={{ ...lab, marginTop: 4 }}>Qty</div><div style={box}>{((j as any).runQty ?? j.quantity ?? 0).toLocaleString()}</div>
                     <div style={{ ...lab, marginTop: 4 }}>Die #</div><div style={box}>{j.dieNumber || ""}</div>
                   </div>
                   <div>

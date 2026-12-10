@@ -2179,6 +2179,8 @@ model ScheduleOrder {
   jobId       String
   position    Int
   runDate     DateTime? @db.Date // Darrin's run day on this machine (12/1/26); on a gluer it's the glue date
+  seq         Int?     // his run order within that day, from the Letterpress view (12/10/26)
+  amount      Int?     // impressions (die cutter) or total pieces (gluer), when he types over ours
   updatedBy   String?
   updatedAt   DateTime @updatedAt
 

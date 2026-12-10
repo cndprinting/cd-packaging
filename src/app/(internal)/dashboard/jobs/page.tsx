@@ -9,6 +9,7 @@ import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { Search, Plus, Loader2, ArrowUpDown, Copy } from "lucide-react";
 import { ReorderDialog } from "@/components/jobs/reorder-dialog";
+import { LetterpressGrid } from "@/components/jobs/letterpress-grid";
 import { StatusBoard } from "@/components/jobs/status-board";
 import { JobIntake, type IntakePrefill } from "@/components/jobs/job-intake";
 import { Badge } from "@/components/ui/badge";
@@ -80,9 +81,10 @@ export default function JobsPage() {
   const [wipErr, setWipErr] = useState<string | null>(null);
   const [testMode, setTestMode] = useState(false);
   // List or Status board (Mike 11/23/26), remembered per person on this computer.
-  const [view, setView] = useState<"list" | "board">("list");
-  useEffect(() => { try { if (localStorage.getItem("gz-jobs-view") === "board") setView("board"); } catch {} }, []);
-  const pickView = (v: "list" | "board") => { setView(v); try { localStorage.setItem("gz-jobs-view", v); } catch {} };
+  const [view, setView] = useState<"list" | "board" | "letterpress">("list");
+  useEffect(() => { try { const v = localStorage.getItem("gz-jobs-view"); if (v === "board" || v === "letterpress") setView(v); } catch {} }, []);
+  const pickView = (v: "list" | "board" | "letterpress") => { setView(v); try { localStorage.setItem("gz-jobs-view", v); } catch {} };
+  const letterpress = view === "letterpress" && !!wip;
   const reloadJobs = () => fetch("/api/jobs").then((r) => r.json()).then((d) => { setJobs(d.jobs || []); setWip(d.wip || null); setTestMode(!!d.testMode); setHistoryCount(d.historyCount || 0); setArchivedCount(d.archivedCount || 0); }).catch(() => setJobs([]));
   // Darrin's WIP screen: change Status / Press right in the row (11/20).
   const setRoute = async (j: Job, field: "routeStatus" | "pressAssignment", value: string) => {
@@ -151,7 +153,7 @@ export default function JobsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Jobs &amp; Job Tickets</h1>
-          <p className="text-sm text-gray-500">{rows.length.toLocaleString()} of {(visible.length + (history ? 0 : historyCount)).toLocaleString()} jobs</p>
+          {!letterpress && <p className="text-sm text-gray-500">{rows.length.toLocaleString()} of {(visible.length + (history ? 0 : historyCount)).toLocaleString()} jobs</p>}
           {testMode && <p className="mt-1 rounded-md bg-yellow-100 px-2 py-1 text-xs text-yellow-900"><b>December test mode:</b> jobs you enter are TEST jobs. Try anything. They never reach invoicing, shipping, customers or the live team. FileMaker is still the real system until January 1.</p>}
         </div>
         <div className="flex gap-2">
@@ -165,15 +167,15 @@ export default function JobsPage() {
       {note && <div className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{note}</div>}
       {/* Won jobs waiting to become tickets live in the CSR Job Queue (Benjy 11/18). */}
 
-      {/* Tabs: Darrin's statuses */}
-      <div className="flex flex-wrap gap-1 border-b border-gray-200" role="tablist">
+      {/* Tabs: Darrin's statuses (the Letterpress view is its own list) */}
+      {!letterpress && <div className="flex flex-wrap gap-1 border-b border-gray-200" role="tablist">
         {TABS.map((t) => (
           <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} title={t.hint} onClick={() => setTab(t.key)}
             className={`-mb-px rounded-t-md border-b-2 px-3 py-2 text-sm ${tab === t.key ? "border-brand-600 font-semibold text-brand-700" : "border-transparent text-gray-600 hover:text-gray-900"}`}>
             {t.label} <span className="text-xs text-gray-400">{counts[t.key] || 0}</span>
           </button>
         ))}
-      </div>
+      </div>}
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3">
@@ -181,10 +183,10 @@ export default function JobsPage() {
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
           <Input placeholder="Search job #, customer, job name (3+ letters also searches PO#, die#, ink...)" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" />
         </div>
-        <Select value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)} placeholder="All Priorities" options={[{ value: "", label: "All Priorities" }, { value: "LOW", label: "Low" }, { value: "NORMAL", label: "Normal" }, { value: "HIGH", label: "High" }, { value: "URGENT", label: "Urgent" }]} className="w-36" />
+        {!letterpress && <><Select value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)} placeholder="All Priorities" options={[{ value: "", label: "All Priorities" }, { value: "LOW", label: "Low" }, { value: "NORMAL", label: "Normal" }, { value: "HIGH", label: "High" }, { value: "URGENT", label: "Urgent" }]} className="w-36" />
         <Select value={repFilter} onChange={(e) => setRepFilter(e.target.value)} options={[{ value: "", label: "All Salespeople" }, ...reps.map((r) => ({ value: r, label: r }))]} className="w-40" />
         <Select value={customerFilter} onChange={(e) => setCustomerFilter(e.target.value)} placeholder="All Customers" options={[{ value: "", label: "All Customers" }, ...customers.map((c) => ({ value: c, label: c }))]} className="w-44" />
-        <Select value={productTypeFilter} onChange={(e) => setProductTypeFilter(e.target.value)} options={[{ value: "", label: "All Types" }, { value: "FOLDING_CARTON", label: "Folding Carton" }, { value: "COMMERCIAL_PRINT", label: "Commercial Print" }]} className="w-40" />
+        <Select value={productTypeFilter} onChange={(e) => setProductTypeFilter(e.target.value)} options={[{ value: "", label: "All Types" }, { value: "FOLDING_CARTON", label: "Folding Carton" }, { value: "COMMERCIAL_PRINT", label: "Commercial Print" }]} className="w-40" /></>}
         {historyLoading && <span className="flex items-center gap-1.5 text-xs text-gray-500"><Loader2 className="h-3.5 w-3.5 animate-spin" />Loading completed jobs</span>}
         {testCount > 0 && <label className="flex items-center gap-1.5 text-xs text-gray-500"><input type="checkbox" checked={showTest} onChange={(e) => setShowTest(e.target.checked)} />Show test jobs ({testCount})</label>}
       </div>
@@ -206,10 +208,10 @@ export default function JobsPage() {
       {/* List or Status board */}
       <div className="flex items-center gap-1 text-sm" role="group" aria-label="View">
         <span className="mr-1 text-gray-500">View</span>
-        {([["list", "List"], ["board", "Status board"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => pickView(k)} className={`rounded-md border px-3 py-1 ${view === k ? "border-brand-600 bg-brand-50 font-medium text-brand-700" : "border-gray-300 text-gray-600 hover:bg-gray-50"}`}>{l}</button>)}
+        {([["list", "List"], ["board", "Status board"], ...(wip ? [["letterpress", "Letterpress"] as const] : [])] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => pickView(k)} className={`rounded-md border px-3 py-1 ${view === k ? "border-brand-600 bg-brand-50 font-medium text-brand-700" : "border-gray-300 text-gray-600 hover:bg-gray-50"}`}>{l}</button>)}
       </div>
-      {/* The table */}
-      <Card className="overflow-x-auto p-0">
+      {/* The table, or Darrin's letterpress schedule (12/10/26) */}
+      {letterpress ? <LetterpressGrid search={search} showTest={showTest} statuses={wip!.statuses.map(([k]) => k)} onChanged={reloadJobs} /> : <Card className="overflow-x-auto p-0">
         {jobs === null ? <div className="flex justify-center p-10"><Loader2 className="h-6 w-6 animate-spin text-gray-400" /></div> : view === "board" ? <StatusBoard rows={rows as any} /> : (
           <table className="w-full text-sm">
             <thead className="border-b border-gray-100 bg-gray-50/60"><tr>
@@ -247,7 +249,7 @@ export default function JobsPage() {
             </tbody>
           </table>
         )}
-      </Card>
+      </Card>}
 
       {reorder && <ReorderDialog onClose={() => setReorder(false)} />}
       {intake && <JobIntake mode={intake.mode} prefill={intake.prefill} onClose={() => setIntake(null)} onDone={(m) => { setIntake(null); flash(m); setQueueKey((k) => k + 1); reloadJobs(); }} />}
