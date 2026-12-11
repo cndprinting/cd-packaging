@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { BASE_URL, floridaTax, newPayToken, round2 } from "@/lib/ar";
 import { nextInvoiceNumber } from "@/lib/press-gate";
-import { CDI_COMMISSION_PCT, CDI_EXPIRE_DAYS, CDI_MARKUP, CDI_MIN_SALE, CDI_PEOPLE, cdiAccess, cdiOwner, flTax, lineText, money, priceLine, totals, unitMoney, RUN_LABEL, type CdiLine, type Run } from "@/lib/cdi";
+import { CDI_COMMISSION_PCT, CDI_EXPIRE_DAYS, CDI_MARKUP, CDI_MIN_SALE, CDI_PEOPLE, cdiAccess, cdiOwner, flTax, lineText, money, priceLine, sellPrice, totals, unitMoney, RUN_LABEL, type CdiLine, type Run } from "@/lib/cdi";
 
 // C&D Industries (Benjy 12/11/26): estimates and orders for sourced items.
 // draft -> sent -> won (draft invoice in Denise's list) -> [paid] -> ordered -> transit -> shipped
@@ -21,6 +21,14 @@ async function ctx() {
   if (!prisma) return { error: bad("Database not available", 500) };
   return { session, prisma, owner: cdiOwner(session) };
 }
+
+/**
+ * What sales gets (Benjy 12/11/26): selling prices only. Cost, markup and margin never leave the
+ * server for anyone but Benjy and Nitay, so prices go out already marked up.
+ */
+const salesItem = (i: any) => ({ ...i, issue: null, note: null, updatedBy: null, prices: Object.fromEntries(Object.entries(i.prices || {}).map(([run, t]: any) => [run, Object.fromEntries(Object.entries(t || {}).map(([q, c]) => [q, sellPrice(Number(c), CDI_MARKUP)]))])) });
+// markupPct becomes "how far from our list price", so an estimate an owner repriced still previews right.
+const salesOrder = ({ cost: _c, ...o }: any) => ({ ...o, markupPct: o.markupPct === CDI_MARKUP ? 0 : ((100 + o.markupPct) / (100 + CDI_MARKUP) - 1) * 100, lines: (o.lines as any[]).map(({ cost: _l, ...l }) => l) });
 
 /** Money in: the whole invoice, or just the deposit when an owner allowed 50% down. */
 function isPaid(o: any, inv: any) {
@@ -86,7 +94,7 @@ export async function GET(req: NextRequest) {
   const id = sp.get("id");
   if (id) {
     const o = await prisma.cdiOrder.findUnique({ where: { id } });
-    return o ? NextResponse.json({ order: { ...o, tax: flTax(o.subtotal, o.taxExempt) } }) : bad("Not found", 404);
+    return o ? NextResponse.json({ order: { ...(owner ? o : salesOrder(o)), tax: flTax(o.subtotal, o.taxExempt) } }) : bad("Not found", 404);
   }
 
   const [items, orders, people] = await Promise.all([
@@ -109,7 +117,7 @@ export async function GET(req: NextRequest) {
     }
     out.push({ ...o, paid: isPaid(o, inv), invoice: inv ? { number: inv.invoiceNumber, status: inv.status, total: inv.total, paid: inv.paidAmount || 0, sent: !!inv.sentAt } : null, shipment: ship ? { number: ship.shipmentNumber, out: OUT.includes(ship.status) } : null });
   }
-  return NextResponse.json({ items, orders: out, people, me: { id: session.id, name: session.name, email: session.email }, owner });
+  return NextResponse.json({ items: owner ? items : items.map(salesItem), orders: owner ? out : out.map(salesOrder), people, me: { id: session.id, name: session.name, email: session.email }, owner });
 }
 
 export async function POST(req: NextRequest) {

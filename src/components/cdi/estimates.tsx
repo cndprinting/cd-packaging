@@ -98,7 +98,7 @@ function Editor({ d, order, onClose }: { d: CdiData; order: any | null; onClose:
   const [found, setFound] = useState<any[] | null>(null);
   const [f, setF] = useState({
     contactName: order?.contactName || "", contactEmail: order?.contactEmail || "", shipTo: order?.shipTo || "", shipVia: order?.shipVia || "cd", poNumber: order?.poNumber || "", note: order?.note || "",
-    delivery: order?.delivery ? String(order.delivery) : "", taxExempt: !!order?.taxExempt, repId: order ? order.repId || "" : meRep, markupPct: String(order?.markupPct ?? CDI_MARKUP), payTerms: order?.payTerms || "full",
+    delivery: order?.delivery ? String(order.delivery) : "", taxExempt: !!order?.taxExempt, repId: order ? order.repId || "" : meRep, markupPct: String(order?.markupPct ?? (d.owner ? CDI_MARKUP : 0)), payTerms: order?.payTerms || "full",
   });
   const [lines, setLines] = useState<L[]>(order ? order.lines.map((l: CdiLine) => ({ key: nextKey++, sku: l.sku, run: l.run, qty: String(l.qty) })) : [{ key: nextKey++, sku: "", run: "printed", qty: "" }]);
   const [err, setErr] = useState("");
@@ -217,7 +217,7 @@ function Editor({ d, order, onClose }: { d: CdiData; order: any | null; onClose:
             {d.owner ? <>
               <label className={label}>Markup %<input inputMode="decimal" className={field} value={f.markupPct} onChange={(e) => up({ markupPct: e.target.value.replace(/[^\d.]/g, "") })} /></label>
               <label className={label}>Payment<select className={field} value={f.payTerms} onChange={(e) => up({ payTerms: e.target.value })}><option value="full">100% up front</option><option value="deposit50">50% down</option></select></label>
-            </> : <p className="text-gray-600">Markup {pct}%, {f.payTerms === "deposit50" ? "50% down" : "100% up front"}. Benjy or Nitay can change these.</p>}
+            </> : <p className="text-gray-600">Payment: {f.payTerms === "deposit50" ? "50% down" : "100% up front"}</p>}
           </div>
         </aside>
       </div>

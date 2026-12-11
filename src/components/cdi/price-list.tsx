@@ -49,7 +49,7 @@ export function PriceList({ d, reload }: { d: CdiData; reload: () => Promise<voi
         <div className="relative ml-auto w-64"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" /><Input aria-label="Search items" placeholder="Search items" value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" /></div>
         {d.owner && <><input ref={picker} type="file" accept=".xlsx" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) upload(f, false); }} /><Button variant="outline" disabled={busy} onClick={() => picker.current?.click()} className="gap-2"><Upload className="h-4 w-4" />Load Martin&apos;s sheet</Button></>}
       </div>
-      <p className="text-sm text-gray-600">Bold is our price ({CDI_MARKUP}% markup). Gray is Martin&apos;s cost. Only items marked Ready can go on an estimate.</p>
+      <p className="text-sm text-gray-600">{d.owner ? `Bold is our price (${CDI_MARKUP}% markup). Gray is Martin's cost. ` : "Price each, by quantity. "}Only items marked Ready can go on an estimate.</p>
       {msg && <div role="status" className={`rounded-md px-3 py-2 text-sm ${msg.ok ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700"}`}>{msg.t}</div>}
       {pending && (
         <div className="rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-gray-900">
@@ -80,7 +80,7 @@ export function PriceList({ d, reload }: { d: CdiData; reload: () => Promise<voi
                     <tr key={i.id + (run || "")} className={k === 0 ? "border-t border-gray-100" : ""}>
                       {k === 0 && <td rowSpan={runs.length || 1} className="px-4 py-2 align-top"><div className="font-medium text-gray-900">{i.name}</div><div className="text-xs text-gray-600">{i.sku} · {i.spec}</div>{i.issue && <div className="mt-1 max-w-[260px] text-xs text-amber-800">Check: {i.issue}</div>}</td>}
                       <td className="px-2 py-2 align-top text-gray-600">{run ? RUN_LABEL[run] : ""}</td>
-                      {qtys.map((n) => { const t = run ? tiersOf(i.prices, run).find((x) => x.qty === n) : null; return <td key={n} className="whitespace-nowrap px-2 py-2 text-right align-top tabular-nums">{t ? <><div className="font-semibold text-gray-900">{unitMoney(sellPrice(t.cost, CDI_MARKUP))}</div><div className="text-xs text-gray-500">{unitMoney(t.cost)}</div></> : <span className="text-gray-300">-</span>}</td>; })}
+                      {qtys.map((n) => { const t = run ? tiersOf(i.prices, run).find((x) => x.qty === n) : null; return <td key={n} className="whitespace-nowrap px-2 py-2 text-right align-top tabular-nums">{t ? <><div className="font-semibold text-gray-900">{unitMoney(sellPrice(t.cost, d.owner ? CDI_MARKUP : 0))}</div>{d.owner && <div className="text-xs text-gray-500">{unitMoney(t.cost)}</div>}</> : <span className="text-gray-300">-</span>}</td>; })}
                       {k === 0 && <td rowSpan={runs.length || 1} className="whitespace-nowrap px-4 py-2 align-top">
                         {!runs.length ? <span className="text-xs text-gray-500">No price</span> : <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${i.ready ? "bg-emerald-100 text-emerald-800" : "bg-gray-100 text-gray-700"}`}>{i.ready ? "Ready" : "Not ready"}</span>}
                         {d.owner && runs.length > 0 && <button type="button" disabled={busy} onClick={() => markReady([i], !i.ready)} className="ml-2 text-xs text-brand-700 underline">{i.ready ? "Undo" : "Mark ready"}</button>}
