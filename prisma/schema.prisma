@@ -2258,3 +2258,52 @@ model CdiOrder {
   @@index([status])
   @@index([companyId])
 }
+
+// Online credit application (Benjy 12/11/26). Denise or an owner sends the link;
+// the customer fills it in and signs (typed name + "I agree", ESIGN). SSNs, bank
+// account numbers and the tax ID live only in `secret`, AES-256-GCM encrypted with
+// CREDIT_APP_KEY; `answers` holds the rest with those fields masked to the last 4.
+model CreditApp {
+  id           String    @id @default(cuid())
+  token        String    @unique
+  companyId    String?
+  customerName String
+  contactName  String?
+  sentTo       String
+  sentBy       String?
+  sentByEmail  String?
+  status       String    @default("sent") // sent | submitted | cancelled
+  expiresAt    DateTime
+  openedAt     DateTime?
+  submittedAt  DateTime?
+  answers      Json?
+  secret       String?
+  signedName   String?
+  signedTitle  String?
+  signedAt     DateTime?
+  signedIp     String?
+  signedAgent  String?
+  log          String?
+  files        CreditAppFile[]
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([companyId])
+  @@index([status])
+}
+
+// Tax card, financial statement, tax return. Kept in the database, encrypted
+// (never public Blob storage).
+model CreditAppFile {
+  id          String    @id @default(cuid())
+  appId       String
+  app         CreditApp @relation(fields: [appId], references: [id], onDelete: Cascade)
+  kind        String    // tax_card | financials | tax_return
+  name        String
+  contentType String
+  size        Int
+  data        String    // base64 of the encrypted bytes
+  createdAt   DateTime  @default(now())
+
+  @@index([appId])
+}

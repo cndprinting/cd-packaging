@@ -92,7 +92,7 @@ export async function commissionFor(prisma: any, jobId: string | null | undefine
 export function remaining(inv: { total: number; paidAmount: number }) { return Math.max(0, round2(inv.total - (inv.paidAmount || 0))); }
 export function dueLabel(inv: { dueDate: Date | string | null }) { return inv.dueDate ? new Date(inv.dueDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "on receipt"; }
 
-const shell = (inner: string) => `
+export const shell = (inner: string) => `
 <div style="font-family:Arial,sans-serif;max-width:600px;">
   <div style="background:linear-gradient(135deg,#ED1C24,#27AAE1);padding:3px;"></div>
   <div style="padding:20px 24px 0;"><img src="${BASE_URL}/cd-logo.png" alt="C&amp;D Printing and Packaging" width="160" height="60" style="display:block;border:0;width:160px;height:auto;" /></div>

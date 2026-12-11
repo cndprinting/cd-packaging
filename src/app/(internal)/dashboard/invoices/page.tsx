@@ -5,7 +5,7 @@
 // are recorded here; reminders go out automatically; commissions release when
 // the invoice is paid; Sage gets a monthly CSV. GL stays in Sage.
 import { useState, useEffect, useMemo, Fragment } from "react";
-import { DollarSign, Search, Send, Loader2, Link2, Banknote, Download, X, ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { DollarSign, Search, Send, Loader2, Link2, Banknote, Download, X, ChevronDown, ChevronRight, Plus, FileSignature } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +14,8 @@ import { formatCurrency, formatDate } from "@/lib/utils";
 import { NewInvoice } from "@/components/invoices/new-invoice";
 import { EstimatePanel } from "@/components/invoices/estimate-panel";
 import { DepositInput, LinesEditor, draftSubtotal, draftsFrom, draftsOut, type LineDraft } from "@/components/invoices/lines-editor";
+import { CreditAppsPanel } from "@/components/credit/credit-apps-panel";
+import { canCredit } from "@/lib/credit-app";
 
 interface Payment { id: string; amount: number; method: string; reference: string | null; receivedAt: string; recordedBy: string | null; note: string | null }
 interface Invoice {
@@ -50,6 +52,9 @@ export default function InvoicesPage() {
   const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
   const [msg, setMsg] = useState<string | null>(null);
   const [showNew, setShowNew] = useState(false);
+  // Credit apps (Benjy 12/11/26). ?credit=1 opens the list; ?credit=<id> opens one (link in Denise's email).
+  const [credit, setCredit] = useState<{ open: boolean; id: string | null }>({ open: false, id: null });
+  useEffect(() => { const c = new URLSearchParams(window.location.search).get("credit"); if (c) setCredit({ open: true, id: c === "1" ? null : c }); }, []);
   const [edit, setEdit] = useState<{ inv: Invoice; invoiceNumber: string; poNumber: string; department: string; subtotal: string; taxAmount: string; taxExempt: boolean; shipping: string; description: string; contactEmail: string; dueDate: string; commissionAmount: string; lines: LineDraft[]; depMode: "pct" | "flat"; dep: string } | null>(null);
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const [report, setReport] = useState<any | null>(null);
@@ -120,6 +125,7 @@ export default function InvoicesPage() {
         </div>
         <div className="flex items-center gap-2 text-sm">
           {canCreate && <Button onClick={() => setShowNew(true)}><Plus className="mr-1 h-4 w-4" />New invoice</Button>}
+          {canCredit(role) && <Button variant="outline" onClick={() => setCredit({ open: !credit.open, id: null })}><FileSignature className="mr-1 h-4 w-4" />Credit apps</Button>}
         {canMoney && (
           <>
             <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="rounded-md border border-gray-300 px-2 py-1.5 text-sm" />
@@ -131,6 +137,8 @@ export default function InvoicesPage() {
         )}
         </div>
       </div>
+
+      {credit.open && canCredit(role) && <CreditAppsPanel openId={credit.id} onClose={() => setCredit({ open: false, id: null })} />}
 
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         <Card className="p-4 text-center"><p className="text-2xl font-bold text-gray-900">{formatCurrency(outstanding)}</p><p className="text-xs text-gray-500">Outstanding · {openInv.length} open</p></Card>

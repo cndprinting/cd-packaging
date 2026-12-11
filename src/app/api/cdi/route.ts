@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { BASE_URL, floridaTax, newPayToken, round2 } from "@/lib/ar";
 import { nextInvoiceNumber } from "@/lib/press-gate";
+import { theirEmail, withContact } from "@/lib/customer-contact";
 import { CDI_COMMISSION_PCT, CDI_EXPIRE_DAYS, CDI_MARKUP, CDI_MIN_SALE, CDI_PEOPLE, cdiAccess, cdiOwner, flTax, lineText, money, priceLine, sellPrice, totals, unitMoney, RUN_LABEL, type CdiLine, type Run } from "@/lib/cdi";
 
 // C&D Industries (Benjy 12/11/26): estimates and orders for sourced items.
@@ -35,32 +36,6 @@ function isPaid(o: any, inv: any) {
   if (!inv || ["draft", "cancelled"].includes(inv.status)) return false;
   const left = round2(inv.total - (inv.paidAmount || 0));
   return left <= 0.01 || (o.payTerms === "deposit50" && !!inv.depositPaid);
-}
-
-const EMAIL = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
-/** Their email, never one of ours. */
-const theirEmail = (v: unknown) => { const e = String(v || "").split(/[,;]/)[0].trim().toLowerCase(); return EMAIL.test(e) && !e.endsWith("@cndprinting.com") ? e : null; };
-
-/**
- * Who to fill in (Benjy 12/11/26): whoever the last C&D Industries estimate went to, then the
- * contact on file. No email on file: their newest invoice, shipment or pipeline card.
- */
-async function withContact(prisma: any, found: any[]) {
-  const ids = found.map((c) => c.id);
-  if (!ids.length) return [];
-  const has = { companyId: { in: ids }, contactEmail: { contains: "@" } }, pick = { companyId: true, contactEmail: true }, newest = { createdAt: "desc" as const };
-  const [cdi, inv, ship, leads] = await Promise.all([
-    prisma.cdiOrder.findMany({ where: has, select: { ...pick, contactName: true }, orderBy: { updatedAt: "desc" } }),
-    prisma.invoice.findMany({ where: has, select: pick, orderBy: newest }),
-    prisma.shipment.findMany({ where: has, select: { ...pick, contactName: true }, orderBy: newest }),
-    prisma.lead.findMany({ where: { contactEmail: { contains: "@" }, OR: [{ companyId: { in: ids } }, ...found.map((c) => ({ companyName: { equals: c.name, mode: "insensitive" } }))] }, select: { ...pick, companyName: true, contactName: true }, orderBy: newest }),
-  ]);
-  return found.map(({ contacts, ...c }) => {
-    const mine = (rows: any[]) => rows.find((x) => (x.companyId ? x.companyId === c.id : String(x.companyName || "").toLowerCase() === c.name.toLowerCase()) && theirEmail(x.contactEmail));
-    const last = mine(cdi), onFile = contacts.find((x: any) => theirEmail(x.email)), other = mine(inv) || mine(ship) || mine(leads);
-    const name = last?.contactName || (last ? "" : onFile ? onFile.name : other?.contactName || contacts[0]?.name) || "";
-    return { ...c, contactName: name, contactEmail: theirEmail(last?.contactEmail) || theirEmail(onFile?.email) || theirEmail(other?.contactEmail) || "" };
-  });
 }
 
 /** Keep what sales typed on the customer, so it fills in everywhere next time. Adds and fills blanks only; never changes what's there. */
