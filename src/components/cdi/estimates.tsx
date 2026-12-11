@@ -212,7 +212,7 @@ function Editor({ d, order, onClose }: { d: CdiData; order: any | null; onClose:
           </div>
           <div className="space-y-2 rounded-lg border border-gray-200 bg-gray-50 p-5 text-sm">
             <h3 className="font-semibold text-gray-900">Internal only</h3>
-            {row("Martin's cost", money(t.cost))}{row(`Commission (${CDI_COMMISSION_PCT}%)`, money(commission))}{row("We keep", money(r2(t.subtotal - t.cost - commission)), true)}
+            {d.owner && row("Martin's cost", money(t.cost))}{row(`Commission (${CDI_COMMISSION_PCT}%)`, money(commission))}{d.owner && row("Margin", money(r2(t.subtotal - t.cost - commission)), true)}
             <label className={`${label} pt-2`}>Salesperson<select className={field} value={f.repId} onChange={(e) => up({ repId: e.target.value })}><option value="">House (no commission)</option>{d.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
             {d.owner ? <>
               <label className={label}>Markup %<input inputMode="decimal" className={field} value={f.markupPct} onChange={(e) => up({ markupPct: e.target.value.replace(/[^\d.]/g, "") })} /></label>
