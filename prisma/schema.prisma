@@ -2228,7 +2228,7 @@ model CdiOrder {
   contactName   String?
   contactEmail  String?
   lines         Json // [{ sku, name, spec, run, qty, cost, unit, amount }]
-  markupPct     Float     @default(20)
+  markupPct     Float     @default(30)
   payTerms      String    @default("full") // full | deposit50 (owners only)
   taxExempt     Boolean   @default(false)
   delivery      Float     @default(0)

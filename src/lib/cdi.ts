@@ -1,8 +1,8 @@
 // C&D Industries rules (Benjy 12/11/26), shared by the page and the server.
-// Martin's cost + 20%. Only owners (Benjy, Nitay) change the markup, sell under the minimum,
+// Martin's cost + 30% (20% until 12/11/26). Only owners (Benjy, Nitay) change the markup, sell under the minimum,
 // or let a customer pay less than 100% up front. Commission is 5% of the sale.
 
-export const CDI_MARKUP = 20;
+export const CDI_MARKUP = 30;
 export const CDI_MIN_SALE = 1000;
 export const CDI_COMMISSION_PCT = 5;
 export const CDI_EXPIRE_DAYS = 30;
