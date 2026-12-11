@@ -29,6 +29,46 @@ function isPaid(o: any, inv: any) {
   return left <= 0.01 || (o.payTerms === "deposit50" && !!inv.depositPaid);
 }
 
+const EMAIL = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+/** Their email, never one of ours. */
+const theirEmail = (v: unknown) => { const e = String(v || "").split(/[,;]/)[0].trim().toLowerCase(); return EMAIL.test(e) && !e.endsWith("@cndprinting.com") ? e : null; };
+
+/**
+ * Who to fill in (Benjy 12/11/26): whoever the last C&D Industries estimate went to, then the
+ * contact on file. No email on file: their newest invoice, shipment or pipeline card.
+ */
+async function withContact(prisma: any, found: any[]) {
+  const ids = found.map((c) => c.id);
+  if (!ids.length) return [];
+  const has = { companyId: { in: ids }, contactEmail: { contains: "@" } }, pick = { companyId: true, contactEmail: true }, newest = { createdAt: "desc" as const };
+  const [cdi, inv, ship, leads] = await Promise.all([
+    prisma.cdiOrder.findMany({ where: has, select: { ...pick, contactName: true }, orderBy: { updatedAt: "desc" } }),
+    prisma.invoice.findMany({ where: has, select: pick, orderBy: newest }),
+    prisma.shipment.findMany({ where: has, select: { ...pick, contactName: true }, orderBy: newest }),
+    prisma.lead.findMany({ where: { contactEmail: { contains: "@" }, OR: [{ companyId: { in: ids } }, ...found.map((c) => ({ companyName: { equals: c.name, mode: "insensitive" } }))] }, select: { ...pick, companyName: true, contactName: true }, orderBy: newest }),
+  ]);
+  return found.map(({ contacts, ...c }) => {
+    const mine = (rows: any[]) => rows.find((x) => (x.companyId ? x.companyId === c.id : String(x.companyName || "").toLowerCase() === c.name.toLowerCase()) && theirEmail(x.contactEmail));
+    const last = mine(cdi), onFile = contacts.find((x: any) => theirEmail(x.email)), other = mine(inv) || mine(ship) || mine(leads);
+    const name = last?.contactName || (last ? "" : onFile ? onFile.name : other?.contactName || contacts[0]?.name) || "";
+    return { ...c, contactName: name, contactEmail: theirEmail(last?.contactEmail) || theirEmail(onFile?.email) || theirEmail(other?.contactEmail) || "" };
+  });
+}
+
+/** Keep what sales typed on the customer, so it fills in everywhere next time. Adds and fills blanks only; never changes what's there. */
+async function keepContact(prisma: any, companyId: string, name: string | null, email: string | null) {
+  if (!name) return;
+  try {
+    const on: any[] = await prisma.contact.findMany({ where: { companyId } });
+    const mail = theirEmail(email), same = (x: any) => String(x.name || "").trim().toLowerCase() === name.toLowerCase();
+    if (mail && on.some((x) => String(x.email || "").trim().toLowerCase() === mail)) return;
+    const blank = on.find((x) => same(x) && !x.email);
+    if (blank) { if (mail) await prisma.contact.update({ where: { id: blank.id }, data: { email: mail } }); return; }
+    if (!mail && on.some(same)) return;
+    await prisma.contact.create({ data: { companyId, name, email: mail, isPrimary: !on.some((x) => x.isPrimary) } });
+  } catch (e) { console.error("CDI contact save failed", e); }
+}
+
 export async function GET(req: NextRequest) {
   const c = await ctx(); if ("error" in c) return c.error;
   const { prisma, session, owner } = c;
@@ -39,9 +79,9 @@ export async function GET(req: NextRequest) {
   if (cq) {
     const found = await prisma.company.findMany({
       where: { isActive: true, isTest: false, type: { not: "internal" }, name: { contains: cq, mode: "insensitive" } }, orderBy: { name: "asc" }, take: 12,
-      select: { id: true, name: true, address: true, city: true, state: true, zip: true, contacts: { orderBy: { isPrimary: "desc" }, select: { name: true, email: true }, take: 4 } },
+      select: { id: true, name: true, address: true, city: true, state: true, zip: true, contacts: { orderBy: { isPrimary: "desc" }, select: { name: true, email: true } } },
     });
-    return NextResponse.json({ customers: found });
+    return NextResponse.json({ customers: await withContact(prisma, found) });
   }
   const id = sp.get("id");
   if (id) {
@@ -127,12 +167,13 @@ export async function POST(req: NextRequest) {
     if (old) {
       const n = await prisma.cdiOrder.updateMany({ where: { id: old.id, status: { in: ["draft", "sent"] } }, data });
       if (!n.count) return bad("This one just became an order. Reload the page.", 409);
+      await keepContact(prisma, co.id, data.contactName, email);
       return NextResponse.json({ ok: true, id: old.id });
     }
     for (let i = 0; i < 5; i++) {
       const last = await prisma.cdiOrder.findMany({ select: { number: true } });
       const n = Math.max(1000, ...last.map((x: any) => parseInt(String(x.number).replace(/\D/g, ""), 10) || 0)) + 1 + i;
-      try { const o = await prisma.cdiOrder.create({ data: { ...data, number: `CDI-${n}`, createdBy: session.name } }); return NextResponse.json({ ok: true, id: o.id }); }
+      try { const o = await prisma.cdiOrder.create({ data: { ...data, number: `CDI-${n}`, createdBy: session.name } }); await keepContact(prisma, co.id, data.contactName, email); return NextResponse.json({ ok: true, id: o.id }); }
       catch (e: any) { if (e?.code !== "P2002") throw e; }
     }
     return bad("Could not save. Try again.", 500);

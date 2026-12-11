@@ -114,9 +114,8 @@ function Editor({ d, order, onClose }: { d: CdiData; order: any | null; onClose:
     return () => { on = false; clearTimeout(t); };
   }, [search]);
   const pick = (c: any) => {
-    const ct = c.contacts?.find((x: any) => x.email) || c.contacts?.[0];
     setCo({ id: c.id, name: c.name }); setSearch(""); setFound(null);
-    up({ contactName: ct?.name || "", contactEmail: ct?.email || "", shipTo: [c.name, c.address, [c.city, [c.state, c.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ")].filter(Boolean).join("\n") });
+    up({ contactName: c.contactName || "", contactEmail: c.contactEmail || "", shipTo: [c.name, c.address, [c.city, [c.state, c.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ")].filter(Boolean).join("\n") });
   };
 
   const ready = useMemo(() => d.items.filter((i) => i.ready && runsOf(i.prices).length), [d.items]);
