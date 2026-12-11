@@ -25,6 +25,9 @@ export const AGENT_COPY = ["sjacoby@cndprinting.com"];
 // Thread CCs on Jessica's customer/Mary emails — Nitay asked off these
 // (Benjy 7/20); he stays on OWNERS for internal alerts and digests.
 export const THREAD_CC = ["bwaxman@cndprinting.com", "awaxman@cndprinting.com", ...AGENT_COPY];
+// Nitay back on every customer email (quotes, follow-ups, replies) - Benjy 12/11/26.
+// Mary threads stay on THREAD_CC (he asked off those 7/20).
+export const CUSTOMER_CC = [...THREAD_CC, "nlaor@cndprinting.com"];
 // Customer-facing identity — driven by identity.ts (Albert today, Jessica once
 // AGENT_SENDER_EMAIL/NAME are set). Per-lead threads stick to the mailbox they
 // started in via leadMailbox().
@@ -198,19 +201,41 @@ export const customerSubject = (lead: any) => `Your quote from C&D Printing - ${
 // into it. Test mode falls back to the redirected dry-run send.
 export async function agentCustomerSend(prisma: any, lead: any, opts: { subject?: string; body: string; copyAttachmentsFrom?: string }): Promise<void> {
   if (!lead.contactEmail) return;
+  // HARD RULE (Benjy 12/11/26): the customer never sees the AI talking. Anything that reads
+  // like a refusal or a note about its job is held, and the owners get "I need help" instead.
+  const { aiTalkProblem } = await import("@/lib/agent/customer-guard");
+  const problem = aiTalkProblem(`${opts.subject || ""} ${opts.body}`);
+  if (problem) { await askOwnersForHelp(prisma, lead, problem, opts.body); throw new Error(`Customer email held (${problem})`); }
   const subject = noEmDash(opts.subject || customerSubject(lead));
   const body = noEmDash(opts.body) + SIGNATURE;
-  if (process.env.AGENT_TEST_TO) { await agentSend({ to: lead.contactEmail, cc: THREAD_CC, subject, body }); return; }
+  if (process.env.AGENT_TEST_TO) { await agentSend({ to: lead.contactEmail, cc: CUSTOMER_CC, subject, body }); return; }
   const mb = leadMailbox(lead); // existing threads stay in their original mailbox through the identity cutover
   const { sendEmailGetConversation, replyInConversation } = await import("@/lib/email/graph-client");
   if (lead.agentConvId) {
-    const r = await replyInConversation({ from: mb, conversationId: lead.agentConvId, to: lead.contactEmail, cc: THREAD_CC, body, copyAttachmentsFrom: opts.copyAttachmentsFrom });
+    const r = await replyInConversation({ from: mb, conversationId: lead.agentConvId, to: lead.contactEmail, cc: CUSTOMER_CC, body, copyAttachmentsFrom: opts.copyAttachmentsFrom });
     if (r.success) return; // threaded
   }
-  const r = await sendEmailGetConversation({ from: mb, to: lead.contactEmail, cc: THREAD_CC, subject, body, copyAttachmentsFrom: opts.copyAttachmentsFrom });
+  const r = await sendEmailGetConversation({ from: mb, to: lead.contactEmail, cc: CUSTOMER_CC, subject, body, copyAttachmentsFrom: opts.copyAttachmentsFrom });
   if (r.conversationId || !lead.agentMailbox) {
     try { await prisma.lead.update({ where: { id: lead.id }, data: { ...(r.conversationId ? { agentConvId: r.conversationId } : {}), agentMailbox: mb } }); } catch { /* ignore */ }
   }
+}
+
+/** Jessica couldn't write a proper customer email: nothing goes to the customer; owners + Simon get this. */
+export async function askOwnersForHelp(prisma: any, lead: any, why: string, draft: string): Promise<void> {
+  const esc = (s: string) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const { plainText } = await import("@/lib/agent/customer-guard");
+  try {
+    await agentSend({ to: OWNERS, subject: `I need help: ${lead.companyName}`, body: wrap(`
+      <p>I need help with <strong>${esc(lead.companyName)}</strong> (${esc(lead.contactName || "")} ${esc(lead.contactEmail || "")}).</p>
+      <p>I could not write a proper email to them (${esc(why)}), so <strong>I did not send anything to the customer</strong> and stopped working this lead.</p>
+      <p>Please reply to them yourself, or fix what's missing and set the lead going again.</p>
+      <p style="color:#666;font-size:13px;margin-top:16px;">What I had (NOT sent):</p>
+      <blockquote style="color:#666;font-size:13px;border-left:3px solid #ddd;padding-left:10px;">${esc(plainText(draft).slice(0, 2000))}</blockquote>`) });
+  } catch (e) { console.error("[agent] help email failed", lead.id, e); }
+  try {
+    await prisma.lead.update({ where: { id: lead.id }, data: { agentStatus: "needs_owner", stage: "Jessica needs help", agentNextAt: null, agentDraft: null, agentLog: logLine(lead.agentLog, `Customer email HELD, not sent (${why}); owners asked for help`) } });
+  } catch (e) { console.error("[agent] could not park lead", lead.id, e); }
 }
 
 // All email to Mary for a given lead threads into ONE conversation: the first
@@ -555,14 +580,17 @@ export async function sendQuotePdfToCustomer(prisma: any, lead: any): Promise<vo
   let inner: string | null = null;
   try {
     if (lead.agentQuoteMsgId) {
-      const { getFirstPdfAttachment } = await import("@/lib/email/graph-client");
-      const pdf = await getFirstPdfAttachment(leadMailbox(lead), lead.agentQuoteMsgId); // Mary's PDF lives in the lead's own mailbox
-      if (pdf?.contentBytes) {
-        const { draftQuoteBreakdown } = await import("@/lib/agent/claude");
-        inner = await draftQuoteBreakdown({ pdfBase64: pdf.contentBytes, customerName: informalCompany(lead.companyName), contactName: lead.contactName, productName: product, agentName: leadAgentName(lead) });
+      // Mary often attaches the die line AND the quote (Racquet Rage 12/11/26: RA-414.pdf came first).
+      // Try every PDF on her email; use the first one that gives a real priced breakdown.
+      const { fetchAttachments } = await import("@/lib/email/graph-client");
+      const pdfs = (await fetchAttachments(leadMailbox(lead), lead.agentQuoteMsgId)).filter((a) => /pdf/i.test(a.contentType) || /\.pdf$/i.test(a.name));
+      const { draftQuoteBreakdown } = await import("@/lib/agent/claude");
+      for (const pdf of pdfs.slice(0, 4)) {
+        inner = await draftQuoteBreakdown({ pdfBase64: pdf.base64Content, customerName: informalCompany(lead.companyName), contactName: lead.contactName, productName: product, agentName: leadAgentName(lead) });
+        if (inner) break;
       }
     }
-  } catch { /* fall back */ }
+  } catch { inner = null; }
   // The price must be IN THE EMAIL. If we couldn't read Mary's PDF to lay out
   // the pricing (inner) AND Mary left no typed price (agentQuote), do NOT send
   // a bare "see attached" with no price and — as happened — no attachment

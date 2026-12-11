@@ -207,7 +207,7 @@ export async function draftQuoteBreakdown(opts: { pdfBase64: string; customerNam
 - For EACH item / SKU / option in the quote, put the item name in <b><u>bold underline</u></b>, then an HTML <table> with three column headers: Quantity, Total Price, Price per Unit, and one row per quantity tier. Right after each table, if there is a one-time die / tooling / plate / set-up charge, add an italic line like <i>One-time die set-up: $X (first order only)</i>.
 - Add a short notes section: say shipping/freight is not included and, when it applies, that freight is being finalized and will follow separately; if the estimate lists payment terms such as a credit card surcharge, include that note; and add that standard lead time is 2 to 3 weeks after payment and final approval, and we can prioritize on a deadline. Then close with a brief friendly line inviting feedback.
 - Sign off with just the name "${opts.agentName || AGENT_NAME}" (a company signature block is appended automatically).
-HARD RULES: Use ONLY the figures in the PDF for Total Price, Quantity, and any charges, and never invent or alter them. The one exception: you MAY compute Price per Unit as Total Price divided by Quantity, rounded to the nearest cent, when the PDF does not list a per-unit price. If any other value is not in the PDF, leave it out. If there is a single quantity, show a single-row table. Give tables a light 1px border. Output ONLY inner HTML (<p>, <b>, <u>, <i>, <table>, <tr>, <th>, <td>, <br>) with no <html>/<head>. No markdown, no code fences. Refer to the customer's company informally, the way a person would say it out loud - never include entity suffixes like LLC, Inc., Corp., or Co., and never include parenthetical abbreviations. Never use em dashes or en dashes; use commas or periods.`;
+If the PDF has no prices at all (for example it is a die line, artwork or a spec sheet), output exactly NO_PRICING and nothing else; never explain or apologize. HARD RULES: Use ONLY the figures in the PDF for Total Price, Quantity, and any charges, and never invent or alter them. The one exception: you MAY compute Price per Unit as Total Price divided by Quantity, rounded to the nearest cent, when the PDF does not list a per-unit price. If any other value is not in the PDF, leave it out. If there is a single quantity, show a single-row table. Give tables a light 1px border. Output ONLY inner HTML (<p>, <b>, <u>, <i>, <table>, <tr>, <th>, <td>, <br>) with no <html>/<head>. No markdown, no code fences. Refer to the customer's company informally, the way a person would say it out loud - never include entity suffixes like LLC, Inc., Corp., or Co., and never include parenthetical abbreviations. Never use em dashes or en dashes; use commas or periods.`;
   const user = `Customer: ${opts.customerName}${opts.contactName ? ` (contact: ${opts.contactName})` : ""}. Item/project: ${opts.productName || "their job"}. Our estimator's quote PDF is attached. Produce the customer-facing pricing breakdown email body now.`;
   try {
     const msg = await client.messages.create({
@@ -220,7 +220,11 @@ HARD RULES: Use ONLY the figures in the PDF for Total Price, Quantity, and any c
       ] as any }],
     });
     const html = firstText(msg).trim();
-    return html || null;
+    // Only a real priced breakdown counts. A refusal ("this PDF has no pricing") is NOT an email.
+    const { quoteDraftProblem } = await import("@/lib/agent/customer-guard");
+    const bad = quoteDraftProblem(html);
+    if (bad) { console.error("[agent] quote breakdown rejected:", bad); return null; }
+    return html;
   } catch (e) {
     console.error("[agent] draftQuoteBreakdown failed", e);
     return null;
