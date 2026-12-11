@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { cdiAccess } from "@/lib/cdi";
 import { getSession } from "@/lib/session";
 
 export async function GET() {
@@ -26,7 +27,7 @@ export async function GET() {
 
     // Social media tab (Benjy 10/18): Albert, Nitay, Simon (Shimmie) and Benjy only.
     const socialAccess = user.role === "OWNER" || ["bwaxman@cndprinting.com", "nlaor@cndprinting.com", "awaxman@cndprinting.com", "sjacoby@cndprinting.com"].includes((user.email || "").toLowerCase());
-    return NextResponse.json({ user: { ...user, pipelineAccess, socialAccess, ticketViewOnly } });
+    return NextResponse.json({ user: { ...user, pipelineAccess, socialAccess, ticketViewOnly, cdiAccess: cdiAccess(user) } });
   } catch (error) {
     console.error("Session error:", error);
     return NextResponse.json({ user: null }, { status: 500 });

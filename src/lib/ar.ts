@@ -29,7 +29,7 @@ export function taxLabel(inv: { taxRate: number; subtotal: number }): string {
   return inv.subtotal > SURTAX_CAP ? `Sales tax (7% to $5,000, 6% above)` : "Sales tax (7%)";
 }
 // Department codes for the invoice (Jennifer 11/12). Free text is allowed; these are the suggestions.
-export const DEPARTMENTS = ["Komori", "Digital", "ASI", "Letterpress", "Bindery", "Mailing", "Wide Format", "Packaging", "Vendor"];
+export const DEPARTMENTS = ["Komori", "Digital", "ASI", "Letterpress", "Bindery", "Mailing", "Wide Format", "Packaging", "Vendor", "C&D Industries"];
 export const CARD_SURCHARGE = 0.03;
 export const NET_DAYS = 30;
 export const REMINDER_DAYS = [0, 7, 14, 28]; // days past due for reminders 1..4

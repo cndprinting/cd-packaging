@@ -9,7 +9,7 @@ import {
   LayoutDashboard, Package, ClipboardList, Calendar, Warehouse,
   FileCheck, Factory, ShieldCheck, Truck, Users, FileBarChart,
   Settings, ChevronDown, ChevronRight, Box, Shield, Calculator, Timer,
-  LayoutGrid, HelpCircle, TrendingUp, UserSearch, Scissors, Megaphone, Inbox } from "lucide-react";
+  LayoutGrid, HelpCircle, TrendingUp, UserSearch, Scissors, Megaphone, Inbox, Container } from "lucide-react";
 
 // Proprietary sales pipeline (Benjy 6/26) — only shown to users with the
 // pipelineAccess flag (Benjy/Nitay/Albert), regardless of role.
@@ -17,6 +17,8 @@ const PIPELINE_NAV = { label: "Sales Pipeline", href: "/dashboard/pipeline", ico
 // Talent tracker (Benjy 7/19) — recruiting list for print/packaging sales
 // hires; same owners-only gate as the pipeline.
 const TALENT_NAV = { label: "Talent", href: "/dashboard/talent", icon: UserSearch };
+// C&D Industries (Benjy 12/11/26): sourced items. Benjy, Nitay, Albert and Simon only.
+const CDI_NAV = { label: "C&D Industries", href: "/dashboard/cd-industries", icon: Container };
 const TALENT_ROLES = ["OWNER", "ADMIN"];
 // Social media idea generator (Benjy 10/18) — Albert, Nitay, Simon, Benjy
 // (socialAccess flag from /api/auth/session).
@@ -86,9 +88,10 @@ interface SidebarProps {
   userRole?: string;
   pipelineAccess?: boolean;
   socialAccess?: boolean;
+  cdiAccess?: boolean;
 }
 
-export function Sidebar({ isCustomer = false, userRole, pipelineAccess = false, socialAccess = false }: SidebarProps) {
+export function Sidebar({ isCustomer = false, userRole, pipelineAccess = false, socialAccess = false, cdiAccess = false }: SidebarProps) {
   // How many won jobs wait in the CSR Job Queue (or sent back to this rep).
   const [queueCount, setQueueCount] = React.useState(0);
   React.useEffect(() => {
@@ -177,7 +180,7 @@ export function Sidebar({ isCustomer = false, userRole, pipelineAccess = false, 
   }
 
   // Inject the proprietary pipeline link for flagged internal users only.
-  const nav = React.useMemo(() => {
+  const pipelineNav = React.useMemo(() => {
     const showSocial = socialAccess && !SOCIAL_HIDDEN;
     if (isCustomer || (!pipelineAccess && !showSocial)) return filteredNav;
     const next = [...filteredNav];
@@ -195,6 +198,13 @@ export function Sidebar({ isCustomer = false, userRole, pipelineAccess = false, 
     if (showSocial && !next.some((i) => i.href === SOCIAL_NAV.href)) next.splice(pi + 1, 0, SOCIAL_NAV);
     return next;
   }, [filteredNav, isCustomer, pipelineAccess, socialAccess, userRole]);
+  const nav = React.useMemo(() => {
+    if (isCustomer || !cdiAccess) return pipelineNav;
+    const next = [...pipelineNav];
+    const after = Math.max(next.findIndex((i) => i.href === PIPELINE_NAV.href), next.findIndex((i) => i.href === TALENT_NAV.href));
+    next.splice(after >= 0 ? after + 1 : 1, 0, CDI_NAV);
+    return next;
+  }, [pipelineNav, isCustomer, cdiAccess]);
 
   return (
     <aside className={cn("flex flex-col bg-white border-r border-gray-200 transition-all duration-200 h-full", collapsed ? "w-16" : "w-60")}>

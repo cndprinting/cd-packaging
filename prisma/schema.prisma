@@ -2199,3 +2199,62 @@ model PlatePick {
   @@unique([jobId, plateDate])
   @@index([plateDate])
 }
+
+// C&D Industries (Benjy 12/11/26): items sourced overseas through Martin, sold to C&D customers.
+// Separate from the plant: no job ticket. Ties to Customers, Invoices and (through C&D) Shipping.
+model CdiItem {
+  id        String   @id @default(cuid())
+  sku       String   @unique
+  sector    String // Food service, Beauty & personal care...
+  line      String // product line on Martin's sheet
+  name      String
+  spec      String   @default("")
+  sort      Int      @default(0)
+  prices    Json // { plain: { "2500": cost }, printed: {...} }: Martin's cost per unit, USD
+  ready     Boolean  @default(false) // only ready items can be put on an estimate
+  issue     String? // what to check before it's ready
+  note      String? // Martin's comment on the sheet
+  updatedBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model CdiOrder {
+  id            String    @id @default(cuid())
+  number        String    @unique // CDI-1001
+  status        String    @default("draft") // draft | sent | won | ordered | transit | shipped | lost
+  companyId     String
+  customerName  String
+  contactName   String?
+  contactEmail  String?
+  lines         Json // [{ sku, name, spec, run, qty, cost, unit, amount }]
+  markupPct     Float     @default(20)
+  payTerms      String    @default("full") // full | deposit50 (owners only)
+  taxExempt     Boolean   @default(false)
+  delivery      Float     @default(0)
+  subtotal      Float
+  cost          Float
+  shipVia       String    @default("cd") // cd = through C&D (Shayla) | direct = straight to the customer
+  shipTo        String?
+  poNumber      String?
+  note          String? // shows on the estimate
+  repId         String? // null = House, no commission
+  repName       String?
+  expiresAt     DateTime?
+  sentAt        DateTime?
+  sentTo        String?
+  wonAt         DateTime?
+  invoiceId     String?
+  shipmentId    String?
+  eta           DateTime?
+  carrier       String?
+  tracking      String?
+  orderedAt     DateTime?
+  shippedAt     DateTime?
+  createdBy     String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([status])
+  @@index([companyId])
+}
