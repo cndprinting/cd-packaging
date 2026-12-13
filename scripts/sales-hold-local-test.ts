@@ -146,7 +146,44 @@ async function main() {
   assert.equal(view.leadMode({ agentStatus: "sales_hold", ownerName: "Jessica", pipelineStage: "LEAD" } as any), "needs_you");
   step("Leads tab: sales review shows as Needs you");
 
-  await clean(); try { fs.unlinkSync("hold-receipt.tmp.html"); } catch { /* */ }
+  // 12. Pouch lead: "Price it on FlexPack and email me" -> only that person, selling price only
+  const fr = await import("../src/lib/agent/flex-review");
+  const job = { product: "stand_up_pouch", quantity: 5000, skus: 1, width_in: 5, height_in: 8, gusset_in: 3, structure: "matte_barrier", zipper: "ptc", colors: "cmyk_w" };
+  read = { options: [job], assumptions: ["Matte barrier film"], not_in_price: [], cannot_price_reason: "", other_items: "", size_given: true };
+  const P = fr.usd(fr.priceOptions([job as any]).priced[0].price);
+  let f = await make("ZZ Hold Flex", { productCategory: "Flexible Packaging", commentary: "5,000 stand-up pouches 5x8x3, matte, zipper" });
+  await hold.startSalesHold(prisma, f, { productName: "stand-up pouches" }); take(); f = await get(f.id);
+  html = await page(f);
+  assert(html.includes("Price it on FlexPack and email me") && html.includes("Simon takes it"), "price button on pouch page");
+  assert(!(await page(await get(q.id))).includes("Price it on FlexPack"), "no price button on a carton lead");
+  html = await page(f, { price: "shimmie" }); m = take(); f = await get(f.id);
+  assert(/Check your email, Simon/.test(html), html);
+  assert.equal(m.length, 1, m.map((x) => x.to).join("|")); assert.equal(m[0].to, "sjacoby@cndprinting.com"); assert.equal(m[0].cc, "");
+  const ft = text(m[0].html);
+  assert(ft.includes(P) && /Simon Jacoby/.test(ft) && /Nothing was sent to the customer/.test(ft) && /January 15/.test(ft), ft);
+  assert(!/our cost|margin/i.test(ft), "no cost or margin: " + ft);
+  assert.equal(f.ownerName, "Shimmie"); assert.equal(f.agentStatus, "owner_handling"); assert(f.agentLog.includes("Priced on FlexPack and emailed to Shimmie"));
+  fs.writeFileSync("hold-flex-rep.tmp.html", m[0].html);
+  step(`pouch lead: Simon clicks price -> ${P} emailed to Simon only, no cost/margin, lead is his`);
+
+  // 13. After it's taken, the link still offers the price button; Albert can price it too
+  html = await page(f); assert(/Shimmie has this lead/.test(html) && html.includes("Price it on FlexPack"));
+  await page(f, { price: "albert" }); m = take(); assert.equal(m.length, 1); assert.equal(m[0].to, "awaxman@cndprinting.com");
+  assert.equal((await get(f.id)).ownerName, "Shimmie");
+  step("already taken: price button still works, owner unchanged");
+
+  // 14. Can't price (no size): says why, still nothing to the customer
+  read = { options: [], assumptions: [], not_in_price: [], cannot_price_reason: "They didn't give a size.", other_items: "", size_given: false };
+  let g = await make("ZZ Hold Flex Nosize", { productCategory: "Flexible Packaging" }); await hold.startSalesHold(prisma, g, {}); take();
+  await page(await get(g.id), { price: "benjy" }); m = take();
+  assert.equal(m.length, 1); assert.equal(m[0].to, "bwaxman@cndprinting.com"); assert(/Couldn't price/.test(m[0].subject) && /didn't give a size/.test(text(m[0].html)));
+  step("can't price: email says why, nothing to the customer");
+
+  // 15. Jessica already working the lead: no separate pricing
+  assert(/already working/.test(await page(await get(q.id), { price: "albert" }))); assert.equal(take().length, 0);
+  step("Jessica already on it: button refuses");
+
+  await clean(); for (const x of ["hold-receipt.tmp.html", "hold-flex-rep.tmp.html"]) try { if (!process.argv.includes("--keep")) fs.unlinkSync(x); } catch { /* */ }
   console.log("all good"); process.exit(0);
 }
 main().catch((e) => { console.error(e); process.exit(1); });

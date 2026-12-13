@@ -5,6 +5,9 @@ import { NextRequest, NextResponse } from "next/server";
 // press (POST), so Outlook's link scanner opening the link can't take a lead or
 // start Jessica by itself.
 
+// Pricing reads the request with the AI first; give it room.
+export const maxDuration = 60;
+
 const esc = (s: string) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 function html(title: string, inner: string, status = 200) {
@@ -35,14 +38,26 @@ export async function GET(req: NextRequest) {
   if (!r) return html("Link not valid", `<p style="color:#666;">This link is not valid. Open the lead from the Leads tab instead.</p>`, 403);
   const { lead } = r;
   const { SALES_HOLD, CLAIMERS, whenText } = await import("@/lib/agent/sales-hold");
+  const { isFlexFamily } = await import("@/lib/agent/flex-review");
+  const flex = isFlexFamily(lead);
+  const hidden = `<input type="hidden" name="id" value="${esc(lead.id)}"><input type="hidden" name="token" value="${esc(lead.agentToken || "")}">`;
+  const ownerKey = CLAIMERS.find((c) => c.owner === lead.ownerName)?.key || "";
+  // Pouches, labels, bags: price on FlexPack and email it to the person, nothing to the customer.
+  const priceForm = flex ? `<form method="post" style="margin-top:20px;padding:14px;border:1px solid #ddd;border-radius:8px;">${hidden}` +
+    `<p style="font-size:14px;margin:0 0 8px;"><strong>Flexible packaging:</strong> price it on FlexPack and email it to you. Nothing goes to the customer.</p>` +
+    `<select name="price" style="width:100%;padding:10px;font-size:15px;border:1px solid #ccc;border-radius:6px;">` +
+    CLAIMERS.map((c) => `<option value="${c.key}"${c.key === ownerKey ? " selected" : ""}>${c.label}</option>`).join("") + `</select>` +
+    btn("go", "1", "Price it on FlexPack and email me", "#1a7f37") + `</form>` : "";
+  if (lead.agentStatus === "owner_handling" && flex && lead.ownerName) {
+    return html(lead.companyName, `<p style="color:#666;font-size:14px;">${esc(lead.ownerName)} has this lead. Jessica isn't working it.</p>${priceForm}`);
+  }
   if (lead.agentStatus !== SALES_HOLD) {
     const who = lead.agentHold && lead.ownerName ? `${esc(lead.ownerName || "")} has it.` : "Jessica has already started on it.";
     return html(lead.companyName, `<p style="color:#666;font-size:14px;">This lead is no longer in sales review. ${who}</p>`);
   }
   const when = lead.agentNextAt ? `Jessica starts at <strong>${esc(whenText(new Date(lead.agentNextAt)))} ET</strong> if no one takes it.` : "Jessica is waiting for someone to decide.";
-  const form = `<form method="post" style="margin-top:20px;">` +
-    `<input type="hidden" name="id" value="${esc(lead.id)}"><input type="hidden" name="token" value="${esc(lead.agentToken || "")}">` +
-    `<p style="font-size:13px;color:#666;margin:0 0 4px;">Who is taking it?</p>` +
+  const form = priceForm + `<form method="post" style="margin-top:20px;">` + hidden +
+    `<p style="font-size:13px;color:#666;margin:0 0 4px;">${flex ? "Or just take it" : "Who is taking it?"}</p>` +
     CLAIMERS.map((c) => btn("take", c.key, `${c.label} takes it`, "#27AAE1")).join("") +
     `<p style="font-size:13px;color:#666;margin:18px 0 4px;">Or</p>` +
     btn("start", "1", "Let Jessica start now", "#555") + `</form>`;
@@ -55,6 +70,15 @@ export async function POST(req: NextRequest) {
   if (!r) return html("Link not valid", `<p style="color:#666;">This link is not valid.</p>`, 403);
   const { prisma, lead } = r;
   const { CLAIMERS, claimHold, releaseHold } = await import("@/lib/agent/sales-hold");
+  const price = String(f?.get("price") || "");
+  if (price) {
+    const { priceForClaimer } = await import("@/lib/agent/sales-hold");
+    const who = CLAIMERS.find((x) => x.key === price);
+    const problem = await priceForClaimer(prisma, lead.id, price);
+    return problem
+      ? html("Not priced", `<p style="color:#666;font-size:14px;">${esc(problem)}</p>`)
+      : html(`Check your email, ${who?.label || ""}`, `<p style="color:#666;font-size:14px;line-height:1.6;">The FlexPack price for ${esc(lead.companyName)} is on its way to your inbox, with a quote ready to send. The lead is yours. Nothing went to the customer, and Jessica stays out.</p>`);
+  }
   const take = String(f?.get("take") || "");
   if (take) {
     const c = CLAIMERS.find((x) => x.key === take);

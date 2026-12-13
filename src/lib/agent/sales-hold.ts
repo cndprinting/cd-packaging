@@ -142,6 +142,25 @@ export async function claimHold(prisma: any, leadId: string, owner: string): Pro
   return !!r.count;
 }
 
+/**
+ * "Price it on FlexPack and email me": takes the lead for that person (if it's still in review),
+ * then emails them the price. Also works after they took it. Returns "" when sent, or a problem.
+ */
+export async function priceForClaimer(prisma: any, leadId: string, key: string): Promise<string> {
+  const c = CLAIMERS.find((x) => x.key === key);
+  if (!c) return "Pick a name from the list.";
+  let lead = await prisma.lead.findUnique({ where: { id: leadId } });
+  if (!lead) return "Lead not found.";
+  if (lead.agentStatus === SALES_HOLD) {
+    if (!(await claimHold(prisma, leadId, c.owner))) return "Someone already took this lead or Jessica already started.";
+    lead = await prisma.lead.findUnique({ where: { id: leadId } });
+  } else if (lead.agentStatus !== "owner_handling") {
+    return "Jessica is already working this lead, so I didn't price it separately.";
+  }
+  const { priceForRep } = await import("@/lib/agent/flex-quote");
+  return priceForRep(prisma, lead, c.owner);
+}
+
 /** Every 5 minutes (agent-inbox cron): start Jessica on holds whose time is up. */
 export async function releaseDueHolds(prisma: any, now = new Date()): Promise<number> {
   const due = await prisma.lead.findMany({ where: { agentStatus: SALES_HOLD, agentNextAt: { lte: now } }, take: 50 });
@@ -167,6 +186,6 @@ export async function releaseDueHolds(prisma: any, now = new Date()): Promise<nu
 export function holdNoticeHtml(lead: any, until: Date, receipt: boolean): string {
   return `<p><strong>Sales review:</strong> ${receipt ? "Jessica sent the customer a short receipt email and nothing else. " : ""}`
     + `She starts on this lead at <strong>${esc(whenText(until))} ET</strong> unless someone takes it first.</p>`
-    + `<p><a href="${holdLink(lead)}" style="display:inline-block;background:#27AAE1;color:#fff;text-decoration:none;padding:8px 16px;border-radius:6px;font-weight:bold;">Take it or let Jessica start now</a></p>`;
+    + `<p><a href="${holdLink(lead)}" style="display:inline-block;background:#27AAE1;color:#fff;text-decoration:none;padding:8px 16px;border-radius:6px;font-weight:bold;">${isFlexFamily(lead) ? "Take it, price it on FlexPack, or let Jessica start" : "Take it or let Jessica start now"}</a></p>`;
 }
 

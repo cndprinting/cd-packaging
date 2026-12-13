@@ -246,3 +246,53 @@ export async function flexLeadBySubject(prisma: any, subject: string): Promise<a
   const open = await prisma.lead.findMany({ where: { agentStatus: "flex_review" }, orderBy: { updatedAt: "desc" }, take: 100 });
   return open.find((l: any) => noEmDash(l.companyName).trim().toLowerCase() === want) || null;
 }
+
+/** Where "Price it on FlexPack and email me" sends the price, by Leads tab owner name. */
+export const REP_INBOX: Record<string, { email: string; name: string }> = {
+  Albert: { email: "awaxman@cndprinting.com", name: "Albert Waxman" },
+  Shimmie: { email: "sjacoby@cndprinting.com", name: "Simon Jacoby" },
+  Benjy: { email: "bwaxman@cndprinting.com", name: "Benjy Waxman" },
+  Nitay: { email: "nlaor@cndprinting.com", name: "Nitay Laor" },
+};
+export const FLEX_REP_LOG = "Priced on FlexPack and emailed to";
+
+/**
+ * A salesperson's "Price it on FlexPack and email me" (Benjy 12/13/26). Same read and same engine
+ * as Jessica's automatic flexible quote, but the result goes ONLY to that person: selling prices,
+ * what was assumed, and a customer-ready quote signed with their name. Nothing goes to the
+ * customer, Mary or Nitay. Selling prices only, never our cost or margin. Returns "" when sent.
+ */
+export async function priceForRep(prisma: any, lead: any, owner: string, o: { read?: FlexRead | null } = {}): Promise<string> {
+  const rep = REP_INBOX[owner];
+  if (!rep) return "Unknown person.";
+  const read = o.read !== undefined ? o.read : await readFlexJob(lead);
+  const { priced, errors } = priceOptions(read?.options || []);
+  const why = priced.length ? "" : (errors[0] || read?.cannot_price_reason || (read ? "The request doesn't have enough to price it (size or quantity)." : "The AI reader is unavailable right now, so I couldn't read the job. Try again later or price it by hand."));
+  const others = /^(none|no|n\/?a|nothing)?\W*$/i.test(read?.other_items || "") ? "" : (read?.other_items || "");
+  const draft = flexDraft({ first: firstName(lead.contactName), sender: rep.name, product: "Your pouches", priced, others: !!others });
+  const li = (items: string[]) => `<ul style="margin:4px 0 12px;padding-left:20px;">${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+  const warnings = [...new Set([...priced.flatMap((p) => p.notes), ...(priced.length ? errors : [])])];
+  const cell = "padding:4px 12px 4px 0;vertical-align:top;";
+  const table = priced.length ? `<table style="border-collapse:collapse;font-size:14px;margin-bottom:12px;">
+    <tr style="color:#666;text-align:left;"><td style="${cell}">Job</td><td style="${cell}">Price</td><td style="${cell}">Each</td></tr>
+    ${priced.map((p) => `<tr><td style="${cell}">${esc(customerLine(p.spec))}</td><td style="${cell}"><strong>${usd(p.price)}</strong></td><td style="${cell}">${usdUnit(p.unit)}</td></tr>`).join("")}</table>` : "";
+  const body = wrap(`
+    <p>Hi ${esc(rep.name.split(" ")[0])},</p>
+    <p>${priced.length ? `Here is the FlexPack price for <strong>${esc(lead.companyName)}</strong>. <strong>Nothing was sent to the customer.</strong> The lead is yours.` : `I couldn't price <strong>${esc(lead.companyName)}</strong> on FlexPack: ${esc(why)} Nothing was sent to the customer. The lead is yours.`}</p>
+    ${table}
+    ${priced.length && read?.assumptions.length ? `<p style="margin:0;"><strong>I assumed:</strong></p>${li(read.assumptions)}` : ""}
+    ${read?.not_in_price.length ? `<p style="margin:0;"><strong>They asked for, not in the price:</strong></p>${li(read.not_in_price)}` : ""}
+    ${warnings.length ? `<p style="margin:0;"><strong>Check:</strong></p>${li(warnings)}` : ""}
+    ${others ? `<p><strong>They also want:</strong> ${esc(others)}. That isn't flexible packaging, so it needs Mary.</p>` : ""}
+    ${priced.length ? `<p><strong>Quote ready for the customer</strong> (copy it, change anything, and send it from your email):</p><div style="border:1px solid #ddd;border-radius:6px;padding:4px 14px;margin-bottom:14px;">${textToHtml(draft)}</div>` : ""}
+    <p><strong>What they told us</strong> (${[lead.contactName, lead.contactEmail, lead.contactPhone].filter(Boolean).map(esc).join(" · ") || "no contact details"})</p>
+    <pre style="white-space:pre-wrap;background:#f7f7f7;border-radius:6px;padding:12px;font-family:inherit;">${esc(lead.commentary || "")}</pre>
+    ${uploadsHtml(await leadUploads(prisma, lead.id))}`);
+  await agentSend({ ownersOnly: true, to: rep.email, subject: `${priced.length ? "Flexible quote" : "Couldn't price"}: ${lead.companyName}`, body });
+  const line = priced.length ? priced.map((p) => `${customerLine(p.spec)} = ${usd(p.price)}`).join("; ") : `not priced (${why})`;
+  await prisma.lead.update({ where: { id: lead.id }, data: {
+    agentLog: logLine(lead.agentLog, `${FLEX_REP_LOG} ${owner}${priced.length ? ` (${priced.map((p) => usd(p.price)).join(", ")})` : ", not priced"}`),
+    commentary: `${lead.commentary || ""}\n\n[FlexPack for ${owner}] ${line}`.slice(0, 8000),
+  } });
+  return "";
+}
