@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
+import { isFlexFamily } from "@/lib/agent/flex-review";
 import { leadMode, leadStage, leadType, leadRegion, leadOrigin, isStalled } from "@/lib/lead-view";
 import { validateField, normalizeField, VALIDATED_FIELDS, type FieldName } from "@/lib/lead-validate";
 import { linkLeadToCompany, similarRecords, normCompany, keyWord, findCompanyByName, archivedMessage, ensureCustomerCards, linkCustomerCards } from "@/lib/lead-company";
@@ -77,6 +78,7 @@ export async function GET(request: NextRequest) {
     ...l,
     asi: !!l.companyId && asiIds.has(l.companyId),
     notes: undefined,
+    flex: isFlexFamily(l),        // pouch/label/bag lead: "Price it on FlexPack" button (Benjy 12/13/26)
     intakeRaw: undefined, // used above for type derivation; never sent to the client
     lastNote: l.notes?.[0]
       ? { body: (l.notes[0].body || "").slice(0, 280), authorName: l.notes[0].authorName, createdAt: l.notes[0].createdAt }

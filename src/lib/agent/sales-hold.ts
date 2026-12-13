@@ -142,6 +142,13 @@ export async function claimHold(prisma: any, leadId: string, owner: string): Pro
   return !!r.count;
 }
 
+/** Statuses where Jessica is mid-conversation with the customer, Mary or Nitay. */
+const JESSICA_LIVE = ["awaiting_mary", "flex_review", "decline_pending", "quote_received", "awaiting_customer_info", "info_nudge_1", "sent", "followup_1", "followup_2", "followup_3", "mailercity_qualifying", "awaiting_customer_file"];
+
+/** Leads tab: who the logged-in person is, as a CLAIMERS key. */
+export const claimerForEmail = (email?: string | null) =>
+  ({ "awaxman@cndprinting.com": "albert", "sjacoby@cndprinting.com": "shimmie", "bwaxman@cndprinting.com": "benjy", "nlaor@cndprinting.com": "nitay" } as Record<string, string>)[String(email || "").toLowerCase()] || "";
+
 /**
  * "Price it on FlexPack and email me": takes the lead for that person (if it's still in review),
  * then emails them the price. Also works after they took it. Returns "" when sent, or a problem.
@@ -154,8 +161,8 @@ export async function priceForClaimer(prisma: any, leadId: string, key: string):
   if (lead.agentStatus === SALES_HOLD) {
     if (!(await claimHold(prisma, leadId, c.owner))) return "Someone already took this lead or Jessica already started.";
     lead = await prisma.lead.findUnique({ where: { id: leadId } });
-  } else if (lead.agentStatus !== "owner_handling") {
-    return "Jessica is already working this lead, so I didn't price it separately.";
+  } else if (JESSICA_LIVE.includes(lead.agentStatus || "")) {
+    return "Jessica is already working this lead, so I didn't price it separately. To take it over, set yourself as owner on the Leads tab, then price it.";
   }
   const { priceForRep } = await import("@/lib/agent/flex-quote");
   return priceForRep(prisma, lead, c.owner);

@@ -31,6 +31,7 @@ type Lead = {
   verifyVerdict?: string | null;
   lastInteraction: string | null; priority: number | null; stage: string | null; pipelineStage: string;
   ownerName: string | null; volume: string | null; numbers: string | null; companyId: string | null; agentHold: boolean;
+  flex?: boolean; // pouch/label/bag lead (server-side)
   followUpAt: string | null; followUpNote: string | null; followUpDoneAt: string | null;
   outreachStatus: string | null; outreachNextAt: string | null; outreachTo: string | null; outreachEmailed: string | null; outreachLog: string | null;
   agentStatus: string | null;
@@ -584,6 +585,19 @@ export default function PipelinePage() {
     const ok = await savePut({ id: l.id, markSpam: spam });
     if (ok) load();
   };
+  // "Price it on FlexPack and email me" (Benjy 12/13/26): prices a pouch/label/bag lead and
+  // emails it to whoever clicked. Nothing goes to the customer.
+  const [pricing, setPricing] = useState<string | null>(null);
+  const flexPrice = async (l: Lead) => {
+    if (!confirm(`Price ${l.companyName} on FlexPack and email it to you?\n\nNothing goes to the customer.${l.agentStatus === "sales_hold" ? " It's in sales review, so this also makes the lead yours." : ""}`)) return;
+    setPricing(l.id);
+    try {
+      const r = await fetch("/api/leads/flex-price", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: l.id }) });
+      const j = await r.json().catch(() => ({}));
+      alert(j.message || j.error || "Something went wrong. Try again.");
+      if (r.ok) load();
+    } finally { setPricing(null); }
+  };
   const patch = async (id: string, field: string, value: any) => {
     setLeads((p) => p.map((l) => l.id === id ? { ...l, [field]: value } : l));
     await savePut({ id, [field]: value });
@@ -1043,6 +1057,11 @@ The lead stays open in the pipeline — you're just telling Godzilla a human has
                       {(l.pipelineStage === "QUALIFIED" || l.pipelineStage === "CUSTOMER") && (
                         <a href={`/dashboard/csr-queue?handoff=1&leadId=${encodeURIComponent(l.id)}${(l as any).companyId ? `&companyId=${encodeURIComponent((l as any).companyId)}` : ""}&customer=${encodeURIComponent(l.companyName || "")}&contact=${encodeURIComponent(l.contactName || "")}&email=${encodeURIComponent(l.contactEmail || "")}`}
                           className="w-fit rounded-md bg-brand-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-brand-700">Won it? Send to CSR</a>
+                      )}
+                      {l.flex && l.pipelineStage !== "CUSTOMER" && (
+                        <button type="button" disabled={pricing === l.id} onClick={() => flexPrice(l)}
+                          className="w-fit rounded-md bg-emerald-700 px-2 py-1 text-[11px] font-medium text-white hover:bg-emerald-800 disabled:opacity-60">
+                          {pricing === l.id ? "Pricing..." : "Price it on FlexPack and email me"}</button>
                       )}
                       {/* Mark as spam (Benjy 12/7/26): Lost + Jessica blocked, for every lead from this email, and future forms from it. */}
                       {l.pipelineStage !== "CUSTOMER" && (l.stage === "Spam"
