@@ -203,7 +203,7 @@ export function structure_cost_per_msi(key: string): number {
 }
 
 // Fitments
-const ZIPPER_COST_PER_INCH_WIDTH = 0.0065;     // press-to-close; 4.75" bag -> $0.031, 7.5" -> $0.049
+const ZIPPER_COST_PER_INCH_WIDTH = 0.0055;     // press-to-close; 4.75" bag -> $0.026, 7.5" -> $0.041 (Nitay 12/13/26; was 0.0065. Recheck published prices now and then)
 const SLIDER_ZIPPER_ADDER = 0.04;              // per bag, on top of PTC
 
 // =============================================================================
