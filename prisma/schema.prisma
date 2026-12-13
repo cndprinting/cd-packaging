@@ -291,6 +291,7 @@ model Lead {
   contactName2    String?   // optional secondary contact (agent tries after the primary)
   contactEmail2   String?
   // ── Outbound prospecting agent ──
+  salesHoldPlan   String?   // JSON: what Jessica does when the 4 work-hour sales review ends (Benjy 12/13/26)
   agentHold       Boolean   @default(false) // "Don't email (agent)" — owner-set hold; outbound agent skips
   outreachContact Int       @default(0)     // deprecated (index-based); superseded by outreachEmailed/outreachTo
   outreachEmailed String?   // JSON list of emails already contacted on this lead (never re-emailed)

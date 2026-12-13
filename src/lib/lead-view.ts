@@ -41,6 +41,7 @@ export const HUMAN_OWNERS = ["benjy", "nitay", "albert", "shimmie", "suzanne", "
 const NEEDS_YOU_AGENT = [
   "quote_received", "flex_review", "decline_pending", "replied", "needs_owner", "needs_review",
   "needs_info", "mailercity_handoff", "owner_handling", "blocked", "quote_no_reply",
+  "sales_hold", // 4 work-hour sales review before Jessica starts (Benjy 12/13/26)
 ];
 const NEEDS_YOU_OUTREACH = ["needs_name", "bounced", "replied"];
 
@@ -83,6 +84,7 @@ export const STAGE_LABELS = [
 export type StageLabel = (typeof STAGE_LABELS)[number];
 
 const AGENT_STAGE: Record<string, StageLabel> = {
+  sales_hold: "New inquiry",
   awaiting_customer_info: "Getting specs",
   info_nudge_1: "Getting specs",
   awaiting_customer_file: "Getting specs",

@@ -263,11 +263,12 @@ async function updateLead(prisma: any, body: any) {
     const newOwner = String(data.ownerName || "").trim().toLowerCase();
     if (newOwner && newOwner !== "jessica" && newOwner !== "tbd") {
       const cur = await prisma.lead.findUnique({ where: { id: body.id }, select: { agentStatus: true, ownerName: true, agentLog: true } });
-      const LIVE = ["awaiting_mary", "flex_review", "decline_pending", "quote_received", "awaiting_customer_info", "info_nudge_1", "sent", "followup_1", "followup_2", "followup_3", "mailercity_qualifying", "awaiting_customer_file"];
+      const LIVE = ["sales_hold", "awaiting_mary", "flex_review", "decline_pending", "quote_received", "awaiting_customer_info", "info_nudge_1", "sent", "followup_1", "followup_2", "followup_3", "mailercity_qualifying", "awaiting_customer_file"];
       if (cur && LIVE.includes(cur.agentStatus || "") && String(cur.ownerName || "").toLowerCase() !== newOwner) {
         data.agentStatus = "owner_handling";
         data.agentNextAt = null;
         data.agentHold = true;
+        if (cur.agentStatus === "sales_hold") data.salesHoldPlan = null; // taken during the sales review
         try {
           const log = JSON.parse(cur.agentLog || "[]");
           log.push({ at: new Date().toISOString(), event: `Agent stood down - lead reassigned to ${data.ownerName}` });

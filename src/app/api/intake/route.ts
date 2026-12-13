@@ -397,12 +397,37 @@ export async function POST(req: NextRequest) {
   // eslint-disable-next-line no-console
   console.log("[Godzilla INTAKE] new lead", lead.id, company, productCategory);
 
+  // What Jessica will do (ask for specs, suggest a carton, or quote). Decided now,
+  // run now or, with the sales review hold, when the hold ends.
+  const artworkMissing = !artwork;
+  const plan = {
+    productName: claude?.normalizedProduct || productCategory,
+    corrugated: !!claude?.corrugated || /corrugat|e-?flute|b-?flute|c-?flute|\bflute\b|rsc box/i.test(`${productField} ${otherType} ${inquiry}`),
+    // Never ask for artwork they already uploaded (12/10/26).
+    blockers: (claude?.quoteBlockers || []).filter((b) => artworkMissing || !asksForArtwork(b)),
+    artworkMissing,
+  };
+  // Sales review (Benjy 12/13/26): receipt email now, then 4 work hours for
+  // Albert, Simon, Benjy or Nitay to take it before Jessica starts.
+  let hold: { until: Date; receipt: boolean; lead: any } | null = null;
+  if (!blockedReason && !scamHigh && !existingRel && !notAQuote) {
+    try {
+      const { salesHoldOn, startSalesHold } = await import("@/lib/agent/sales-hold");
+      const { agentEnabled } = await import("@/lib/agent/agent");
+      if (salesHoldOn() && agentEnabled()) {
+        const h = await startSalesHold(prisma, lead, plan);
+        hold = { until: h.until, receipt: h.receipt, lead: { ...lead, agentToken: h.token } };
+      }
+    } catch (e) { console.error("[Godzilla INTAKE] sales hold failed, Jessica starts now", e); }
+  }
+
   // New-lead heads-up to the owners + Simon (Benjy 12/7/26), like the old Elementor
   // notification. One email per form lead: blocked/scam and existing-account leads
   // already get their own owner alert below, so they are skipped here.
   if (!blockedReason && !scamHigh && !existingRel) {
     try {
       const { OWNERS, agentSend } = await import("@/lib/agent/agent");
+      const { holdNoticeHtml } = await import("@/lib/agent/sales-hold");
       const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
       const ref = pick("website reference");
       const row = (k: string, v?: string | null) => v ? `<tr><td style="padding:2px 12px 2px 0;color:#666;vertical-align:top;">${k}</td><td style="padding:2px 0;">${esc(v)}</td></tr>` : "";
@@ -423,7 +448,8 @@ export async function POST(req: NextRequest) {
           + (inquiry ? `<p><strong>Their message:</strong><br>${esc(inquiry).replace(/\n/g, "<br>")}</p>` : "")
           + (isVip ? `<p><strong>Potential major client.</strong> ${esc(claude?.vipReason || "")}</p>` : "")
           + (dupNote ? `<p>${esc(dupNote)}</p>` : "")
-          + `<p>${next}</p><p><a href="https://packaging.cndprinting.com/dashboard/pipeline">Open the Leads tab in Godzilla</a></p></div>`,
+          + (hold ? holdNoticeHtml(hold.lead, hold.until, hold.receipt) : "")
+          + `<p>${hold ? `If no one takes it: ${next.replace(/^Jessica is handling it: she/, "Jessica")}` : next}</p><p><a href="https://packaging.cndprinting.com/dashboard/pipeline">Open the Leads tab in Godzilla</a></p></div>`,
       };
       await agentSend(notice);
     } catch (e) { console.error("[Godzilla INTAKE] new-lead notice failed", e); }
@@ -469,26 +495,12 @@ export async function POST(req: NextRequest) {
   // Hand off to the sales agent — only when AGENT_ENABLED=true. If Claude found
   // genuinely missing specs and we have an email, the agent asks the CUSTOMER
   // for them first (then hands Mary a complete brief); otherwise it goes
-  // straight to Mary with house defaults asserted.
+  // straight to Mary with house defaults asserted. On sales review hold, this
+  // runs when the hold ends instead (src/lib/agent/sales-hold.ts).
   try {
-    const { kickoffAgent, askCustomer, requestArtwork, suggestFoldingCarton } = await import("@/lib/agent/agent");
-    const named = { ...lead, productName: claude?.normalizedProduct || productCategory };
-    const artworkMissing = !artwork;
-    const ARTWORK_ASK = "Your print-ready artwork (or a rough proof/mockup) so we can confirm the look and exact details";
-    // Never ask for artwork they already uploaded (12/10/26).
-    const blockers = (claude?.quoteBlockers || []).filter((b) => artworkMissing || !asksForArtwork(b));
-    // C&D does NOT do corrugated. If they asked for it, propose a heavier folding
-    // carton and ask if that works, instead of quoting something we can't make.
-    const wantsCorrugated = !!claude?.corrugated || /corrugat|e-?flute|b-?flute|c-?flute|\bflute\b|rsc box/i.test(`${productField} ${otherType} ${inquiry}`);
-    if (wantsCorrugated && email) {
-      await suggestFoldingCarton(prisma, named);
-    } else if (blockers.length && email) {
-      // Only quote-blocking specs make us WAIT on the customer. Artwork is always
-      // asked for when missing, but it never blocks the quote.
-      await askCustomer(prisma, named, artworkMissing ? [...blockers, ARTWORK_ASK] : blockers);
-    } else {
-      await kickoffAgent(prisma, named);              // quotable now → Mary
-      if (artworkMissing && email) await requestArtwork(prisma, named); // ask artwork in parallel
+    if (!hold) {
+      const { runPlan } = await import("@/lib/agent/sales-hold");
+      await runPlan(prisma, lead, plan);
     }
   } catch (e) { console.error("[Godzilla INTAKE] agent kickoff failed", e); }
    } catch (e) {

@@ -1,5 +1,5 @@
 import { getGraphClient } from "@/lib/email/graph-client";
-import { agentSend, agentMarySend, agentCustomerSend, sendMaryUploads, holdDecline, sendDecline, keepQuoting, OWNERS, MARY, SHAYLA, onMaryQuote, kickoffMailerCity, onMailerCityReply, isAutoReply, isWeekendET, firstName } from "@/lib/agent/agent";
+import { agentSend, agentMarySend, agentCustomerSend, sendMaryUploads, holdDecline, sendDecline, keepQuoting, OWNERS, MARY, SHAYLA, onMaryQuote, kickoffMailerCity, onMailerCityReply, isAutoReply, isWeekendET, firstName, logLine } from "@/lib/agent/agent";
 import { READ_MAILBOXES, leadAgentName, leadAgentFirst, BREVITY, AGENT_MAILBOX } from "@/lib/agent/identity";
 import { handleNewJobEmail, isNewJobSubject } from "@/lib/estimate-intake";
 import { getClaude } from "@/lib/agent/claude";
@@ -418,7 +418,16 @@ export async function pollAgentInbox(prisma: any): Promise<{ checked: number; ha
       orderBy: { updatedAt: "desc" },
     });
     if (!lead) {
-      const held = await prisma.lead.findFirst({ where: { contactEmail: { equals: from, mode: "insensitive" }, agentStatus: "owner_handling", pipelineStage: { in: ["LEAD", "QUALIFIED"] } }, orderBy: { updatedAt: "desc" } });
+      const held = await prisma.lead.findFirst({ where: { contactEmail: { equals: from, mode: "insensitive" }, agentStatus: { in: ["owner_handling", "sales_hold"] }, pipelineStage: { in: ["LEAD", "QUALIFIED"] } }, orderBy: { updatedAt: "desc" } });
+      // Reply to the receipt email during the sales review: the team was copied;
+      // note it so Jessica doesn't start blind when the review time is up.
+      if (held && held.agentStatus === "sales_hold" && !already(held, m)) {
+        const { REPLIED_IN_HOLD } = await import("@/lib/agent/sales-hold");
+        try { await prisma.lead.update({ where: { id: held.id }, data: { agentLastMsgAt: new Date(m.receivedDateTime), agentLog: logLine(held.agentLog, REPLIED_IN_HOLD), commentary: `${held.commentary || ""}
+[Customer replied during sales review] ${new Date().toLocaleDateString("en-US")}: ${(m.subject || "").slice(0, 90)} - ${(m.bodyPreview || "").slice(0, 200)}`.slice(0, 8000) } }); } catch { /* non-fatal */ }
+        handled++;
+        continue;
+      }
       if (held && !already(held, m)) {
         const fwd = await forwardToOwner(prisma, client, m, held, "The customer replied after Jessica handed the lead off.");
         try { await prisma.lead.update({ where: { id: held.id }, data: { agentLastMsgAt: new Date(m.receivedDateTime), commentary: `${held.commentary || ""}

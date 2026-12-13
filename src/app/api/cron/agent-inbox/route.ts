@@ -24,12 +24,16 @@ export async function GET(request: NextRequest) {
   try {
     const { pollAgentInbox, pollMailerCityLeads } = await import("@/lib/agent/inbox");
     const result = await pollAgentInbox(prisma);
+    // Sales review holds whose 4 work hours are up: Jessica starts (Benjy 12/13/26).
+    let salesHoldsReleased = 0;
+    try { const { releaseDueHolds } = await import("@/lib/agent/sales-hold"); salesHoldsReleased = await releaseDueHolds(prisma); }
+    catch (e) { console.error("[Godzilla CRON] sales hold release failed", e); }
     let mailercity = { created: 0 };
     try { mailercity = await pollMailerCityLeads(prisma); } catch (e) { console.error("[Godzilla CRON] mailercity poll failed", e); }
     // Reps' own threads (email sent from inside Godzilla): pull replies onto the lead.
     try { const { pollRepInboxes } = await import("@/lib/rep-email"); const rr = await pollRepInboxes(prisma); if (rr.replies) console.log(`[Godzilla CRON] rep email replies: ${rr.replies} across ${rr.mailboxes} mailboxes`); }
     catch (e) { console.error("[Godzilla CRON] rep inbox poll failed", e); }
-    return NextResponse.json({ ok: true, ...result, mailercityCreated: mailercity.created });
+    return NextResponse.json({ ok: true, ...result, mailercityCreated: mailercity.created, salesHoldsReleased });
   } catch (e) {
     console.error("[Godzilla CRON] agent-inbox failed", e);
     return NextResponse.json({ error: "failed" }, { status: 500 });
