@@ -16,7 +16,7 @@ import {
   addBusinessDays, logLine, noEmDash, quoteAmount, SMALL_QUOTE_LOST,
 } from "@/lib/agent/agent";
 import {
-  NITAY, FLEX_LOG, FLEX_TO_MARY_LOG, priceOptions, customerLine, flexDraft, draftProblem, quoteFromEmail, usd, usdUnit, type FlexRead,
+  NITAY, FLEX_LOG, FLEX_TO_MARY_LOG, FLEX_SENT_LOG, FLEX_AUTO_LOG, autoSendBlock, priceOptions, customerLine, flexDraft, draftProblem, quoteFromEmail, usd, usdUnit, type FlexRead,
 } from "@/lib/agent/flex-review";
 
 const MODEL = "claude-opus-4-8";
@@ -54,8 +54,9 @@ const READ_TOOL = {
       not_in_price: { type: "array", items: { type: "string" }, description: "Things they asked for on the pouch that the estimator has no field for (tear notch, hang hole, rounded corners, special effects)" },
       cannot_price_reason: { type: "string", description: "Why options is empty, in one plain sentence. Empty string when options is filled." },
       other_items: { type: "string", description: "Anything else they want quoted that is NOT flexible packaging (boxes, cartons, displays, printed pieces), in a few words with the quantity. Empty string if none." },
+      size_given: { type: "boolean", description: "True only when the customer themselves stated an exact size (width and height, plus gusset for a stand-up pouch) and an exact quantity for every option. False when any size was approximate, guessed, converted from another product, or missing." },
     },
-    required: ["options", "assumptions", "not_in_price", "cannot_price_reason", "other_items"],
+    required: ["options", "assumptions", "not_in_price", "cannot_price_reason", "other_items", "size_given"],
   },
 };
 
@@ -87,11 +88,24 @@ RULES
     return {
       options: Array.isArray(i.options) ? i.options : [], assumptions: arr(i.assumptions), not_in_price: arr(i.not_in_price),
       cannot_price_reason: String(i.cannot_price_reason || "").slice(0, 400), other_items: String(i.other_items || "").trim().slice(0, 300),
+      size_given: i.size_given === true,
     };
   } catch (e) {
     console.error("[agent flex] could not read the job", e);
     return null;
   }
+}
+
+/** Already a C&D customer: linked, same company name, or a contact with their email. Those go to Nitay. */
+async function isKnownCustomer(prisma: any, lead: any): Promise<boolean> {
+  if (lead.companyId) return true;
+  const name = String(lead.companyName || "").trim();
+  const email = String(lead.contactEmail || "").trim();
+  const or: any[] = [];
+  if (name.length > 2) or.push({ name: { equals: name, mode: "insensitive" } });
+  if (email) or.push({ contacts: { some: { email: { equals: email, mode: "insensitive" } } } });
+  if (!or.length) return false;
+  return (await prisma.company.count({ where: { type: "customer", OR: or } })) > 0;
 }
 
 /** Price a flexible lead and send it to Nitay. Runs again when the customer sends more. `read` is for tests. */
@@ -107,6 +121,24 @@ export async function kickoffFlex(prisma: any, lead: any, opts: { update?: strin
   // The part that isn't flexible (a carton, a display) is still Mary's. Asked once.
   const askedMary = /Asked Mary for the part that isn't flexible/.test(lead.agentLog || "");
   const askMary = !!others && !askedMary;
+
+  // Clean job: Jessica sends it herself, CC'd to the team (Benjy 12/13/26). Anything else goes to Nitay.
+  const block = autoSendBlock({
+    read, priced, errors, others, update: !!opts.update, hasEmail: !!lead.contactEmail,
+    knownCustomer: await isKnownCustomer(prisma, lead),
+    nitayApprovedOne: (await prisma.lead.count({ where: { agentLog: { contains: FLEX_SENT_LOG } } })) > 0,
+  });
+  if (!block) {
+    await prisma.lead.update({ where: { id: lead.id }, data: {
+      agentStatus: "flex_review", agentToken: token, agentDraft: draft, agentQuote: null, agentQuoteMsgId: null,
+      commentary: `${lead.commentary || ""}\n\n[Agent] Priced on FlexPack and sent to the customer: ${priced.map((p) => `${customerLine(p.spec)} = ${usd(p.price)}`).join("; ")}`.slice(0, 8000),
+    } });
+    const fresh = await prisma.lead.findUnique({ where: { id: lead.id } });
+    const problem = await sendFlexQuote(prisma, fresh, draft, FLEX_AUTO_LOG);
+    if (!problem) return;
+    console.error("[agent flex] automatic send failed, going to Nitay", lead.id, problem);
+    lead = await prisma.lead.findUnique({ where: { id: lead.id } });
+  }
 
   let log = logLine(lead.agentLog, `${FLEX_LOG}${priced.length ? ` (${priced.map((p) => usd(p.price)).join(", ")})` : " to price by hand"}`);
   if (askMary) log = logLine(log, "Asked Mary for the part that isn't flexible");
@@ -129,6 +161,7 @@ export async function kickoffFlex(prisma: any, lead: any, opts: { update?: strin
     <p>Hi Nitay,</p>
     ${opts.update ? `<p><strong>${esc(lead.companyName)} just sent more, so here it is again.</strong></p><blockquote style="color:#555;border-left:3px solid #ddd;padding-left:10px;">${esc(opts.update.slice(0, 1500))}</blockquote>` : ""}
     <p>${priced.length ? `I priced <strong>${esc(lead.companyName)}</strong> on your estimator. <strong>Nothing goes to the customer until you approve it.</strong>` : `<strong>${esc(lead.companyName)}</strong> needs your price. ${esc(why)}`}</p>
+    ${priced.length && block ? `<p style="color:#555;">Why it's with you: ${esc(block)}</p>` : ""}
     ${table}
     ${priced.length && read?.assumptions.length ? `<p style="margin:0;"><strong>I assumed:</strong></p>${li(read.assumptions)}` : ""}
     ${read?.not_in_price.length ? `<p style="margin:0;"><strong>They asked for, not in the price:</strong></p>${li(read.not_in_price)}` : ""}
@@ -154,7 +187,7 @@ export async function kickoffFlex(prisma: any, lead: any, opts: { update?: strin
 }
 
 /** Approved: email the customer and start the normal follow-ups. Returns a problem to show, or "" when sent. */
-export async function sendFlexQuote(prisma: any, lead: any, text?: string): Promise<string> {
+export async function sendFlexQuote(prisma: any, lead: any, text?: string, how: string = FLEX_SENT_LOG): Promise<string> {
   const email = (text || lead.agentDraft || "").trim();
   const problem = draftProblem(email);
   if (problem) return problem;
@@ -166,7 +199,7 @@ export async function sendFlexQuote(prisma: any, lead: any, text?: string): Prom
   const claim = await prisma.lead.updateMany({ where: { id: lead.id, agentStatus: "flex_review" }, data: {
     agentStatus: small ? "closed" : "sent", agentQuote: quote, agentDraft: null,
     stage: small ? `Small quote (under $${SMALL_QUOTE_LOST}) - not chased` : "Sent", ...(small ? { pipelineStage: "LOST" } : {}),
-    agentNextAt: small ? null : addBusinessDays(new Date(), 2), agentLog: logLine(lead.agentLog, `Flexible quote approved and sent (${usd(amount)})`),
+    agentNextAt: small ? null : addBusinessDays(new Date(), 2), agentLog: logLine(lead.agentLog, `${how} (${usd(amount)})`),
   } });
   if (!claim.count) return "This one was already handled.";
   try {

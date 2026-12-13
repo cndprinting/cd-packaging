@@ -45,6 +45,9 @@ async function main() {
   const make = (name: string, x: any = {}) => prisma.lead.create({ data: { companyName: name, contactName: "Jennifer Neuren", contactEmail: `${name.replace(/\W/g, "").toLowerCase()}@example.com`, productCategory: "Flexible Packaging", source: "inbound", pipelineStage: "LEAD", ownerName: "Jessica", commentary: "2,000 zipper pouches, 3x5ish, matte", intakeRaw: JSON.stringify({ Product: "Pouches, sachets or rollstock" }), ...x } });
   const job = { product: "flat_pouch", quantity: 2000, skus: 1, width_in: 3, height_in: 5, structure: "matte_barrier", zipper: "ptc", colors: "cmyk_w" };
   const good = { options: [job], assumptions: ["3x5 finished size", "Standard matte barrier film"], not_in_price: ["Tear notches"], cannot_price_reason: "", other_items: "" };
+  const fr = await import("../src/lib/agent/flex-review");
+  const P = fr.usd(fr.priceOptions([job as any]).priced[0].price); console.log("price for the test job: " + P);
+  await prisma.company.deleteMany({ where: { name: { startsWith: "ZZ Flex" } } });
   const take = () => sent.splice(0);
   const msg = (from: string, subject: string, text: string, o: any = {}) => ({ id: "i" + ++n, internetMessageId: "mid" + n, subject, from: { emailAddress: { address: from } }, toRecipients: [], ccRecipients: [], bodyPreview: text.slice(0, 200), _body: text, receivedDateTime: new Date(Date.now() + 1000).toISOString(), hasAttachments: false, conversationId: "c" + n, ...o });
   const customers = (m: Mail[]) => m.filter((x) => /@example\.com/.test(x.to));
@@ -52,7 +55,7 @@ async function main() {
 
   // 1. Priced: only Nitay hears, Mary and the customer don't
   read = good; let l = await make("ZZ Flex One"); await agent.kickoffAgent(prisma, l); let m = take(); l = await get(l.id);
-  assert.equal(m.length, 1); assert.equal(m[0].to, "nlaor@cndprinting.com"); assert(!/mbitting|sjacoby|example\.com/.test(m[0].cc), m[0].cc); assert(m[0].html.includes("$943.92"));
+  assert.equal(m.length, 1); assert.equal(m[0].to, "nlaor@cndprinting.com"); assert(!/mbitting|sjacoby|example\.com/.test(m[0].cc), m[0].cc); assert(m[0].html.includes(P));
   assert.equal(l.agentStatus, "flex_review"); assert(!String(l.commentary).includes("566.35"), "cost must not land on the card");
   fs.writeFileSync(process.argv[2] && !process.argv[2].startsWith("--") ? process.argv[2] : "flex-email.tmp.html", m[0].html); step("priced, sent to Nitay only");
   // artwork ask afterwards keeps the log
@@ -64,7 +67,7 @@ async function main() {
   inbox = [stale]; await pollAgentInbox(prisma); assert.equal(take().length, 0); step("an old approval is ignored");
   inbox = [msg("someone@example.org", "Re: Approve flexible quote: ZZ Flex One", "approved")]; await pollAgentInbox(prisma); assert.equal(customers(take()).length, 0); step("a stranger can't approve");
   inbox = [msg("nlaor@cndprinting.com", "Re: Approve flexible quote: ZZ Flex One", "Approved, thanks")]; await pollAgentInbox(prisma); await pollAgentInbox(prisma); m = take(); l = await get(l.id);
-  assert.equal(customers(m).length, 1); assert(customers(m)[0].html.includes("$943.92")); assert.equal(l.agentStatus, "sent"); assert(l.agentQuote.includes("$943.92") && !/Hi Jennifer/.test(l.agentQuote)); assert(l.agentNextAt); step("approved by reply: sent once, follow-ups on");
+  assert.equal(customers(m).length, 1); assert(customers(m)[0].html.includes(P)); assert.equal(l.agentStatus, "sent"); assert(l.agentQuote.includes(P) && !/Hi Jennifer/.test(l.agentQuote)); assert(l.agentNextAt); step("approved by reply: sent once, follow-ups on");
   assert.equal(await flex.sendFlexQuote(prisma, { ...l, agentDraft: "x $5" }), "This one was already handled."); step("no double send");
   // 3. Can't price: blank blocks sending; he types one; under $500 goes to Lost
   read = { options: [], assumptions: [], not_in_price: [], cannot_price_reason: "They want a spout.", other_items: "none" }; l = await make("ZZ Flex Two"); await agent.kickoffAgent(prisma, l); m = take(); l = await get(l.id);
@@ -85,6 +88,23 @@ async function main() {
   // 7. Cartons and the off switch still go to Mary
   l = await make("ZZ Flex Six", { productCategory: "Folding Carton", intakeRaw: null }); await agent.kickoffAgent(prisma, l); m = take(); assert(m.length === 1 && m[0].to.startsWith("mbitting")); step("cartons still go to Mary");
   process.env.FLEX_TO_NITAY = "off"; l = await make("ZZ Flex Seven"); await agent.kickoffAgent(prisma, l); m = take(); assert(m[0].to.startsWith("mbitting")); delete process.env.FLEX_TO_NITAY; step("off switch: back to Mary");
+  // 8. Jessica sends clean jobs herself (Benjy 12/13/26), CC'd to the team; the rest go to Nitay
+  const clean = { ...good, not_in_price: [], size_given: true };
+  read = clean; l = await make("ZZ Flex Auto"); await agent.kickoffAgent(prisma, l); m = take(); l = await get(l.id);
+  assert.equal(m.length, 1, m.map((x) => x.to + " " + x.subject).join(" | ")); assert.equal(customers(m).length, 1);
+  for (const who of ["nlaor@", "bwaxman@", "awaxman@", "sjacoby@"]) assert(m[0].cc.includes(who), "cc " + who + ": " + m[0].cc);
+  assert(m[0].html.includes(P) && m[0].html.includes("January 15") && m[0].html.includes("HP Indigo")); assert(!/2 to 3 weeks|our cost|margin/i.test(m[0].html.replace(/<[^>]+>/g, " ")));
+  assert.equal(l.agentStatus, "sent"); assert(l.agentLog.includes("Flexible quote sent automatically")); assert(l.agentNextAt); step("clean job: sent by Jessica, team CC'd, Jan 15 note in it");
+  const held = async (name: string, why: RegExp, x: any = {}) => { const ld = await make(name, x); await agent.kickoffAgent(prisma, ld); const mm = take(); assert.equal(customers(mm).length, 0, name + " reached the customer"); assert(mm.some((e) => e.to === "nlaor@cndprinting.com" && why.test(e.html)), name + ": " + mm.map((e) => e.subject).join(" | ")); assert.equal((await get(ld.id)).agentStatus, "flex_review"); step(name + ": held for Nitay"); };
+  read = { ...clean, size_given: false }; await held("ZZ Flex Guess", /exact size/);
+  read = { ...clean, not_in_price: ["Hang hole"] }; await held("ZZ Flex Extra", /doesn.t price/);
+  read = { ...clean, options: [{ ...job, product: "stand_up_pouch", width_in: 7, height_in: 10, gusset_in: 3.5, quantity: 75000, skus: 4 }] }; await held("ZZ Flex Big", /over \$10,000/);
+  read = clean; await prisma.company.create({ data: { name: "ZZ Flex Known", slug: "zz-flex-known-" + Date.now(), type: "customer" } }); await held("ZZ Flex Known", /existing customer/);
+  process.env.FLEX_AUTO = "off"; await held("ZZ Flex Switch", /switched off/); delete process.env.FLEX_AUTO;
+  assert(/First real one/.test(fr.autoSendBlock({ read: clean as any, priced: fr.priceOptions([job as any]).priced, errors: [], others: "", update: false, knownCustomer: false, hasEmail: true, nitayApprovedOne: false }))); step("nothing goes out on its own before Nitay approves one");
+  assert(fr.flexLeadTime(new Date("2027-01-16T12:00:00Z")).startsWith("Our normal production lead time is approximately one week") && fr.flexLeadTime(new Date("2026-12-20")).includes("January 15")); step("Jan 15 note switches itself off");
+  assert(fr.isFlexFamily({ productCategory: "Labels" }) && fr.isFlexFamily({ productName: "printed bags" }) && !fr.isFlexFamily({ productCategory: "Folding Carton" })); step("labels and bags get the note, cartons don't");
+  await prisma.company.deleteMany({ where: { name: { startsWith: "ZZ Flex" } } });
   inbox = [];
   if (process.argv.includes("--keep")) { read = good; l = await make("ZZ Flex Page"); await agent.kickoffAgent(prisma, l); l = await get(l.id); console.log(`http://localhost:3001/agent?id=${l.id}&token=${l.agentToken}&do=flex`); }
   else await prisma.lead.deleteMany({ where: { companyName: { startsWith: "ZZ Flex" } } });

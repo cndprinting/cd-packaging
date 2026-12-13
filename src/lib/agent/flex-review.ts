@@ -6,12 +6,59 @@ import { priceFlexJob, cleanSpec, ZIPPER_LABELS, FINISH_LABELS, type FlexSpec } 
 export const NITAY = "nlaor@cndprinting.com";
 export const FLEX_MARGIN = 40; // same margin as the website price
 
+// Lead time for pouches, sachets, labels and printed bags (Benjy 12/13/26). Until Jan 15, 2027 every
+// one of these customers is told production starts then. Present it as more capacity for existing
+// demand, never as a new department. After Jan 15 it is just the normal one week.
+export const FLEX_CAPACITY_DATE = new Date("2027-01-15T05:00:00Z");
+export const FLEX_CAPACITY_NOTE = "Just a heads-up, our normal production lead time is approximately one week. Due to increased demand, we're bringing additional HP Indigo equipment online, with production availability beginning January 15. In the meantime, we're happy to coordinate samples, pricing, and artwork so everything is ready to go.";
+export const flexLeadTime = (now: Date = new Date()) =>
+  now < FLEX_CAPACITY_DATE ? FLEX_CAPACITY_NOTE : "Our normal production lead time is approximately one week after payment and final approval.";
+
+/** Pouches, sachets, labels, printed bags, rollstock: gets the flexible lead time wording. */
+export function isFlexFamily(lead: { productCategory?: string | null; productName?: string | null; intakeRaw?: string | null; agentLog?: string | null }): boolean {
+  if (isFlexLead(lead)) return true;
+  const re = /pouch|sachet|label|printed bag|\bbags?\b|flexible|rollstock|stick ?pack/i;
+  if (re.test(lead.productCategory || "") || re.test(lead.productName || "")) return true;
+  try {
+    const raw = JSON.parse(lead.intakeRaw || "{}");
+    return Object.entries(raw).some(([k, v]) => /^product$/i.test(k) && re.test(String(v)));
+  } catch { return false; }
+}
+
 /** Off switch: FLEX_TO_NITAY=off in Vercel sends flexible packaging back to Mary. */
 export const flexToNitay = () => process.env.FLEX_TO_NITAY !== "off";
 
 // Markers in the lead's agentLog.
 export const FLEX_LOG = "Flexible quote sent to Nitay";
 export const FLEX_TO_MARY_LOG = "Nitay sent this one to Mary";
+export const FLEX_SENT_LOG = "Flexible quote approved and sent";
+export const FLEX_AUTO_LOG = "Flexible quote sent automatically";
+
+// Jessica sends clean flexible quotes herself (Benjy 12/13/26), CC'd to the team like every customer
+// email. Everything else still goes to Nitay. Starts only after Nitay has approved one real lead.
+export const FLEX_AUTO_CAP = 10000;
+/** Off switch: FLEX_AUTO=off in Vercel sends every flexible quote to Nitay again. */
+export const flexAutoOn = () => process.env.FLEX_AUTO !== "off";
+
+/** Why this quote needs Nitay, or "" when Jessica can send it herself. */
+export function autoSendBlock(o: {
+  read: FlexRead | null; priced: FlexPriced[]; errors: string[]; others: string; update: boolean;
+  knownCustomer: boolean; hasEmail: boolean; nitayApprovedOne: boolean;
+}): string {
+  if (!flexAutoOn()) return "Automatic sending is switched off.";
+  if (!o.nitayApprovedOne) return "First real one: you approve it before I send any on my own.";
+  if (!o.priced.length) return "It couldn't be priced.";
+  if (o.errors.length) return "One of the options couldn't be priced.";
+  if (o.read?.size_given !== true) return "They didn't give an exact size and quantity, so I filled some in.";
+  if (o.read?.not_in_price.length) return "They asked for something the estimator doesn't price.";
+  if (o.others) return "It comes with items that aren't flexible packaging.";
+  if (o.priced.some((p) => p.notes.length)) return "There are notes to check.";
+  if (o.priced.some((p) => p.price > FLEX_AUTO_CAP)) return `It's over $${FLEX_AUTO_CAP.toLocaleString("en-US")}.`;
+  if (o.knownCustomer) return "They're an existing customer.";
+  if (o.update) return "They sent more after the first request.";
+  if (!o.hasEmail) return "There's no customer email.";
+  return "";
+}
 
 /** Is this one Nitay's? Goes by the product, not stray words: cartons that HOLD sachets are Mary's. */
 export function isFlexLead(lead: { productCategory?: string | null; intakeRaw?: string | null; agentLog?: string | null }): boolean {
@@ -30,6 +77,7 @@ export type FlexRead = {
   not_in_price: string[];         // things they asked for that the engine doesn't price (tear notch, hang hole...)
   cannot_price_reason: string;    // why the flexible part can't be priced; empty when it can
   other_items: string;            // anything that isn't flexible packaging, for Mary ("100 to 150 counter display boxes")
+  size_given?: boolean;           // the customer stated an exact size and quantity themselves (needed to send without Nitay)
 };
 export type FlexPriced = { spec: FlexSpec; price: number; unit: number; cost: number; margin: number; notes: string[] };
 
@@ -79,7 +127,6 @@ export const PRICE_BLANK = "$____";
 
 /** The email Nitay approves. A fixed template, never AI wording. With nothing priced it has a blank for his price. */
 export function flexDraft(o: { first: string; sender: string; product: string; priced: FlexPriced[]; others: boolean }): string {
-  const rush = o.priced.some((p) => p.spec.rush !== "standard_15_day");
   const lines = o.priced.length
     ? o.priced.map((p) => `${customerLine(p.spec)}: ${usd(p.price)} (${usdUnit(p.unit)} each)`).join("\n\n")
     : `${o.product}: ${PRICE_BLANK}`;
@@ -87,7 +134,8 @@ export function flexDraft(o: { first: string; sender: string; product: string; p
     `Hi ${o.first},`,
     "Thank you for reaching out. Here is your quote:",
     lines,
-    `Shipping and any sales tax are extra.${rush ? "" : " Our standard lead time is 2 to 3 weeks after payment and final approval."}`,
+    "Shipping and any sales tax are extra.",
+    flexLeadTime(),
     o.others ? "We are pricing the rest of your request and will send that separately." : "",
     "Happy to adjust the quantity or specs, just reply.",
     `Best regards,\n${o.sender}`,

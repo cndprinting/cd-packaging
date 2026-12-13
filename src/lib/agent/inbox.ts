@@ -4,7 +4,7 @@ import { READ_MAILBOXES, leadAgentName, leadAgentFirst, BREVITY, AGENT_MAILBOX }
 import { handleNewJobEmail, isNewJobSubject } from "@/lib/estimate-intake";
 import { getClaude } from "@/lib/agent/claude";
 import { declineAnswer } from "@/lib/agent/decline";
-import { NITAY, flexAnswer, lastReviewAt } from "@/lib/agent/flex-review";
+import { NITAY, flexAnswer, lastReviewAt, isFlexFamily, flexLeadTime } from "@/lib/agent/flex-review";
 import { maryJustNeedsUpload } from "@/lib/agent/lead-files";
 import { isTestSubmission } from "@/lib/agent/blocklist";
 
@@ -549,7 +549,7 @@ export async function pollAgentInbox(prisma: any): Promise<{ checked: number; ha
     try {
       const claude = getClaude();
       if (claude) {
-        const sys = `You write replies to customers for C&D Printing & Packaging. Understated, warm, professional — no hype, no emoji, no exclamation points. Address their message directly, keep it short, propose a clear next step. Use the customer's FIRST name only (never the full name). Sign off with just the name "${leadAgentName(lead)}" (a company signature is appended automatically). Never use em dashes or en dashes (— –); use commas, periods, or parentheses instead, so it doesn't read as AI-written. Output ONLY the inner HTML body (<p>, <strong>, <br>). Don't invent prices or commitments beyond what's in the quote. If the customer asks about timing, our standard lead time is 2 to 3 weeks after we receive payment and final approval of the quote, and we can prioritize when they have a deadline.` + BREVITY;;
+        const sys = `You write replies to customers for C&D Printing & Packaging. Understated, warm, professional — no hype, no emoji, no exclamation points. Address their message directly, keep it short, propose a clear next step. Use the customer's FIRST name only (never the full name). Sign off with just the name "${leadAgentName(lead)}" (a company signature is appended automatically). Never use em dashes or en dashes (— –); use commas, periods, or parentheses instead, so it doesn't read as AI-written. Output ONLY the inner HTML body (<p>, <strong>, <br>). Don't invent prices or commitments beyond what's in the quote. ${isFlexFamily(lead) ? `If the customer asks about timing or is ready to order, use this word for word: "${flexLeadTime()}"` : "If the customer asks about timing, our standard lead time is 2 to 3 weeks after we receive payment and final approval of the quote, and we can prioritize when they have a deadline."}` + BREVITY;;
         // Benjy 9/24 ("we say Toothily ... why not say his name Anthony"): the
         // prompt never told the model the person's name, so it greeted the company.
         const first = firstName(lead.contactName);

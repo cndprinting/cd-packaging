@@ -1,7 +1,7 @@
 import { randomBytes } from "crypto";
 import { acceptLine } from "@/lib/quote-accept";
 import { textToHtml } from "@/lib/agent/decline";
-import { flexToNitay, isFlexLead } from "@/lib/agent/flex-review";
+import { flexToNitay, isFlexLead, isFlexFamily, flexLeadTime } from "@/lib/agent/flex-review";
 import { leadUploads, uploadsHtml } from "@/lib/agent/lead-files";
 import { sendEmail } from "@/lib/email/graph-client";
 import { AGENT_MAILBOX, AGENT_NAME, leadMailbox, leadAgentName, leadAgentFirst } from "@/lib/agent/identity";
@@ -404,7 +404,7 @@ export async function askCustomer(prisma: any, lead: any, missing: string[]): Pr
   let inner: string | null = null;
   try {
     const { draftClarifyEmail } = await import("@/lib/agent/claude");
-    inner = await draftClarifyEmail({ contactName: lead.contactName, productName: lead.productName, missing, agentName: leadAgentName(lead) });
+    inner = await draftClarifyEmail({ contactName: lead.contactName, productName: lead.productName, missing, agentName: leadAgentName(lead), leadTime: flexTimeFor(lead) });
   } catch { /* fall back */ }
   const body = inner ? wrap(inner) : wrap(`
     <p>Hi ${firstName(lead.contactName)},</p>
@@ -554,7 +554,7 @@ export async function sendCustomerQuote(prisma: any, lead: any): Promise<void> {
     let inner: string | null = null;
     try {
       const { draftCustomerQuote } = await import("@/lib/agent/claude");
-      inner = await draftCustomerQuote({ customerName: informalCompany(lead.companyName), contactName: lead.contactName, productName: lead.productName, quote: lead.agentQuote || "", agentName: leadAgentName(lead) });
+      inner = await draftCustomerQuote({ customerName: informalCompany(lead.companyName), contactName: lead.contactName, productName: lead.productName, quote: lead.agentQuote || "", agentName: leadAgentName(lead), leadTime: flexTimeFor(lead) });
     } catch { /* fall back */ }
     const body = inner ? wrap(inner) : wrap(`
       <p>Hi ${firstName(lead.contactName)},</p>
@@ -569,6 +569,9 @@ export async function sendCustomerQuote(prisma: any, lead: any): Promise<void> {
     data: { agentStatus: "sent", stage: "Sent", agentNextAt: addBusinessDays(new Date(), 2), agentLog: logLine(lead.agentLog, lead.contactEmail ? "Quote sent to customer" : "Approved — no customer email, manual send") },
   });
 }
+
+/** The pouch/sachet/label/bag lead time wording for this lead, or undefined for everything else (Benjy 12/13/26). */
+const flexTimeFor = (lead: any): string | undefined => (isFlexFamily(lead) ? flexLeadTime() : undefined);
 
 // Forward Mary's quote PDF to the customer with a clean cover note (Albert's
 // voice), threaded into the customer conversation. Used when Mary quotes via an
@@ -586,7 +589,7 @@ export async function sendQuotePdfToCustomer(prisma: any, lead: any): Promise<vo
       const pdfs = (await fetchAttachments(leadMailbox(lead), lead.agentQuoteMsgId)).filter((a) => /pdf/i.test(a.contentType) || /\.pdf$/i.test(a.name));
       const { draftQuoteBreakdown } = await import("@/lib/agent/claude");
       for (const pdf of pdfs.slice(0, 4)) {
-        inner = await draftQuoteBreakdown({ pdfBase64: pdf.base64Content, customerName: informalCompany(lead.companyName), contactName: lead.contactName, productName: product, agentName: leadAgentName(lead) });
+        inner = await draftQuoteBreakdown({ pdfBase64: pdf.base64Content, customerName: informalCompany(lead.companyName), contactName: lead.contactName, productName: product, agentName: leadAgentName(lead), leadTime: flexTimeFor(lead) });
         if (inner) break;
       }
     }
@@ -614,7 +617,7 @@ export async function sendQuotePdfToCustomer(prisma: any, lead: any): Promise<vo
     <p>Hi ${firstName(lead.contactName)},</p>
     <p>Thank you for your patience. Here's our pricing for your ${product}:</p>
     <pre style="white-space:pre-wrap;background:#f7f7f7;border-radius:6px;padding:12px;font-family:inherit;">${priceText.replace(/</g, "&lt;")}</pre>
-    <p>Happy to adjust quantities or specs, just reply and we'll take care of it. As a note on timing, our standard lead time is 2 to 3 weeks after payment and final approval, and we can prioritize when you have a deadline.</p>
+    <p>Happy to adjust quantities or specs, just reply and we'll take care of it. ${flexTimeFor(lead) || "As a note on timing, our standard lead time is 2 to 3 weeks after payment and final approval, and we can prioritize when you have a deadline."}</p>
     <p>Best regards,<br>${leadAgentName(lead)}</p>`);
   await agentCustomerSend(prisma, lead, { body: body + acceptLine(lead), copyAttachmentsFrom: lead.agentQuoteMsgId }); // 11/22/26: accept-this-quote link
   // Benjy 10/6: quotes under $500 go out, then the lead moves to Lost with no
