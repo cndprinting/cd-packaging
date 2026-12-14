@@ -290,6 +290,16 @@ const byCompany = (a: { companyName: string }, b: { companyName: string }) =>
 // "New" ribbon for 7 days after a lead is added, so callers know it still needs a number.
 const NEW_DAYS = 7;
 const isNewLead = (l: { createdAt?: string }) => !!l.createdAt && Date.now() - new Date(l.createdAt).getTime() < NEW_DAYS * 86400e3;
+// How long an open inbound lead has been waiting (Simon 12/14/26): calendar time since it came in.
+// Gray under a day, amber 1-3 days, red 3 days and up.
+function waitBadge(createdAt: string | undefined, now: number): { text: string; cls: string; title: string } | null {
+  if (!createdAt) return null;
+  const mins = Math.max(0, Math.floor((now - new Date(createdAt).getTime()) / 60000));
+  const d = Math.floor(mins / 1440), h = Math.floor((mins % 1440) / 60), m = mins % 60;
+  const text = d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${m}m` : `${m}m`;
+  const cls = d >= 3 ? "bg-red-100 text-red-800" : d >= 1 ? "bg-amber-100 text-amber-800" : "bg-gray-100 text-gray-600";
+  return { text, cls, title: `Came in ${new Date(createdAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` };
+}
 
 const PRODUCTS = ["Folding Carton", "Commercial Print", "Flexible Packaging", "Pouches", "Sachets", "Stick Packs", "Labels", "Packaging", "Mailers", "MailerCity"];
 // "House" = house account (Benjy 9/22): no mailbox of its own, Benjy and Nitay
@@ -588,6 +598,9 @@ export default function PipelinePage() {
   // "Price it on FlexPack and email me" (Benjy 12/13/26): prices a pouch/label/bag lead and
   // emails it to whoever clicked. Nothing goes to the customer.
   const [pricing, setPricing] = useState<string | null>(null);
+  // Ticks once a minute so the inbound wait clocks run (Simon 12/14/26).
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNowTick(Date.now()), 60000); return () => clearInterval(t); }, []);
   const flexPrice = async (l: Lead) => {
     if (!confirm(`Price ${l.companyName} on FlexPack and email it to you?\n\nNothing goes to the customer.${l.agentStatus === "sales_hold" ? " It's in sales review, so this also makes the lead yours." : ""}`)) return;
     setPricing(l.id);
@@ -863,6 +876,7 @@ The lead stays open in the pipeline — you're just telling Godzilla a human has
                       <ChevronRight className={`h-3.5 w-3.5 text-gray-400 transition-transform ${expanded === l.id ? "rotate-90" : ""}`} />
                       <span>
                         <span className="font-medium text-gray-900 group-hover:text-brand-700">{l.companyName}</span>
+                        {l.origin === "inbound" && l.pipelineStage === "LEAD" && (() => { const w = waitBadge(l.createdAt, nowTick); return w ? <span className={`ml-1.5 rounded px-1 text-[10px] font-semibold tabular-nums ${w.cls}`} title={w.title}>waiting {w.text}</span> : null; })()}
                         {l.asi && <span className="ml-1.5 rounded bg-violet-100 px-1 text-[10px] font-semibold text-violet-800" title="ASI account: Denise handles it">ASI</span>}
                         {l.tier && <span className={`ml-1.5 rounded px-1 text-[10px] font-semibold ${l.tier === 1 ? "bg-emerald-100 text-emerald-800" : l.tier === 2 ? "bg-sky-100 text-sky-800" : "bg-gray-100 text-gray-600"}`} title="Account tier">T{l.tier}</span>}
                         {(() => { const fb = fitBadge(l.profileFit); return fb ? <span className={`ml-1.5 rounded px-1 text-[10px] font-semibold ${fb[1]}`} title="From the Company profile research">{fb[0]}</span> : null; })()}
