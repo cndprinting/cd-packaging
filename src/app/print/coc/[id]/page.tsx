@@ -39,7 +39,7 @@ export default function CocPrint() {
         .coc { font-family: Arial, Helvetica, sans-serif; color: #111; max-width: 7.7in; margin: 0 auto; padding: 20px 0; }
         .noprint { margin-bottom: 14px; display: flex; gap: 8px; }
         .noprint button { background: #15803d; color: #fff; border: 0; padding: 8px 16px; border-radius: 6px; font-size: 14px; cursor: pointer; }
-        @media print { .noprint { display: none; } .coc { padding: 0; } }
+        @media print { .noprint { display: none; } .coc { padding: 0; zoom: 0.88; } } /* fits one page without Shayla setting 90% by hand (12/14/26) */
         table { border-collapse: collapse; width: 100%; }
       `}</style>
       <div className="noprint"><button onClick={() => window.print()}>Print</button><span style={{ alignSelf: "center", fontSize: 12, color: "#666" }}>COC #{c.label}</span></div>
