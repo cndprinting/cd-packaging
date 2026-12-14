@@ -14,6 +14,25 @@ export const FLEX_CAPACITY_NOTE = "Just a heads-up, our normal production lead t
 export const flexLeadTime = (now: Date = new Date()) =>
   now < FLEX_CAPACITY_DATE ? FLEX_CAPACITY_NOTE : "Our normal production lead time is approximately one week after payment and final approval.";
 
+/** Until Jan 15 every pouch/label/bag reply carries the capacity note (Benjy 12/14/26: a RENEX
+ *  reply draft offered to "release the order into production"). Inserts it before the sign-off
+ *  when the draft doesn't already mention January 15. */
+export function withFlexNote(draft: string, now: Date = new Date()): string {
+  if (now >= FLEX_CAPACITY_DATE || /january 15/i.test(draft)) return draft;
+  const note = `<p>${FLEX_CAPACITY_NOTE}</p>`;
+  const paras = draft.match(/<p>[\s\S]*?<\/p>/g) || [];
+  const last = paras[paras.length - 1];
+  if (last && last.replace(/<[^>]+>/g, "").trim().split(/\s+/).length <= 4) {
+    const i = draft.lastIndexOf(last);
+    return draft.slice(0, i) + note + "\n" + draft.slice(i);
+  }
+  return draft + "\n" + note;
+}
+/** Prompt rule for anything drafted to a pouch/label/bag customer before Jan 15. */
+export const flexTimingRule = (now: Date = new Date()) => now < FLEX_CAPACITY_DATE
+  ? `IMPORTANT: production for this product does NOT start until January 15. Never say or imply the order can go into production, be released, ship, or be delivered sooner, and never quote any other lead time (any lead time in the earlier quote is out of date). Next steps before then are artwork, samples and payment, so everything is ready to go. Include this sentence word for word: "${FLEX_CAPACITY_NOTE}"`
+  : `If the customer asks about timing or is ready to order, use this word for word: "${flexLeadTime(now)}"`;
+
 /** Pouches, sachets, labels, printed bags, rollstock: gets the flexible lead time wording. */
 export function isFlexFamily(lead: { productCategory?: string | null; productName?: string | null; intakeRaw?: string | null; agentLog?: string | null }): boolean {
   if (isFlexLead(lead)) return true;
