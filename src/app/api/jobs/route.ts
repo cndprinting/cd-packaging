@@ -4,7 +4,7 @@ import { repScope, jobWhere } from "@/lib/rep-scope";
 import { getSession } from "@/lib/session";
 import { DEFAULT_TERMS, JOBS_LIVE_SINCE, TERMS, TERMS_SET_ROLES, draftDepositInvoice, setCustomerTerms, tellAccounting } from "@/lib/press-gate";
 import { proofsDone } from "@/lib/proofs";
-import { ROUTE_PRESSES, ROUTE_ROLES, ROUTE_STATUSES, STATUS_ROLES } from "@/lib/routing";
+import { ROUTE_PRESSES, ROUTE_ROLES, ROUTE_STATUSES, STATUS_ROLES, finishingTags } from "@/lib/routing";
 import { isLiveUser, isTestJob, isTester, tSubj } from "@/lib/test-mode";
 import { IS_FM_HISTORY, NOT_FM_HISTORY, isFmHistory } from "@/lib/fm-history";
 import { ticketViewOnly, VIEW_ONLY_ERROR } from "@/lib/ticket-access";
@@ -124,6 +124,8 @@ export async function GET(req: NextRequest) {
         isBlocked: false, paymentTerms: j.paymentTerms || null, press,
         productType: j.productType, pay, isTest: isTestJob(j), routeStatus: j.routeStatus || null, pressAssignment: j.pressAssignment || null, routed: !!j.routedAt,
         history: isFmHistory(j), entered: (j.enteredDate || j.createdAt)?.toISOString().split("T")[0] || "", price: isFmHistory(j) ? j.quotedPrice ?? null : undefined,
+        // Darrin's FileMaker status report (12/14/26): Notes, Schedule notes and finishing on the list.
+        routeNote: j.routeNote || null, pressNotes: j.pressNotes || null, finishing: finishingTags(j),
         test: (j.createdAt < JOBS_LIVE_SINCE && j.source !== "filemaker") || /^QA-/i.test(j.jobNumber || ""), tab: tabFor(j), waitingOn: waitingFor(j, press, proofOf(j.id, "pdf"), proofOf(j.id, "hard")),
       };
     });

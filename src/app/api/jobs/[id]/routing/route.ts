@@ -78,6 +78,12 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (b.pressAssignment && !ROUTE_PRESSES.some(([k]) => k === b.pressAssignment)) return NextResponse.json({ error: "Pick a press from the list" }, { status: 400 });
     data.pressAssignment = b.pressAssignment || null; said.push(`press ${ROUTE_PRESSES.find(([k]) => k === b.pressAssignment)?.[1] || "cleared"}`);
   }
+  // Notes typed on the Jobs list (Darrin 12/14/26): Notes -> finishing schedules, Schedule notes -> press schedules.
+  for (const [k, label] of [["routeNote", "notes"], ["pressNotes", "schedule notes"]] as const) {
+    if (!(k in b)) continue;
+    if (!plant) return NextResponse.json({ error: "Darrin's notes" }, { status: 403 });
+    data[k] = String(b[k] ?? "").trim().slice(0, 500) || null; said.push(`${label} ${data[k] ? "updated" : "cleared"}`);
+  }
   if (!said.length) return NextResponse.json({ error: "Nothing to change" }, { status: 400 });
   const upd = await prisma.job.update({ where: { id }, data, select: { orderId: true, routeStatus: true, pressAssignment: true, routedAt: true } });
   await prisma.activityLog.create({ data: { orderId: upd.orderId, userId: session.id, action: "ROUTED", details: `${job.jobNumber}: ${said.join(", ")} by ${session.name}${b.from === "job" ? "" : " (Jobs list)"}` } }).catch(() => {});

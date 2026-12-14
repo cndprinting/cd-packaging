@@ -25,6 +25,8 @@ export const MACHINE_SCHEDULES: { code: string; name: string; kind: Kind; task?:
   { code: "TASK-INSERTER", name: "Inserter", kind: "task", task: "inserter" },
 ];
 const PRESS_CODES = MACHINE_SCHEDULES.filter((m) => m.kind === "press").map((m) => m.code);
+// Darrin 12/14/26: press schedules (presses, plating, digital) print Schedule notes; the rest print his Notes.
+const PRESS_SIDE = new Set(MACHINE_SCHEDULES.filter((m) => m.kind === "press" || m.kind === "plating" || m.code === "STATUS-DIG").map((m) => m.code));
 const FIELD: Record<string, string> = { press: "pressAssignment", diecutter: "dieCutterCode", gluer: "gluerCode" };
 // A job leaves a list once it's past that step.
 const FLOW = ["ARTWORK_RECEIVED", "STRUCTURAL_DESIGN", "PROOFING", "CUSTOMER_APPROVAL", "PREPRESS", "PLATING", "MATERIALS_ORDERED", "MATERIALS_RECEIVED", "SCHEDULED", "PRINTING", "COATING_FINISHING", "DIE_CUTTING", "GLUING_FOLDING", "QA", "PACKED", "SHIPPED", "DELIVERED", "INVOICED"];
@@ -58,7 +60,7 @@ export async function machineSchedules(prisma: any, codes?: string[], opts: { pl
   const jobs = or.length ? await prisma.job.findMany({
     // A job given a machine on the Letterpress view counts even before its first status (12/10/26).
     where: { createdAt: { gte: JOBS_LIVE_SINCE }, archivedAt: null, AND: [{ OR: [{ routedAt: { not: null } }, { dieCutterCode: { not: null } }, { gluerCode: { not: null } }] }], OR: or },
-    select: { id: true, jobNumber: true, name: true, quantity: true, dueDate: true, status: true, priority: true, inkFront: true, inkBack: true, foils: true, dieNumber: true, routeStatus: true, routeTasks: true, generalNotes: true, routeNote: true, pressAssignment: true, dieCutterCode: true, gluerCode: true,
+    select: { id: true, jobNumber: true, name: true, quantity: true, dueDate: true, status: true, priority: true, inkFront: true, inkBack: true, foils: true, dieNumber: true, routeStatus: true, routeTasks: true, generalNotes: true, routeNote: true, pressNotes: true, pressAssignment: true, dieCutterCode: true, gluerCode: true,
       numberUp: true, runningSize: true, imposition: true, stockDescription: true, stockLines: true, order: { select: { company: { select: { name: true } } } } } as any,
   }) : [];
   // Every machine's order + run day for these jobs (the glue date comes from the gluer's).
@@ -96,7 +98,7 @@ export async function machineSchedules(prisma: any, codes?: string[], opts: { pl
   const shape = (j: any, placed: boolean, code?: string) => ({
     id: j.id, jobNumber: j.jobNumber, name: j.name, quantity: j.quantity, dueDate: j.dueDate, status: j.status, priority: j.priority,
     customer: j.order?.company?.name || "", inks: [j.inkFront, j.inkBack].filter(Boolean).join(" / ") || null, foils: j.foils || null,
-    dieNumber: j.dieNumber || null, routeStatus: j.routeStatus || null, notes: [j.routeNote, stripRich(j.generalNotes)].filter(Boolean).join(" · ") || null, placed,
+    dieNumber: j.dieNumber || null, routeStatus: j.routeStatus || null, notes: [PRESS_SIDE.has(code || "") ? j.pressNotes : j.routeNote, stripRich(j.generalNotes)].filter(Boolean).join(" · ") || null, placed,
     press: j.pressAssignment || null, plate: picked.has(j.id),
     // Operator card (Benjy 12/1/26): run day, impressions (qty / # up), sheet, paper, gluer + glue date.
     runDate: code ? dayOf(code, j.id) : null,

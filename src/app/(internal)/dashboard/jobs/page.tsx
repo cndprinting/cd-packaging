@@ -22,7 +22,7 @@ import { getStatusColor, getStatusLabel } from "@/lib/utils";
 interface Job {
   id: string; jobNumber: string; name: string; companyName: string; status: string; priority: string; quantity: number;
   dueDate: string; isLate: boolean; productType?: string; csrName: string; salesRepName: string;
-  routeStatus: string | null; pressAssignment?: string | null; isTest?: boolean; pay?: { label: string; tone: string } | null; board?: any; routed: boolean; test: boolean; tab: string; waitingOn: string; history?: boolean; entered?: string; price?: number | null;
+  routeStatus: string | null; pressAssignment?: string | null; isTest?: boolean; pay?: { label: string; tone: string } | null; board?: any; routed: boolean; test: boolean; tab: string; waitingOn: string; routeNote?: string | null; pressNotes?: string | null; finishing?: string[]; history?: boolean; entered?: string; price?: number | null;
 }
 
 const TABS: { key: string; label: string; hint: string }[] = [
@@ -96,6 +96,17 @@ export default function JobsPage() {
       const r = await fetch(`/api/jobs/${j.id}/routing`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [field]: value }) });
       if (!r.ok) { const x = await r.json().catch(() => ({})); setJobs(before); setWipErr(`${j.jobNumber}: ${x.error || "Could not save"}`); }
     } catch { setJobs(before); setWipErr(`${j.jobNumber}: Could not save`); }
+  };
+  // Notes typed right on the list, saved when he clicks out (Darrin 12/14/26, like FileMaker).
+  const saveNote = async (j: Job, field: "routeNote" | "pressNotes", value: string) => {
+    const v = value.trim();
+    if ((j[field] || "") === v) return;
+    setWipErr(null);
+    setJobs((js) => (js || []).map((x) => (x.id === j.id ? { ...x, [field]: v || null } : x)));
+    try {
+      const r = await fetch(`/api/jobs/${j.id}/routing`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [field]: v }) });
+      if (!r.ok) { const x = await r.json().catch(() => ({})); setWipErr(`${j.jobNumber}: ${x.error || "Could not save the note"}`); }
+    } catch { setWipErr(`${j.jobNumber}: Could not save the note`); }
   };
   useEffect(() => {
     reloadJobs();
@@ -215,7 +226,7 @@ export default function JobsPage() {
         {jobs === null ? <div className="flex justify-center p-10"><Loader2 className="h-6 w-6 animate-spin text-gray-400" /></div> : view === "board" ? <StatusBoard rows={rows as any} /> : (
           <table className="w-full text-sm">
             <thead className="border-b border-gray-100 bg-gray-50/60"><tr>
-              <Th k="job">Job #</Th><Th k="customer">Customer</Th><Th>Job</Th><Th k="qty" className="text-right">Qty</Th><Th k="due">Due</Th><Th>Status</Th>{wip && <Th>Press</Th>}<Th>Waiting on</Th><Th>Payment</Th><Th>CSR</Th><Th>Rep</Th>
+              <Th k="job">Job #</Th><Th k="customer">Customer</Th><Th>Job</Th><Th k="qty" className="text-right">Qty</Th><Th k="due">Due</Th><Th>Status</Th>{wip && <Th>Press</Th>}{wip && <Th>Notes</Th>}{wip && <Th>Schedule notes</Th>}{wip && <Th>Finishing</Th>}<Th>Waiting on</Th><Th>Payment</Th><Th>CSR</Th><Th>Rep</Th>
             </tr></thead>
             <tbody>
               {(showAll ? rows : rows.slice(0, 300)).map((j) => (
@@ -238,14 +249,23 @@ export default function JobsPage() {
                       {j.pressAssignment && !wip.presses.some(([k]) => k === j.pressAssignment) && <option value={j.pressAssignment}>{j.pressAssignment}</option>}
                     </select>
                   ) : <span className="text-xs text-gray-500">{wip.presses.find(([k]) => k === j.pressAssignment)?.[1].replace(/ \(\d+\)$/, "") || j.pressAssignment || "-"}</span>}</td>}
+                  {wip && (["routeNote", "pressNotes"] as const).map((f) => (
+                    <td key={f} className="px-3 py-2">{wip.canPress ? (
+                      <input key={`${j.id}-${f}-${j[f] || ""}`} aria-label={`${f === "routeNote" ? "Notes" : "Schedule notes"} for ${j.jobNumber}`} defaultValue={j[f] || ""}
+                        title={f === "routeNote" ? "Prints on the bindery, folder, inserter, SeCap and letterpress schedules" : "Prints on the press schedules"}
+                        onBlur={(e) => saveNote(j, f, e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+                        className="h-7 w-44 rounded border border-gray-300 px-1.5 text-xs" />
+                    ) : <span className="block max-w-[11rem] truncate text-xs text-gray-600" title={j[f] || ""}>{j[f] || <span className="text-gray-300">-</span>}</span>}</td>
+                  ))}
+                  {wip && <td className="px-3 py-2"><div className="flex flex-wrap gap-1" style={{ minWidth: "11rem", maxWidth: "14rem" }}>{(j.finishing || []).length ? j.finishing!.map((t) => <span key={t} className="rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-800">{t}</span>) : <span className="text-gray-300">-</span>}</div></td>}
                   <td className="whitespace-nowrap px-3 py-2 text-gray-700">{j.waitingOn || <span className="text-gray-300">-</span>}</td>
                   <td className="whitespace-nowrap px-3 py-2">{j.pay ? <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${j.pay.tone === "ok" ? "bg-emerald-50 text-emerald-800" : j.pay.tone === "warn" ? "bg-amber-50 text-amber-800" : "bg-gray-100 text-gray-700"}`}>{j.pay.label}</span> : <span className="text-gray-300">-</span>}</td>
                   <td className="whitespace-nowrap px-3 py-2 text-gray-600">{j.csrName || "-"}</td>
                   <td className="whitespace-nowrap px-3 py-2 text-gray-600">{j.salesRepName || "-"}</td>
                 </tr>
               ))}
-              {!showAll && rows.length > 300 && <tr><td colSpan={wip ? 11 : 10} className="py-3 text-center text-sm text-gray-600">Showing the first 300 of {rows.length.toLocaleString()}. Search or filter to narrow it, or <button type="button" onClick={() => setShowAll(true)} className="font-medium text-brand-700 underline">show all</button>.</td></tr>}
-              {rows.length === 0 && <tr><td colSpan={wip ? 11 : 10} className="py-12 text-center text-gray-400">{visible.length === 0 ? (testCount ? "No real jobs yet. Tick \"Show test jobs\" to see the old test ones." : "No jobs yet.") : "No jobs match."}</td></tr>}
+              {!showAll && rows.length > 300 && <tr><td colSpan={wip ? 14 : 10} className="py-3 text-center text-sm text-gray-600">Showing the first 300 of {rows.length.toLocaleString()}. Search or filter to narrow it, or <button type="button" onClick={() => setShowAll(true)} className="font-medium text-brand-700 underline">show all</button>.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={wip ? 14 : 10} className="py-12 text-center text-gray-400">{visible.length === 0 ? (testCount ? "No real jobs yet. Tick \"Show test jobs\" to see the old test ones." : "No jobs yet.") : "No jobs match."}</td></tr>}
             </tbody>
           </table>
         )}
