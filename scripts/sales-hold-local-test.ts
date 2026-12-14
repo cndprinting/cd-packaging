@@ -8,7 +8,7 @@ if (!/localhost|127\.0\.0\.1/.test(env.DATABASE_URL || "")) { console.error("REF
 Object.assign(process.env, env, { AGENT_ENABLED: "true", AGENT_WEEKEND_SENDS: "true", AZURE_TENANT_ID: "x", AZURE_CLIENT_ID: "x", AZURE_CLIENT_SECRET: "x", ANTHROPIC_API_KEY: "x", AGENT_TEST_TO: "" });
 
 type Mail = { to: string; cc: string; subject: string; html: string };
-const sent: Mail[] = []; let inbox: any[] = []; let read: any = null; let claudeDown = false; const drafts: Record<string, any> = {}; const forwards: any[] = [];
+const sent: Mail[] = []; let inbox: any[] = []; let read: any = null; let claudeDown = false; let lastAsk = ""; const drafts: Record<string, any> = {}; const forwards: any[] = [];
 const json = (o: any, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json" } });
 const rec = (m: any): Mail => ({ to: (m.toRecipients || []).map((r: any) => r.emailAddress.address).join(","), cc: (m.ccRecipients || []).map((r: any) => r.emailAddress.address).join(","), subject: m.subject, html: m.body?.content || "" });
 let n = 0;
@@ -16,6 +16,7 @@ globalThis.fetch = (async (u: any, init: any = {}) => {
   const url = String(u?.url || u); let body: any = {}; try { body = JSON.parse(String(init.body || "{}")); } catch { /* */ }
   if (url.includes("api.anthropic.com")) {
     if (claudeDown) return json({ type: "error", error: { type: "invalid_request_error", message: "credit balance too low" } }, 400);
+    if (body.tools) lastAsk = JSON.stringify(body.messages);
     if (body.tools) return json({ id: "m", type: "message", role: "assistant", model: body.model, stop_reason: "tool_use", usage: {}, content: [{ type: "tool_use", id: "t", name: body.tools[0].name, input: read }] });
     return json({ id: "m", type: "message", role: "assistant", model: body.model, stop_reason: "end_turn", usage: {}, content: [{ type: "text", text: '{"quotable":true,"reason":"","brief":"Merged brief"}' }] });
   }
@@ -177,7 +178,20 @@ async function main() {
   let g = await make("ZZ Hold Flex Nosize", { productCategory: "Flexible Packaging" }); await hold.startSalesHold(prisma, g, {}); take();
   await page(await get(g.id), { price: "benjy" }); m = take();
   assert.equal(m.length, 1); assert.equal(m[0].to, "bwaxman@cndprinting.com"); assert(/Couldn't price/.test(m[0].subject) && /didn't give a size/.test(text(m[0].html)));
+  assert(/add them as a note on the lead/.test(text(m[0].html)), "can't-price email tells them to add a note");
   step("can't price: email says why, nothing to the customer");
+
+  // 14b. Albert gathered the specs himself: a note on the lead reaches the price read, ahead of the request
+  read = { options: [job], assumptions: [], not_in_price: [], cannot_price_reason: "", other_items: "", size_given: true };
+  let hn = await make("ZZ Hold Flex Note", { productCategory: "Flexible Packaging", commentary: "Website: we need pouches" });
+  await prisma.leadNote.create({ data: { leadId: hn.id, body: "Called them: 5,000 stand-up pouches 5x8x3, matte, zipper", kind: "human", authorName: "Albert Waxman" } });
+  await prisma.leadNote.create({ data: { leadId: hn.id, body: "AGENT SYSTEM NOTE", kind: "system", authorName: "Jessica" } });
+  const r14 = await hold.priceForClaimer(prisma, hn.id, "albert"); m = take();
+  assert(/Albert/.test(r14) || m.length === 1, r14); assert.equal(m.length, 1); assert.equal(m[0].to, "awaxman@cndprinting.com");
+  assert(lastAsk.includes("Called them: 5,000 stand-up pouches") && lastAsk.indexOf("NOTES FROM OUR SALES TEAM") < lastAsk.indexOf("we need pouches"), lastAsk.slice(0, 400));
+  assert(!lastAsk.includes("AGENT SYSTEM NOTE"), "system notes left out");
+  assert(text(m[0].html).includes(P), "priced from the note");
+  step("rep's note on the lead is read before the request; system notes left out");
 
   // 15. Jessica already working the lead: no separate pricing
   assert(/already working/.test(await page(await get(q.id), { price: "albert" }))); assert.equal(take().length, 0);

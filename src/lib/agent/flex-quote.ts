@@ -265,9 +265,21 @@ export const FLEX_REP_LOG = "Priced on FlexPack and emailed to";
 export async function priceForRep(prisma: any, lead: any, owner: string, o: { read?: FlexRead | null } = {}): Promise<string> {
   const rep = REP_INBOX[owner];
   if (!rep) return "Unknown person.";
-  const read = o.read !== undefined ? o.read : await readFlexJob(lead);
+  // The rep's own notes on the lead count too (Benjy 12/14/26): Albert gathers specs on a call,
+  // types them in a note, then clicks the button. Notes go first so they survive the length cap,
+  // and the newest note wins where it differs from the customer's earlier messages.
+  let notes: { body: string; authorName: string; createdAt: Date }[] = [];
+  try {
+    notes = await prisma.leadNote.findMany({ where: { leadId: lead.id, kind: "human" }, orderBy: { createdAt: "asc" }, take: 30, select: { body: true, authorName: true, createdAt: true } });
+  } catch { /* price from the request alone */ }
+  const noteText = notes.map((n) => `- ${n.createdAt.toISOString().slice(0, 10)} ${n.authorName}: ${n.body}`).join("\n").slice(-3000);
+  const forRead = noteText
+    ? { ...lead, commentary: `NOTES FROM OUR SALES TEAM (newest last; where they differ from the customer's messages below, the newest note wins):\n${noteText}\n\nCUSTOMER CONVERSATION:\n${lead.commentary || ""}` }
+    : lead;
+  const read = o.read !== undefined ? o.read : await readFlexJob(forRead);
   const { priced, errors } = priceOptions(read?.options || []);
-  const why = priced.length ? "" : (errors[0] || read?.cannot_price_reason || (read ? "The request doesn't have enough to price it (size or quantity)." : "The AI reader is unavailable right now, so I couldn't read the job. Try again later or price it by hand."));
+  const why = priced.length ? "" : (errors[0] || read?.cannot_price_reason || (read ? "The request doesn't have enough to price it (size or quantity)." : "The AI reader is unavailable right now, so I couldn't read the job. Try again later or price it by hand."))
+    + (priced.length || !read ? "" : " If you have the details from the customer, add them as a note on the lead (quantity, size, stand-up or flat, finish, zipper) and click the button again.");
   const others = /^(none|no|n\/?a|nothing)?\W*$/i.test(read?.other_items || "") ? "" : (read?.other_items || "");
   const draft = flexDraft({ first: firstName(lead.contactName), sender: rep.name, product: "Your pouches", priced, others: !!others });
   const li = (items: string[]) => `<ul style="margin:4px 0 12px;padding-left:20px;">${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
