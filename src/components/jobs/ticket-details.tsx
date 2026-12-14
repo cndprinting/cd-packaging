@@ -44,7 +44,7 @@ export function TicketDetails({ jobId }: { jobId: string }) {
   }, [j, stock]);
   if (!j || !stock) return null;
   const put = (k: string) => (v: string) => save(jobId, { [k]: v });
-  const putStock = (rows: Stock[]) => { setStock(rows); save(jobId, { stockLines: rows }); };
+  const putStock = (rows: Stock[]) => { setStock(rows); save(jobId, { stockLines: rows }); window.dispatchEvent(new CustomEvent("gz:stock-lines", { detail: rows })); }; // the paper check below reads the sheet count (Darrin 12/14/26)
   const editStock = (i: number, k: keyof Stock, v: string) => { const rows = stock.map((r, x) => (x === i ? { ...r, [k]: v } : r)); setStock(rows); };
   return (
     <div className="rounded-lg border border-gray-200 bg-white p-4">

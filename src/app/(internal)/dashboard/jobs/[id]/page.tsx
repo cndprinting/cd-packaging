@@ -232,6 +232,12 @@ export default function JobDetailPage() {
   useEffect(() => { fetch("/api/auth/session").then((r) => r.json()).then((d) => { if (d.user?.ticketViewOnly) router.replace(`/dashboard/jobs/${jobId}/print`); }).catch(() => {}); }, [jobId, router]);
 
   const [job, setJob] = useState<JobData | null>(null);
+  // Stock rows are edited in TicketDetails; keep the paper check below in step (Darrin 12/14/26).
+  useEffect(() => {
+    const on = (e: Event) => setJob((j) => (j ? ({ ...j, stockLines: (e as CustomEvent).detail } as JobData) : j));
+    window.addEventListener("gz:stock-lines", on);
+    return () => window.removeEventListener("gz:stock-lines", on);
+  }, []);
   const [quoteRequest, setQuoteRequest] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [advancing, setAdvancing] = useState(false);
@@ -306,6 +312,7 @@ export default function JobDetailPage() {
             status: j.status,
             priority: j.priority,
             quantity: j.quantity,
+            stockLines: Array.isArray(j.stockLines) ? j.stockLines : [], // paper check reads the sheet count (Darrin 12/14/26)
             dueDate: j.dueDate ? (typeof j.dueDate === "string" ? j.dueDate.split("T")[0] : new Date(j.dueDate).toISOString().split("T")[0]) : "",
             csrName: j.csrName || j.csr?.name || "Unassigned",
             salesRepName: j.salesRepName || j.salesRep?.name || "Unassigned",
@@ -1336,7 +1343,11 @@ export default function JobDetailPage() {
                 const allocated = sel.allocated ?? 0;
                 const available = sel.available ?? 0;
                 const unit = sel.unit || "sheets";
-                const needed = job.quantity || 0;
+                // Sheets, not pieces (Darrin 12/14/26): 1,500 pieces 4-up on a 2-out parent sheet is
+                // 200 parent sheets. Use the sheet count typed in the first Stock row; with none, don't guess.
+                const rows: any[] = Array.isArray((job as any).stockLines) ? (job as any).stockLines : [];
+                const sheetRow = rows.find((r) => /\d/.test(String(r?.qty || "")));
+                const needed = sheetRow ? parseInt(String(sheetRow.qty).replace(/[^\d]/g, ""), 10) || 0 : 0;
                 const shortForJob = needed > 0 && available < needed;
                 const bg = shortForJob || sel.isShort ? "bg-red-50 border-red-200 text-red-800"
                           : sel.isLow ? "bg-amber-50 border-amber-200 text-amber-800"
@@ -1347,7 +1358,8 @@ export default function JobDetailPage() {
                       <span><span className="font-semibold">On Hand:</span> {onHand.toLocaleString()} {unit}</span>
                       <span><span className="font-semibold">Allocated:</span> {allocated.toLocaleString()}</span>
                       <span><span className="font-semibold">Free:</span> {available.toLocaleString()}</span>
-                      {needed > 0 && <span><span className="font-semibold">Needed for this job:</span> {needed.toLocaleString()}</span>}
+                      {needed > 0 ? <span><span className="font-semibold">Needed for this job:</span> {needed.toLocaleString()} {unit} (from the Stock row)</span>
+                        : <span className="text-gray-500">Type the sheet count in the Stock row above to check it against inventory.</span>}
                     </div>
                     {shortForJob && (
                       <div className="mt-1 font-medium">
