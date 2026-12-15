@@ -84,12 +84,14 @@ export async function GET(request: NextRequest) {
   const [cocs, cocCos, cocJobs] = await Promise.all([
     sIds.length ? (prisma as any).coc.findMany({ where: { shipmentId: { in: sIds } }, select: { id: true, number: true, shipmentId: true } }) : [],
     prisma.company.findMany({ where: { id: { in: [...new Set(shipments.map((s: any) => s.companyId).filter(Boolean))] as string[] } }, select: { id: true, cocRequired: true } as any }),
-    prisma.job.findMany({ where: { id: { in: [...new Set(shipments.map((s: any) => s.jobId).filter(Boolean))] as string[] } }, select: { id: true, gluerCode: true } as any }),
+    prisma.job.findMany({ where: { id: { in: [...new Set(shipments.map((s: any) => s.jobId).filter(Boolean))] as string[] } }, select: { id: true, gluerCode: true, deliveryTo: true } as any }),
   ]);
   const out = shipments.map((s: any) => {
     const inv: any = s.invoiceId ? invMap.get(s.invoiceId) : null;
     const coc = (cocs as any[]).find((c) => c.shipmentId === s.id);
-    return { ...s, coc: coc ? { id: coc.id, label: cocNumber(coc.number) } : null, cocNeeded: needsCoc(s, (cocCos as any[]).find((c) => c.id === s.companyId) || null, (cocJobs as any[]).find((j) => j.id === s.jobId) || null), invoicePaid: inv ? inv.status === "paid" || remaining(inv) <= 0 : null, invoiceBalance: inv ? remaining(inv) : null, codReleased: !!s.codReleasedAt || (inv ? inv.status === "paid" || remaining(inv) <= 0 : false), tally: s.jobId && (s.kind || "job") === "job" ? tally.get(s.jobId) || null : null };
+    return { ...s, coc: coc ? { id: coc.id, label: cocNumber(coc.number) } : null, cocNeeded: needsCoc(s, (cocCos as any[]).find((c) => c.id === s.companyId) || null, (cocJobs as any[]).find((j) => j.id === s.jobId) || null), invoicePaid: inv ? inv.status === "paid" || remaining(inv) <= 0 : null, invoiceBalance: inv ? remaining(inv) : null, codReleased: !!s.codReleasedAt || (inv ? inv.status === "paid" || remaining(inv) <= 0 : false), tally: s.jobId && (s.kind || "job") === "job" ? tally.get(s.jobId) || null : null,
+      // What the job ticket says, so the page can warn when the ship-to differs (Benjy 12/14/26, Excel Print Pack).
+      ticketShipTo: s.jobId && (s.kind || "job") === "job" ? String((cocJobs as any[]).find((j) => j.id === s.jobId)?.deliveryTo || "") || null : null };
   });
   // Also ready to go out (Benjy 11/19): hard proofs printed for the customer, and finished prototypes.
   const shippedProofs = new Set(shipments.map((s: any) => s.proofId).filter(Boolean));
