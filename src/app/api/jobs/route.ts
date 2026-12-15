@@ -219,6 +219,8 @@ export async function POST(request: NextRequest) {
         paymentTerms: terms, artworkStatus: ["ready", "coming", "design", "reprint", "reprint_changes"].includes(b.artworkStatus) ? b.artworkStatus : null,
         jobType: b.artworkStatus === "reprint" ? "EXACT_REPRINT" : b.artworkStatus === "reprint_changes" ? "REPRINT_WITH_CHANGES" : "NEW_ORDER", handoffId: b.handoffId || null,
         hardProof: ["customer", "internal", "none"].includes(b.hardProof) ? b.hardProof : null,
+        // Digital jobs go straight to DIG; only Komori jobs wait in PRE (Carrie 12/15/26). Still on Darrin's to-route list.
+        routeStatus: b.digital || /-D$/i.test(jobNumber) ? "DIG" : null,
         isTest: testing,
       } as any,
       include: { order: { include: { company: true } } },

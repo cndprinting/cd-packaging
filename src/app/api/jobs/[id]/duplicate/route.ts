@@ -72,6 +72,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         dueDate: newDue,
         productType: sourceJob.productType,
         status: "ARTWORK_RECEIVED",
+        routeStatus: /-D$/i.test(jobNumber) ? "DIG" : null, // digital starts in DIG (Carrie 12/15/26)
         csrId: session.role === "CSR" ? session.id : sourceJob.csrId,
         isTest: isTester(session) || !!(sourceJob as any).isTest,
         salesRepId: sourceJob.salesRepId,

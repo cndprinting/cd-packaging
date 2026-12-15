@@ -146,14 +146,14 @@ export function JobPurchaseOrders({ jobId }: { jobId: string }) {
       {/* What the job needs bought */}
       {items.length > 0 && (
         <table className="mt-3 w-full text-sm">
-          <thead><tr className="text-left text-xs text-gray-500"><th className="py-1 pr-2">Type</th><th className="pr-2">What</th><th className="pr-2">Vendor</th><th className="pr-2 text-right">Est. cost</th><th className="pr-2">PO</th><th /></tr></thead>
+          <thead><tr className="text-left text-xs text-gray-500"><th className="py-1 pr-2">Type</th><th className="pr-2">Vendor</th><th className="pr-2">Description</th><th className="pr-2 text-right">Est. cost</th><th className="pr-2">PO</th><th /></tr></thead>
           <tbody>{items.map((l) => {
             const po = l.purchaseOrderId ? pos.find((p) => p.id === l.purchaseOrderId) : null;
             return (
               <tr key={l.id} className="border-t align-top">
                 <td className="py-1.5 pr-2 whitespace-nowrap text-gray-600">{catLabel(l.category)}</td>
-                <td className="py-1.5 pr-2">{l.description}</td>
                 <td className="py-1.5 pr-2 text-gray-700">{l.vendor || ""}</td>
+                <td className="py-1.5 pr-2">{l.description}</td>
                 <td className="py-1.5 pr-2 text-right">{usd(l.estimatedCost)}</td>
                 <td className="py-1.5 pr-2 whitespace-nowrap">{po ? <><a href={`#po-${po.id}`} className="font-semibold text-brand-700 hover:underline">{po.poNumber}</a> {pill(PO_STATUS, po.status)}</> : pill(LINE_STATUS, l.status)}</td>
                 <td className="py-1.5 whitespace-nowrap text-right">
@@ -174,10 +174,10 @@ export function JobPurchaseOrders({ jobId }: { jobId: string }) {
       {items.length === 0 && live.length === 0 && !li && !f && <p className="mt-3 text-sm text-gray-400">Nothing to buy for this job yet.</p>}
 
       {li && (
-        <div className="mt-3 grid grid-cols-2 gap-3 rounded-md border border-gray-200 bg-gray-50 p-3 md:grid-cols-[160px_1fr_200px_130px]">
+        <div className="mt-3 grid grid-cols-2 gap-3 rounded-md border border-gray-200 bg-gray-50 p-3 md:grid-cols-[160px_200px_1fr_130px]">
           <label className="block"><span className={lab}>Type</span><select aria-label="Line type" value={li.category} onChange={(e) => setLi({ ...li, category: e.target.value })} className={`mt-1 ${inp}`}>{LINE_CATS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
-          <label className="block"><span className={lab}>What</span><input aria-label="What is being bought" value={li.description} onChange={(e) => setLi({ ...li, description: e.target.value })} className={`mt-1 ${inp}`} placeholder="Window patching, foil stamping, UV coating..." /></label>
           <label className="block"><span className={lab}>Vendor</span><input aria-label="Line vendor" list="po-vendors" value={li.vendor} onChange={(e) => setLi({ ...li, vendor: e.target.value })} className={`mt-1 ${inp}`} /></label>
+          <label className="block"><span className={lab}>Description</span><input aria-label="What is being bought" value={li.description} onChange={(e) => setLi({ ...li, description: e.target.value })} className={`mt-1 ${inp}`} placeholder="Window patching, foil stamping, UV coating..." /></label>
           <label className="block"><span className={lab}>Est. cost</span><input aria-label="Estimated cost" value={li.estimatedCost} onChange={(e) => setLi({ ...li, estimatedCost: e.target.value })} className={`mt-1 ${inp}`} inputMode="decimal" placeholder="$0.00" /></label>
           <div className="col-span-2 flex justify-end gap-2 md:col-span-4">
             <button type="button" onClick={() => setLi(null)} className="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-700">Cancel</button>

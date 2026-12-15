@@ -21,7 +21,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!(await repCanJob(prisma, session, id))) return notYours();
   const b = await request.json().catch(() => ({}));
   const approved = !!b.approved;
-  if (!approved && job.routeStatus && job.routeStatus !== "PRE") return NextResponse.json({ error: "This job has gone to production. Ask Darrin before un-approving the proof." }, { status: 400 });
+  if (!approved && job.routeStatus && job.routeStatus !== "PRE" && !(job.routeStatus === "DIG" && job.status === "CUSTOMER_APPROVAL")) return NextResponse.json({ error: "This job has gone to production. Ask Darrin before un-approving the proof." }, { status: 400 });
   const data: any = approved
     ? { proofApprovedAt: job.proofApprovedAt || new Date(), proofApprovedBy: session.name }
     : { proofApprovedAt: null, proofApprovedBy: null };
