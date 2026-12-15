@@ -16,8 +16,8 @@ import { sendEmail } from "@/lib/email/graph-client";
  */
 export const maxDuration = 30;
 
-// Benjy, Albert and Simon. JOB_APPLY_NOTIFY (comma separated) replaces the list without a code change.
-const NOTIFY = (process.env.JOB_APPLY_NOTIFY || "bwaxman@cndprinting.com,awaxman@cndprinting.com,sjacoby@cndprinting.com")
+// Benjy, Albert, Simon and Nitay (Benjy 12/14/26: "add Nitay too"). JOB_APPLY_NOTIFY (comma separated) replaces the list without a code change.
+const NOTIFY = (process.env.JOB_APPLY_NOTIFY || "bwaxman@cndprinting.com,awaxman@cndprinting.com,sjacoby@cndprinting.com,nlaor@cndprinting.com")
   .split(",").map((e) => e.trim().toLowerCase()).filter((e) => /@cndprinting\.com$/.test(e));
 
 const tooMany = throttle(4);
