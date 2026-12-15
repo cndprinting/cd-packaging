@@ -29,10 +29,7 @@ export function SendToProduction({ jobId }: { jobId: string }) {
 
   if (status === undefined) return null;
   const inPrepress = !status || status === "PRE";
-  // Digital jobs start in DIG (Carrie 12/15/26): nothing to send, but the CSR still ticks the proof.
-  const digital = status === "DIG" && !sent;
-  if (digital && !tick.can) return null;
-  if (!inPrepress && !sent && !digital) return null; // already with production: nothing to do here
+  if (!inPrepress && !sent) return null; // already with production: nothing to do here
   if (!canStatus && !tick.can && !sent) return null;
 
   const setProof = async (approved: boolean) => {
@@ -63,8 +60,8 @@ export function SendToProduction({ jobId }: { jobId: string }) {
         <div className="flex items-start gap-2">
           <Factory className="mt-0.5 h-5 w-5 text-sky-600" />
           <div>
-            <div className="font-semibold text-sky-900">{sent ? `Sent to ${LABEL[sent]}. Darrin and Mike were notified.` : digital ? "Digital job" : "Ready for production?"}</div>
-            {!sent && <div className="text-xs text-gray-500">{digital ? (proofOk ? "Proof approved. Already in Digital, nothing to send." : "Already in Digital. Tick Proof approved once the customer signs off.") : proofOk ? "Proof approved. Send it to Komori or Digital; Darrin picks the press." : "Work the proof with Mike and the customer, then tick Proof approved."}</div>}
+            <div className="font-semibold text-sky-900">{sent ? `Sent to ${LABEL[sent]}. Darrin and Mike were notified.` : "Ready for production?"}</div>
+            {!sent && <div className="text-xs text-gray-500">{proofOk ? "Proof approved. Send it to Komori or Digital; Darrin picks the press." : "Work the proof with Mike and the customer, then tick Proof approved."}</div>}
           </div>
         </div>
         {!sent && (
@@ -73,7 +70,7 @@ export function SendToProduction({ jobId }: { jobId: string }) {
             <span><b>Proof approved</b>{tick.at && <span className="block text-[11px] font-normal text-emerald-800">{tick.by || ""}, {new Date(tick.at).toLocaleDateString("en-US")}</span>}</span>
           </label>
         )}
-        {!sent && !digital && (
+        {!sent && (
           <div className="flex gap-2">
             {["KOM", "DIG"].map((k) => (
               <Button key={k} size="sm" disabled={busy || !proofOk || !canStatus} onClick={() => send(k)}>{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : `Send to ${LABEL[k]}`}</Button>

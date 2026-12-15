@@ -55,19 +55,19 @@ const rem = (i: { total: number; paidAmount: number | null }) => Math.max(0, rou
 export type PaymentState = {
   terms: string | null; termsLabel: string; live: boolean;
   invoices: { id: string; invoiceNumber: string; status: string; total: number; depositAmount: number; depositPaid: boolean; paidAmount: number; remaining: number; kind: string }[];
-  depositRequired: boolean; depositPaid: boolean; proofApproved: boolean;
+  depositRequired: boolean; depositPaid: boolean; proofApproved: boolean; proofNeeded: boolean;
   cleared: boolean; waitingOn: string[]; override: string | null;
 };
 
 export async function paymentState(prisma: any, jobId: string): Promise<PaymentState | null> {
-  const job = await prisma.job.findUnique({ where: { id: jobId }, select: { id: true, paymentTerms: true, createdAt: true, pressOverride: true, hardProof: true, proofApprovedAt: true, order: { select: { company: { select: { hardProofDefault: true } } } } } as any }) as any;
+  const job = await prisma.job.findUnique({ where: { id: jobId }, select: { id: true, jobNumber: true, routeStatus: true, pressAssignment: true, paymentTerms: true, createdAt: true, pressOverride: true, hardProof: true, proofApprovedAt: true, order: { select: { company: { select: { hardProofDefault: true } } } } } as any }) as any;
   if (!job) return null;
   const invs = await prisma.invoice.findMany({ where: { jobId, status: { not: "cancelled" } }, orderBy: { createdAt: "asc" } });
   const approvedProofs = await prisma.proof.findMany({ where: { jobId, status: "APPROVED" }, select: { kind: true } });
   const live = new Date(job.createdAt) >= JOBS_LIVE_SINCE;
   // Live jobs need the FINAL proof: the hard proof, or the PDF when the job is PDF-only (Mike 11/19).
-  const { proofsDone } = await import("@/lib/proofs");
-  const proofApproved = live ? proofsDone(job, approvedProofs) : (approvedProofs.length > 0 || !!job.proofApprovedAt);
+  const { proofsDone, isDigitalJob } = await import("@/lib/proofs");
+  const proofApproved = live ? proofsDone(job, approvedProofs) : (approvedProofs.length > 0 || !!job.proofApprovedAt || isDigitalJob(job));
   const terms = job.paymentTerms || (live ? DEFAULT_TERMS : null);
   const depositRequired = live && (terms === "deposit50" || terms === "prepaid");
   const real = invs.filter((i: any) => i.status !== "draft");
@@ -80,7 +80,7 @@ export async function paymentState(prisma: any, jobId: string): Promise<PaymentS
   return {
     terms, termsLabel: terms ? TERMS[terms] || terms : "Not set", live,
     invoices: invs.map((i: any) => ({ id: i.id, invoiceNumber: i.invoiceNumber, status: i.status, total: i.total, depositAmount: i.depositAmount, depositPaid: i.depositPaid, paidAmount: i.paidAmount || 0, remaining: rem(i), kind: i.kind })),
-    depositRequired, depositPaid, proofApproved, cleared: waitingOn.length === 0 || !!job.pressOverride,
+    depositRequired, depositPaid, proofApproved, proofNeeded: !isDigitalJob(job), cleared: waitingOn.length === 0 || !!job.pressOverride,
     waitingOn, override: job.pressOverride || null,
   };
 }
@@ -111,7 +111,7 @@ export async function notifyIfCleared(prisma: any, jobId: string) {
     // QA- jobs are test runs: record the notice, email no one.
     if (to.length && !String(job.jobNumber).startsWith("QA-")) {
       const { sendEmail } = await import("@/lib/email/graph-client");
-      await sendEmail({ from: AR_FROM, to, subject: tSubj(job, `Cleared for press: ${job.jobNumber} (${job.order?.company?.name || ""})`), body: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;"><p><b>${job.order?.company?.name || ""}</b> job ${job.jobNumber}, ${job.name}, is cleared for press: the proof is approved${st.depositRequired ? " and the deposit is paid" : ""}.</p><p>Quantity ${job.quantity?.toLocaleString() || "-"}${job.dueDate ? `, due ${new Date(job.dueDate).toLocaleDateString("en-US", { timeZone: "UTC" })}` : ""}.</p><p><a href="https://packaging.cndprinting.com/dashboard/jobs/${job.id}">Open the job</a> to schedule it.</p></div>` });
+      await sendEmail({ from: AR_FROM, to, subject: tSubj(job, `Cleared for press: ${job.jobNumber} (${job.order?.company?.name || ""})`), body: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;"><p><b>${job.order?.company?.name || ""}</b> job ${job.jobNumber}, ${job.name}, is cleared for press: ${[st.proofNeeded ? "the proof is approved" : "", st.depositRequired ? "the deposit is paid" : ""].filter(Boolean).join(" and ") || "nothing is holding it"}.</p><p>Quantity ${job.quantity?.toLocaleString() || "-"}${job.dueDate ? `, due ${new Date(job.dueDate).toLocaleDateString("en-US", { timeZone: "UTC" })}` : ""}.</p><p><a href="https://packaging.cndprinting.com/dashboard/jobs/${job.id}">Open the job</a> to schedule it.</p></div>` });
     }
   } catch (e) { console.error("cleared email failed", e); }
   return true;

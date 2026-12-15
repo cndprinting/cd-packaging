@@ -71,11 +71,13 @@ export function hardStep(job: any, pdf: any | null, hard: any | null): "decide" 
   if (hp === "internal" && hard.status !== "APPROVED") return "review";
   return null;
 }
+/** Digital jobs need no proof tick (Carrie 12/15/26: "an added, unneeded step"). */
+export const isDigitalJob = (job: any): boolean => /-D$/i.test(String(job?.jobNumber || "")) || job?.routeStatus === "DIG" || job?.pressAssignment === "DIG";
 /** Is the proofing done (the press gate's proof half)? */
 export function proofsDone(job: any, approved: { kind?: string | null }[]): boolean {
   // 12/4/26: pre-press is the CSR's now. The CSR's "Proof approved" tick on the ticket is
   // the gate; the old proof records still count for the few jobs proofed the old way.
-  if (job?.proofApprovedAt) return true;
+  if (job?.proofApprovedAt || isDigitalJob(job)) return true;
   if (approved.some((p) => p.kind === "hard")) return true;
   return approved.length > 0 && hardMode(job) === "none";
 }

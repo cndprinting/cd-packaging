@@ -9,7 +9,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 
 type State = {
-  terms: string | null; termsLabel: string; live: boolean; depositRequired: boolean; depositPaid: boolean; proofApproved: boolean;
+  terms: string | null; termsLabel: string; live: boolean; depositRequired: boolean; depositPaid: boolean; proofApproved: boolean; proofNeeded?: boolean;
   cleared: boolean; waitingOn: string[]; override: string | null; canOverride: boolean; terms_options: Record<string, string>;
   invoices: { id: string; invoiceNumber: string; status: string; total: number; depositAmount: number; depositPaid: boolean; paidAmount: number; remaining: number; kind: string }[];
 };
@@ -37,7 +37,7 @@ export function JobPaymentPanel({ jobId }: { jobId: string }) {
           {s.cleared ? <CheckCircle2 className="mt-0.5 h-5 w-5 text-emerald-600" /> : <Lock className="mt-0.5 h-5 w-5 text-amber-600" />}
           <div>
             <div className={`font-semibold ${s.cleared ? "text-emerald-800" : "text-amber-800"}`}>{s.cleared ? (s.override ? "Released to press by override" : "Cleared for press") : `Not cleared for press: waiting on ${s.waitingOn.join(" and ")}`}</div>
-            <div className="text-xs text-gray-500">Proof {s.proofApproved ? "approved" : "not approved yet"} · {s.depositRequired ? (s.depositPaid ? "deposit paid" : "deposit not paid") : "no deposit required"}{!s.live ? " · test job, deposit not checked" : ""}</div>
+            <div className="text-xs text-gray-500">{s.proofNeeded === false ? "Digital job, no proof step" : `Proof ${s.proofApproved ? "approved" : "not approved yet"}`} · {s.depositRequired ? (s.depositPaid ? "deposit paid" : "deposit not paid") : "no deposit required"}{!s.live ? " · test job, deposit not checked" : ""}</div>
             {s.override && <div className="mt-1 text-xs text-gray-600">{s.override}</div>}
           </div>
         </div>

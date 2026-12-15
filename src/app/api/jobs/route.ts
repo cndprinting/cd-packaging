@@ -3,7 +3,7 @@ import { nextJobNumber } from "@/lib/job-number";
 import { repScope, jobWhere } from "@/lib/rep-scope";
 import { getSession } from "@/lib/session";
 import { DEFAULT_TERMS, JOBS_LIVE_SINCE, TERMS, TERMS_SET_ROLES, draftDepositInvoice, setCustomerTerms, tellAccounting } from "@/lib/press-gate";
-import { proofsDone } from "@/lib/proofs";
+import { isDigitalJob, proofsDone } from "@/lib/proofs";
 import { ROUTE_PRESSES, ROUTE_ROLES, ROUTE_STATUSES, STATUS_ROLES, finishingTags } from "@/lib/routing";
 import { isLiveUser, isTestJob, isTester, tSubj } from "@/lib/test-mode";
 import { IS_FM_HISTORY, NOT_FM_HISTORY, isFmHistory } from "@/lib/fm-history";
@@ -104,7 +104,7 @@ export async function GET(req: NextRequest) {
         const dieOnHand = j.dieNumber && !/new/i.test(String(j.dieNumber));
         board = {
           // 12/4/26 (Carrie): Art in, Preflight, PDF proof and Hard proof became one column.
-          proof: approved.has(j.id) ? "y" : "n",
+          proof: isDigitalJob(j) ? "d" : approved.has(j.id) ? "y" : "n", // digital has no proof step (Carrie 12/15/26)
           paper: j.paperSource === "on_hand" && flagStep(j.id, "paper") !== "y" ? "y" : flagStep(j.id, "paper"),
           die: j.productType === "COMMERCIAL_PRINT" && flagStep(j.id, "cutting_die") === "d" ? "d" : dieOnHand ? "y" : flagStep(j.id, "cutting_die"),
           deposit: !press ? null : !["deposit50", "prepaid"].includes(j.paymentTerms || DEFAULT_TERMS) ? "d" : press.waitingOn.some((w) => w === "deposit" || w === "payment") ? "n" : "y",
@@ -287,7 +287,7 @@ export async function POST(request: NextRequest) {
         id: job.id, jobNumber: job.jobNumber, orderId: job.orderId, orderNumber: order.orderNumber, name: job.name, description: job.description,
         companyId, companyName: job.order.company.name, status: job.status, priority: job.priority, quantity: job.quantity,
         dueDate: job.dueDate?.toISOString().split("T")[0] || "", isLate: false, isBlocked: false, paymentTerms: terms,
-        press: { cleared: false, waitingOn: ["proof", ...(terms === "deposit50" || terms === "prepaid" ? [terms === "prepaid" ? "payment" : "deposit"] : [])] },
+        press: { cleared: isDigitalJob(job) && terms !== "deposit50" && terms !== "prepaid", waitingOn: [...(isDigitalJob(job) ? [] : ["proof"]), ...(terms === "deposit50" || terms === "prepaid" ? [terms === "prepaid" ? "payment" : "deposit"] : [])] },
       },
       depositInvoice,
     });
