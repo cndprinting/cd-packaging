@@ -14,7 +14,7 @@ import { CARRIERS, SHIP_KINDS, trackingUrl } from "@/lib/shipping";
 import { SHIP_GROUPS, shipGroupOf } from "@/lib/ship-groups";
 import { shipToWarning } from "@/lib/ship-to-check";
 
-type Item = { description: string; quantity: number; boxes?: string | null };
+type Item = { description: string; quantity: number; boxes?: string | null; pallet?: number | null };
 type Tally = { ordered: number; shipped: number; remaining: number; shipments: number } | null;
 type Shipment = {
   id: string; shipmentNumber: string; status: string; companyId: string | null; customerName: string | null;
@@ -53,7 +53,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 const money = (n: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(n);
 
 const KIND_LABEL: Record<string, string> = Object.fromEntries(SHIP_KINDS);
-const blank = { kind: "job", leadId: "", prototypeId: "", proofId: "", companyId: "", customerName: "", jobId: "", jobNumber: "", poNumber: "", invoiceId: "", contactName: "", contactEmail: "", shipTo: "", ticketShipTo: "", targetShipDate: "", carrier: "FedEx", trackingNumber: "", estimatedDelivery: "", cartons: "", pallets: "", weight: "", freightCost: "", isPartial: false, partialSetByHand: false, cod: false, shipGroup: "", notes: "", autoNotes: "", fmNote: "", items: [{ description: "", quantity: "", boxes: "" }] as { description: string; quantity: string; boxes: string }[] };
+const blank = { kind: "job", leadId: "", prototypeId: "", proofId: "", companyId: "", customerName: "", jobId: "", jobNumber: "", poNumber: "", invoiceId: "", contactName: "", contactEmail: "", shipTo: "", ticketShipTo: "", targetShipDate: "", carrier: "FedEx", trackingNumber: "", estimatedDelivery: "", cartons: "", pallets: "", weight: "", freightCost: "", isPartial: false, partialSetByHand: false, cod: false, shipGroup: "", notes: "", autoNotes: "", fmNote: "", items: [{ description: "", quantity: "", boxes: "", pallet: "" }] as { description: string; quantity: string; boxes: string; pallet: string }[] };
 const GROUP_ORDER: string[] = SHIP_GROUPS.map((g) => g.key);
 const GROUP_STYLE: Record<string, string> = { priority: "bg-red-50 text-red-800 border-red-200", cod: "bg-blue-50 text-blue-800 border-blue-200", hold: "bg-amber-50 text-amber-900 border-amber-200", pending: "bg-gray-50 text-gray-700 border-gray-200" };
 const RELEASE_ROLES =["OWNER", "GM", "ADMIN", "ACCOUNTING"];
@@ -117,10 +117,10 @@ export default function ShippingPage() {
     await load(); return true;
   };
 
-  const startNew = (r?: Ready) => { setEditId(null); setForm({ ...blank, ...(r && r.kind === "prototype" ? { kind: "prototype", prototypeId: r.prototypeId || "", leadId: r.leadId || "", companyId: r.companyId || "", customerName: r.customerName || "", shipTo: r.shipTo || "", contactName: r.contactName || "", contactEmail: r.contactEmail || "", items: [{ description: r.itemText || "Prototype", quantity: String(r.quantity || 1), boxes: "" }] } : r ? { kind: r.kind || "job", proofId: r.proofId || "", jobId: r.id, jobNumber: r.jobNumber, poNumber: r.poNumber || "", invoiceId: r.invoiceId || "", companyId: r.companyId || "", customerName: r.customerName || "", shipTo: r.shipTo || "", ticketShipTo: (r.kind || "job") === "job" ? r.shipTo || "" : "", notes: r.instructions || "", autoNotes: r.instructions || "", fmNote: r.fmInstructions || "", contactName: r.contactName || "", contactEmail: r.contactEmail || "", items: [{ description: r.itemText || r.name || "", quantity: String(r.tally?.remaining ?? r.quantity ?? ""), boxes: "" }] } : {}) }); };
+  const startNew = (r?: Ready) => { setEditId(null); setForm({ ...blank, ...(r && r.kind === "prototype" ? { kind: "prototype", prototypeId: r.prototypeId || "", leadId: r.leadId || "", companyId: r.companyId || "", customerName: r.customerName || "", shipTo: r.shipTo || "", contactName: r.contactName || "", contactEmail: r.contactEmail || "", items: [{ description: r.itemText || "Prototype", quantity: String(r.quantity || 1), boxes: "", pallet: "" }] } : r ? { kind: r.kind || "job", proofId: r.proofId || "", jobId: r.id, jobNumber: r.jobNumber, poNumber: r.poNumber || "", invoiceId: r.invoiceId || "", companyId: r.companyId || "", customerName: r.customerName || "", shipTo: r.shipTo || "", ticketShipTo: (r.kind || "job") === "job" ? r.shipTo || "" : "", notes: r.instructions || "", autoNotes: r.instructions || "", fmNote: r.fmInstructions || "", contactName: r.contactName || "", contactEmail: r.contactEmail || "", items: [{ description: r.itemText || r.name || "", quantity: String(r.tally?.remaining ?? r.quantity ?? ""), boxes: "", pallet: "" }] } : {}) }); };
   const startEdit = (s: Shipment) => {
     setEditId(s.id);
-    setForm({ ...blank, kind: s.kind || "job", leadId: s.leadId || "", prototypeId: s.prototypeId || "", proofId: s.proofId || "", companyId: s.companyId || "", customerName: s.customerName || "", jobId: s.jobId || "", jobNumber: s.jobNumber || "", poNumber: s.poNumber || "", invoiceId: s.invoiceId || "", contactName: s.contactName || "", contactEmail: s.contactEmail || "", shipTo: s.shipTo || "", ticketShipTo: s.ticketShipTo || "", targetShipDate: d10(s.targetShipDate), carrier: s.carrier || "FedEx", trackingNumber: s.trackingNumber || "", estimatedDelivery: d10(s.estimatedDelivery), cartons: s.cartons?.toString() || "", pallets: s.pallets?.toString() || "", weight: s.weight?.toString() || "", freightCost: s.freightCost?.toString() || "", isPartial: s.isPartial, cod: s.cod, shipGroup: s.shipGroup || "", notes: s.notes || "", items: s.items.length ? s.items.map((i) => ({ description: i.description, quantity: String(i.quantity), boxes: i.boxes || "" })) : [{ description: "", quantity: "", boxes: "" }] });
+    setForm({ ...blank, kind: s.kind || "job", leadId: s.leadId || "", prototypeId: s.prototypeId || "", proofId: s.proofId || "", companyId: s.companyId || "", customerName: s.customerName || "", jobId: s.jobId || "", jobNumber: s.jobNumber || "", poNumber: s.poNumber || "", invoiceId: s.invoiceId || "", contactName: s.contactName || "", contactEmail: s.contactEmail || "", shipTo: s.shipTo || "", ticketShipTo: s.ticketShipTo || "", targetShipDate: d10(s.targetShipDate), carrier: s.carrier || "FedEx", trackingNumber: s.trackingNumber || "", estimatedDelivery: d10(s.estimatedDelivery), cartons: s.cartons?.toString() || "", pallets: s.pallets?.toString() || "", weight: s.weight?.toString() || "", freightCost: s.freightCost?.toString() || "", isPartial: s.isPartial, cod: s.cod, shipGroup: s.shipGroup || "", notes: s.notes || "", items: s.items.length ? s.items.map((i) => ({ description: i.description, quantity: String(i.quantity), boxes: i.boxes || "", pallet: i.pallet ? String(i.pallet) : "" })) : [{ description: "", quantity: "", boxes: "", pallet: "" }] });
   };
 
   const openNotify = async (s: Shipment, kind: "shipdate" | "tracking") => {
@@ -252,7 +252,7 @@ export default function ShippingPage() {
                             </div>
                             <div>
                               <div className="text-xs font-medium uppercase text-gray-500">In this shipment</div>
-                              {s.items.length ? <ul className="list-disc pl-4">{s.items.map((i, k) => <li key={k}>{i.quantity.toLocaleString()} x {i.description}{i.boxes ? ` (${i.boxes})` : ""}</li>)}</ul> : <div className="text-gray-400">-</div>}
+                              {s.items.length ? <ul className="list-disc pl-4">{s.items.map((i, k) => <li key={k}>{i.quantity.toLocaleString()} x {i.description}{i.boxes ? ` (${i.boxes})` : ""}{i.pallet ? <span className="ml-1 text-gray-500">pallet {i.pallet}</span> : null}</li>)}</ul> : <div className="text-gray-400">-</div>}
                               {s.notes && <div className="mt-1 text-xs text-gray-600">{s.notes}</div>}
                               {s.notifyLog && <pre className="mt-2 whitespace-pre-wrap font-sans text-[11px] text-gray-500">{s.notifyLog}</pre>}
                             </div>
@@ -345,7 +345,7 @@ function ShipmentForm({ form, setForm, editId, onClose, onSaved, onError }: { fo
       poNumber: j.poNumber || form.poNumber || "", invoiceId: form.invoiceId || j.invoiceId || "", contactName: form.contactName || j.contactName || "", contactEmail: form.contactEmail || j.contactEmail || "",
       // Instructions belong to the job: picking another job replaces the last job's, but keeps what was typed by hand.
       shipTo: j.shipTo || form.shipTo || "", ticketShipTo: form.kind === "job" ? j.shipTo || "" : "", notes: !form.notes.trim() || form.notes === form.autoNotes ? j.instructions || "" : form.notes, autoNotes: j.instructions || "", fmNote: j.fmInstructions || "",
-      items: form.items.some((i) => i.description.trim()) ? form.items : [{ description: j.name || "", quantity: String(j.tally?.remaining ?? j.quantity ?? ""), boxes: "" }] } as typeof blank);
+      items: form.items.some((i) => i.description.trim()) ? form.items : [{ description: j.name || "", quantity: String(j.tally?.remaining ?? j.quantity ?? ""), boxes: "", pallet: "" }] } as typeof blank);
   };
   const JobHits = () => jobHits.length ? (
     <div className="mt-1 max-h-48 overflow-auto rounded-md border border-gray-200 bg-white shadow-sm">{jobHits.map((j) => (
@@ -357,7 +357,7 @@ function ShipmentForm({ form, setForm, editId, onClose, onSaved, onError }: { fo
   const save = async () => {
     if (!form.companyId && !form.leadId && !form.prototypeId) { onError("Pick the customer first"); return; }
     setBusy(true);
-    const body = { ...form, items: form.items.filter((i) => i.description.trim()).map((i) => ({ description: i.description, quantity: Number(String(i.quantity).replace(/,/g, "")) || 0, boxes: i.boxes || null })) };
+    const body = { ...form, items: form.items.filter((i) => i.description.trim()).map((i) => ({ description: i.description, quantity: Number(String(i.quantity).replace(/,/g, "")) || 0, boxes: i.boxes || null, pallet: Number(i.pallet) || null })) };
     const r = editId ? await fetch(`/api/shipments/${editId}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) : await fetch("/api/shipments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const d = await r.json(); setBusy(false);
     if (!r.ok) { onError(d.error || "Could not save"); return; }
@@ -424,14 +424,17 @@ function ShipmentForm({ form, setForm, editId, onClose, onSaved, onError }: { fo
             </div>
             <div>
               <div className="text-gray-600">In this shipment</div>
+              <div className="mt-1 flex gap-2 text-[11px] text-gray-400"><span className="w-24 shrink-0">Qty</span><span className="flex-1">Description</span><span className="w-48 shrink-0">Boxes</span>{isJob && <span className="w-20 shrink-0">Pallet #</span>}</div>
               {form.items.map((it, k) => (
                 <div key={k} className="mt-1 flex gap-2">
                   <Input value={it.quantity} onChange={(e) => { const items = [...form.items]; items[k] = { ...it, quantity: e.target.value }; set("items", items); }} placeholder="Qty" className="w-24" inputMode="numeric" />
                   <Input value={it.description} onChange={(e) => { const items = [...form.items]; items[k] = { ...it, description: e.target.value }; set("items", items); }} placeholder="Description" />
                   <Input value={it.boxes} onChange={(e) => { const items = [...form.items]; items[k] = { ...it, boxes: e.target.value }; set("items", items); }} placeholder="Boxes, e.g. 8 bxs @ 250" className="w-48" />
+                  {isJob && <Input value={it.pallet} onChange={(e) => { const items = [...form.items]; items[k] = { ...it, pallet: e.target.value.replace(/\D/g, "") }; set("items", items); }} placeholder="Pallet #" aria-label="Pallet number" className="w-20" inputMode="numeric" />}
                 </div>
               ))}
-              <button type="button" onClick={() => set("items", [...form.items, { description: "", quantity: "", boxes: "" }])} className="mt-1 text-xs text-brand-600 hover:underline">+ Add line</button>
+              <button type="button" onClick={() => set("items", [...form.items, { description: "", quantity: "", boxes: "", pallet: "" }])} className="mt-1 text-xs text-brand-600 hover:underline">+ Add line</button>
+              {isJob && <div className="mt-1 text-[11px] text-gray-400">Pallet # is optional. Put a pallet number on each line and Packing slip prints one slip per pallet. Fill in Pallets above for the &quot;of 6&quot;.</div>}
             </div>
             <label className="block"><span className="text-gray-600">Special shipping instructions <span className="text-gray-400">(print on the packing slip)</span></span><textarea value={form.notes} onChange={(e) => set("notes", e.target.value)} rows={3} className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm" placeholder="e.g. Must deliver COC with each version. Deliver before 3:00." /></label>
             {form.fmNote && form.notes.trim() !== form.fmNote.trim() && (

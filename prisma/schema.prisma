@@ -1138,6 +1138,7 @@ model ShipmentItem {
   description String
   quantity    Int
   boxes       String?  // "8 bxs @ 250", prints on the packing slip
+  pallet      Int?     // pallet number: packing slip prints one slip per pallet (Shayla 12/15/26)
   createdAt   DateTime @default(now())
 }
 

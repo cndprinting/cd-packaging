@@ -6,6 +6,7 @@ import { JOBS_LIVE_SINCE as LIVE } from "@/lib/press-gate";
 import { hardMode } from "@/lib/proofs";
 import { cocNumber, needsCoc } from "@/lib/coc";
 import { isShipGroup } from "@/lib/ship-groups";
+import { linesQty } from "@/lib/ship-qty";
 
 // Shipping queue (rebuilt 11/17/26). Every shipment is tied to a Customers
 // record, and to the job and invoice when there is one.
@@ -175,7 +176,7 @@ export async function POST(request: NextRequest) {
       // Set for you when the quantity is short, unless the person ticked or unticked it (Shayla 12/4/26).
       isPartial: isJob && (b.partialSetByHand ? !!b.isPartial : (!!b.isPartial || (await isShort(prisma, jobId, b.items)))), cod: isJob && !!b.cod, shipGroup: isShipGroup(b.shipGroup) ? b.shipGroup : null, notes: b.notes || null, status: "PREPARING", createdBy: session.name,
       freightCost: num(b.freightCost),
-      items: Array.isArray(b.items) && b.items.length ? { create: b.items.filter((i: any) => i?.description).map((i: any) => ({ description: String(i.description).slice(0, 200), quantity: Number(i.quantity) || 0, boxes: i.boxes ? String(i.boxes).slice(0, 80) : null })) } : undefined,
+      items: Array.isArray(b.items) && b.items.length ? { create: b.items.filter((i: any) => i?.description).map((i: any) => ({ description: String(i.description).slice(0, 200), quantity: Number(i.quantity) || 0, boxes: i.boxes ? String(i.boxes).slice(0, 80) : null, pallet: Number.isInteger(Number(i.pallet)) && Number(i.pallet) > 0 && Number(i.pallet) < 1000 ? Number(i.pallet) : null })) } : undefined,
     },
     include: { items: true },
   });
@@ -213,7 +214,7 @@ function fromTicket(j: any) {
 /** True when this shipment is less than what's left on the job (a partial). */
 async function isShort(prisma: any, jobId: string | null, items: any) {
   if (!jobId || !Array.isArray(items)) return false;
-  const qty = items.reduce((t: number, i: any) => t + (Number(i?.quantity) || 0), 0);
+  const qty = linesQty(items.filter(Boolean));
   if (!qty) return false;
   const left = (await jobTallies(prisma, [jobId])).get(jobId)?.remaining;
   return left !== undefined && qty < left;

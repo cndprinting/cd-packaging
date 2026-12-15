@@ -4,6 +4,7 @@ import { getSession } from "@/lib/session";
 import { shipmentEmail, type NotifyKind } from "@/lib/shipping";
 import { deliveryLabel, jobTallies, onShipmentOut, syncFreight } from "@/lib/shipping-server";
 import { isShipGroup } from "@/lib/ship-groups";
+import { linesQty } from "@/lib/ship-qty";
 
 const RELEASE_ROLES = ["OWNER", "GM", "ADMIN", "ACCOUNTING"];
 const esc = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -84,12 +85,12 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   if (bad.length) return NextResponse.json({ error: `Not a number: ${bad.map((k) => ({ freightCost: "shipping cost", weight: "weight", cartons: "cartons", pallets: "pallets" } as Record<string, string>)[k] || k).join(", ")}` }, { status: 400 });
   if (Array.isArray(b.items)) {
     await prisma.shipmentItem.deleteMany({ where: { shipmentId: s.id } });
-    const rows = b.items.filter((i: any) => i?.description).map((i: any) => ({ shipmentId: s.id, description: String(i.description).slice(0, 200), quantity: Number(i.quantity) || 0, boxes: i.boxes ? String(i.boxes).slice(0, 80) : null }));
+    const rows = b.items.filter((i: any) => i?.description).map((i: any) => ({ shipmentId: s.id, description: String(i.description).slice(0, 200), quantity: Number(i.quantity) || 0, boxes: i.boxes ? String(i.boxes).slice(0, 80) : null, pallet: Number.isInteger(Number(i.pallet)) && Number(i.pallet) > 0 && Number(i.pallet) < 1000 ? Number(i.pallet) : null }));
     if (rows.length) await prisma.shipmentItem.createMany({ data: rows });
     // Less than what's left on the job is a partial (Shayla 11/18).
     const jid = (s as any).kind === "job" ? s.jobId : null;
     if (jid && !("isPartial" in b && b.isPartial)) {
-      const qty = rows.reduce((t: number, r: any) => t + r.quantity, 0);
+      const qty = linesQty(rows);
       const tl = (await jobTallies(prisma, [jid])).get(jid);
       // The tally already counts the new lines, so anything still left means this one is a partial.
       if (tl && qty) data.isPartial = tl.remaining > 0;
@@ -203,7 +204,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 async function notifyBilling(prisma: any, s: any, session: any) {
   await prisma.shipment.update({ where: { id: s.id }, data: { billingNotifiedAt: new Date() } });
   if (/^QA-/i.test(s.jobNumber || "")) return; // test jobs
-  const qty = (s.items || []).reduce((t: number, i: any) => t + (Number(i.quantity) || 0), 0);
+  const qty = linesQty(s.items);
   const tl = s.jobId ? (await jobTallies(prisma, [s.jobId])).get(s.jobId) : null;
   const inv = s.invoiceId ? await prisma.invoice.findUnique({ where: { id: s.invoiceId }, select: { invoiceNumber: true, total: true, paidAmount: true, status: true } }) : null;
   const money = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
