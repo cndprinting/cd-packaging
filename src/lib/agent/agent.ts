@@ -1,6 +1,6 @@
 import { randomBytes } from "crypto";
 import { acceptLine } from "@/lib/quote-accept";
-import { textToHtml } from "@/lib/agent/decline";
+import { textToHtml, declineDraft } from "@/lib/agent/decline";
 import { flexToNitay, isFlexLead, isFlexFamily, flexLeadTime } from "@/lib/agent/flex-review";
 import { leadUploads, uploadsHtml } from "@/lib/agent/lead-files";
 import { sendEmail } from "@/lib/email/graph-client";
@@ -331,18 +331,11 @@ export async function kickoffAgent(prisma: any, lead: any, opts: { toMary?: bool
 // ── Declines wait for an owner (Benjy 12/10/26, Securance) ─────────────────
 // Mary ruled the whole job out. Nothing goes to the customer: the draft waits on
 // the lead until Benjy, Albert or Nitay approves it (link, or reply "approved").
-export async function holdDecline(prisma: any, lead: any, reason: string, maryNote: string): Promise<void> {
+export async function holdDecline(prisma: any, lead: any, reason: string, maryNote: string, customerText = ""): Promise<void> {
   if (lead.agentStatus === "decline_pending") return; // already asked
   const token = lead.agentToken || newToken();
   const why = (reason || "").trim().replace(/[.\s]+$/, "");
-  const draft = `Hi ${firstName(lead.contactName)},
-
-Thank you for your patience while our production team took a close look. Unfortunately, we are not able to make this project for you.${why ? ` ${why}.` : ""}
-
-If you ever need folding cartons or printed pieces in our range, we would be glad to help.
-
-Best regards,
-${leadAgentName(lead)}`;
+  const draft = declineDraft(firstName(lead.contactName), customerText, leadAgentName(lead)); // never `reason`: that is our internal note
   await prisma.lead.update({ where: { id: lead.id }, data: {
     agentStatus: "decline_pending", agentToken: token, agentNextAt: null, agentDraft: draft, stage: "Can't produce - needs your OK",
     commentary: `${lead.commentary || ""}\n[Agent] Mary says C&D can't produce this (${why || "capability blocker"}). Decline is waiting for an owner's OK; the customer has not been told.`.slice(0, 8000),

@@ -356,7 +356,7 @@ export async function pollAgentInbox(prisma: any): Promise<{ checked: number; ha
       // UNDERSTAND Mary's reply, don't just pattern-match it (Benjy 7/14 — "too
       // big for our equipment" / "this is corrugated" must stop the chase, not
       // trigger another nudge). Falls back to the old $-check if Claude is off.
-      let mCls: { kind: string; reason: string; corrugated: boolean; otherBlocker: boolean } | null = null;
+      let mCls: { kind: string; reason: string; customerText: string; corrugated: boolean; otherBlocker: boolean } | null = null;
       try { const { classifyMaryReply } = await import("@/lib/agent/claude"); mCls = await classifyMaryReply({ company: ml.companyName, reply }); } catch { /* fall back */ }
       const mKind = mCls?.kind || (/\$/.test(reply) ? "quote" : "working");
       const quoted = (t: string) => `<blockquote style="color:#555;border-left:3px solid #ddd;padding-left:10px;">${t.slice(0, 600).replace(/</g, "&lt;")}</blockquote>`;
@@ -383,14 +383,14 @@ export async function pollAgentInbox(prisma: any): Promise<{ checked: number; ha
         } else {
           // Hard blocker (size / process): draft the decline and wait for an owner's
           // OK. Never emailed to the customer on its own (Benjy 12/10/26).
-          await holdDecline(prisma, ml, mCls?.reason || "", reply);
+          await holdDecline(prisma, ml, mCls?.reason || "", reply, mCls?.customerText || "");
         }
       } else if (mKind === "needs_from_customer" && maryJustNeedsUpload(mCls?.reason || "") && await sendMaryUploads(prisma, ml)) {
         // She asked for artwork the customer already uploaded. Sent her the link; the customer is not emailed.
       } else if (mKind === "needs_from_customer" && ml.contactEmail) {
         // Mary needs something from the CUSTOMER (art file, dieline, sample) →
         // relay her ask; the customer's reply routes back through the agent.
-        await agentCustomerSend(prisma, ml, { body: `<div style="font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;font-size:14px;line-height:1.6;"><p>Hi ${(ml.contactName || "there").trim().split(/\s+/)[0].replace(/["'“”]/g, "") || "there"},</p><p>Quick update on your quote: to finish it up, our estimator needs one thing from you - ${(mCls?.reason || "an item to complete the estimate").replace(/</g, "&lt;")}. If you can send that over by reply, we'll keep things moving right away.</p><p>Best regards,<br>${leadAgentName(ml)}</p></div>`, copyAttachmentsFrom: m.id });
+        await agentCustomerSend(prisma, ml, { body: `<div style="font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;font-size:14px;line-height:1.6;"><p>Hi ${(ml.contactName || "there").trim().split(/\s+/)[0].replace(/["'“”]/g, "") || "there"},</p><p>Quick update on your quote: to finish it up, we need ${(mCls?.customerText || "one more item from you to complete the estimate").replace(/</g, "&lt;")}. If you can send that over by reply, we'll keep things moving right away.</p><p>Best regards,<br>${leadAgentName(ml)}</p></div>`, copyAttachmentsFrom: m.id });
         await prisma.lead.update({ where: { id: ml.id }, data: { agentStatus: "awaiting_customer_file", stage: "Waiting on customer (for Mary)", agentNextAt: new Date(Date.now() + 2 * 24 * 3600 * 1000), commentary: `${ml.commentary || ""}
 [Agent] Mary needs from the customer: ${mCls?.reason || "(see her reply)"}. Relayed the ask; chase paused until they respond.`.slice(0, 8000) } });
         await agentSend({ to: OWNERS, subject: `FYI - asked ${ml.companyName} for what Mary needs`, body: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;"><p>Mary needs something from <strong>${ml.companyName}</strong>${mCls?.reason ? ` (${mCls.reason})` : ""} - I've relayed the ask to the customer and paused her chase. Her note:</p>${quoted(reply)}</div>` });

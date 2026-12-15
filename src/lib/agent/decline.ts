@@ -21,5 +21,27 @@ export function declineAnswer(reply: string): "send" | "quote" | "hold" {
   return "hold";
 }
 
+/** The AI's reason, only if it is fit for a customer to read. The customer doesn't know Mary or
+ *  our shorthand: "so she is declining to bid" went into a draft (Benjy 12/15/26, Padel). */
+export function customerClause(text: string): string {
+  const t = (text || "").replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").trim().replace(/[.\s]+$/, "");
+  if (!t || t.length > 200) return "";
+  if (/\b(she|he|her|him|his|hers|mary|todd|darrin|nitay|albert|benjy|simon|estimators?|bids?|bidding|declin\w*|customers?|c&d)\b/i.test(t)) return "";
+  return t;
+}
+
+/** The decline email. Wording is Benjy's (12/15/26). */
+export function declineDraft(first: string, clause: string, signer: string): string {
+  const why = customerClause(clause);
+  return `Hi ${first},
+
+Thank you for your patience. Unfortunately, we can't make this one for you.${why ? ` Our team reviewed it, and ${why}.` : ""}
+
+If you ever need folding cartons or printed pieces in our range, we would be glad to help.
+
+Best regards,
+${signer}`;
+}
+
 /** Plain typed text to safe email HTML. */
 export const textToHtml = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").trim().split(/\n\s*\n/).map((p) => `<p>${p.replace(/\n/g, "<br>")}</p>`).join("");

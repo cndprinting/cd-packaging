@@ -131,7 +131,7 @@ ${opts.reply}`;
 // Understand what Mary (the estimator) is actually SAYING in a reply — not just
 // pattern-match for a price. "Too big for our equipment" or "this is corrugated"
 // must stop the chase, not trigger another nudge (Benjy 7/14, No.1 Flowers).
-export async function classifyMaryReply(opts: { company: string; reply: string }): Promise<{ kind: "quote" | "working" | "partial" | "cannot_do" | "needs_from_customer"; reason: string; corrugated: boolean; otherBlocker: boolean } | null> {
+export async function classifyMaryReply(opts: { company: string; reply: string }): Promise<{ kind: "quote" | "working" | "partial" | "cannot_do" | "needs_from_customer"; reason: string; customerText: string; corrugated: boolean; otherBlocker: boolean } | null> {
   const client = getClaude();
   if (!client) return null;
   const system = `You read a reply from Mary, C&D Printing's estimator, about a quote request, and classify what she is saying. C&D makes folding cartons and commercial print; it does NOT make corrugated, and its presses have size limits. Categories:
@@ -140,9 +140,14 @@ export async function classifyMaryReply(opts: { company: string; reply: string }
 - "partial": C&D can do SOME of the job but not all of it, or she names one thing we can't do while still quoting or planning to quote the rest (e.g. "pricing tomorrow, but they need someone else to foil stamp the binders").
 - "cannot_do": she rules out the WHOLE job. If she is pricing any of it, or says pricing is coming, it is NOT cannot_do. She says C&D cannot produce the job as specified - too large for the equipment/presses, it is corrugated, wrong process, or any other hard capability blocker. Waiting-on-a-person is NOT cannot_do.
 - "needs_from_customer": she needs something from the CUSTOMER to proceed (art file, dieline, physical sample, a spec confirmed).
-Also: corrugated=true if part of the blocker is that the job is corrugated; otherBlocker=true if there is any hard blocker BESIDES corrugated (e.g. size too large). Output ONLY compact JSON, no fences: {"kind":"quote|working|partial|cannot_do|needs_from_customer","reason":"one short plain-language sentence","corrugated":true|false,"otherBlocker":true|false}`;
+Also: corrugated=true if part of the blocker is that the job is corrugated; otherBlocker=true if there is any hard blocker BESIDES corrugated (e.g. size too large).
+customerText is the ONLY part a customer reads, and they have never heard of Mary or anyone else here. Write it like a normal person, speaking as "we". Never use a name, "she", "he", "the estimator", "bid", "no bid", "decline" or "C&D". Never add a reason she did not give.
+- For cannot_do: finish the sentence "Our team reviewed it, and ..." with the reason, e.g. "it's too large for our equipment". Empty if she gave no reason.
+- For needs_from_customer: finish the sentence "To finish your quote, we need ..." with the thing itself, e.g. "your print-ready artwork file".
+- Otherwise: empty.
+Output ONLY compact JSON, no fences: {"kind":"quote|working|partial|cannot_do|needs_from_customer","reason":"one short plain-language sentence","customerText":"","corrugated":true|false,"otherBlocker":true|false}`;
   try {
-    const msg = await client.messages.create({ model: MODEL, max_tokens: 250, system, messages: [{ role: "user", content: `Company: ${opts.company}
+    const msg = await client.messages.create({ model: MODEL, max_tokens: 350, system, messages: [{ role: "user", content: `Company: ${opts.company}
 
 Mary's reply:
 ${(opts.reply || "").slice(0, 1500)}` }] });
@@ -150,9 +155,9 @@ ${(opts.reply || "").slice(0, 1500)}` }] });
     const p = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] || raw);
     let kind = ["quote", "working", "partial", "cannot_do", "needs_from_customer"].includes(p.kind) ? p.kind : "working";
     // Backstop for the AI (Securance, 12/10/26): if her own words say pricing is coming, it is never a decline.
-    const { maryStillQuoting } = await import("@/lib/agent/decline");
+    const { maryStillQuoting, customerClause } = await import("@/lib/agent/decline");
     if (kind === "cannot_do" && maryStillQuoting(opts.reply || "")) kind = "partial";
-    return { kind, reason: String(p.reason || "").trim(), corrugated: p.corrugated === true, otherBlocker: p.otherBlocker === true };
+    return { kind, reason: String(p.reason || "").trim(), customerText: customerClause(String(p.customerText || "")), corrugated: p.corrugated === true, otherBlocker: p.otherBlocker === true };
   } catch (e) { console.error("[agent] classifyMaryReply failed", e); return null; }
 }
 
