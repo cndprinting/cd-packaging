@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
   // Checked before the test flag, so the review site proves the check end to end without creating a lead.
   if ((await humanCheck(req, b.ts)) === "failed") {
     console.warn("[Godzilla SITE] form turned away, captcha not passed:", JSON.stringify({ kind, company, email, hasToken: !!b.ts }));
-    return reply(req, { error: "We could not confirm that request. Please try again, or call 727-572-9999 or email sales@cndprinting.com.", code: "captcha" }, 400);
+    return reply(req, { error: "We could not confirm that request. Please try again, or call 727-572-9999 or email awaxman@cndprinting.com.", code: "captcha" }, 400);
   }
   // The review site sends test:true, which proves the connection end to end and creates nothing.
   if (b.test === true) return reply(req, { ok: true, ref: "TEST-" + ref.slice(2), test: true });
@@ -100,7 +100,7 @@ export async function POST(req: NextRequest) {
     if (!res.ok) throw new Error("intake answered " + res.status);
   } catch (e) {
     console.error("[Godzilla SITE] could not hand a website request to intake:", e, JSON.stringify(payload));
-    return reply(req, { error: "We could not take that just now. Please call 727-572-9999 or email sales@cndprinting.com." }, 502);
+    return reply(req, { error: "We could not take that just now. Please call 727-572-9999 or email awaxman@cndprinting.com." }, 502);
   }
   return reply(req, { ok: true, ref });
 }
