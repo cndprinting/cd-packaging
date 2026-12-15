@@ -6,7 +6,9 @@
 /** "EA OF 3 VERS.", "EA 4 MR-...", "EACH OF 3 VERSIONS" -> 3, 4, 3. Otherwise 1. */
 export function versionsIn(description: string | null | undefined): number {
   const d = String(description || "");
-  const m = d.match(/\bEA(?:CH)?\.?\s*(?:OF\s*)?(\d{1,2})\b(?![\d,.]|\s*(?:BX|BOX|PK|PACK|CT|OZ|LB|ML|IN\b|UP\b|X\b|["'@%]))/i) || d.match(/\b(\d{1,2})\s*VERS(?:IONS?)?\.?\s*EA(?:CH)?\b/i);
+  const m = d.match(/\bEA(?:CH)?\.?\s*(?:OF\s*)?(\d{1,2})\b(?![\d,.]|\s*(?:BX|BOX|PK|PACK|CT|OZ|LB|ML|IN\b|UP\b|X\b|["'@%]))/i) || d.match(/\b(\d{1,2})\s*VERS(?:IONS?)?\.?\s*EA(?:CH)?\b/i)
+    // "BUSINESS CARDS PER 2 NAMES" (Shayla 12/15/26, job 263664). Not "X2 NAMES": on 263604-D that meant 500 total, 250 a name.
+    || d.match(/\bPER\s*(\d{1,2})\s*(?:NAMES?|VERS(?:IONS?)?|KINDS?|TYPES?|DESIGNS?|SKUS?)\b/i);
   const n = m ? Number(m[1]) : 1;
   return n >= 2 && n <= 40 ? n : 1;
 }
