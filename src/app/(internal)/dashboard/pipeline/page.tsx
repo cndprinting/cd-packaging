@@ -290,6 +290,8 @@ const byCompany = (a: { companyName: string }, b: { companyName: string }) =>
 // "New" ribbon for 7 days after a lead is added, so callers know it still needs a number.
 const NEW_DAYS = 7;
 const isNewLead = (l: { createdAt?: string }) => !!l.createdAt && Date.now() - new Date(l.createdAt).getTime() < NEW_DAYS * 86400e3;
+// Once the quote is out the clock goes away (Simon 12/15/26): status set to Quote Sent by hand, or Jessica sent it.
+const quoteIsOut = (l: { stage?: string | null; agentStatus?: string | null }) => /^(quote )?sent\b/i.test((l.stage || "").trim()) || ["sent", "followup_1", "followup_2", "followup_3", "quote_no_reply"].includes(l.agentStatus || "");
 // How long an open inbound lead has been waiting (Simon 12/14/26): calendar time since it came in.
 // Gray under a day, amber 1-3 days, red 3 days and up.
 function waitBadge(createdAt: string | undefined, now: number): { text: string; cls: string; title: string } | null {
@@ -876,7 +878,7 @@ The lead stays open in the pipeline — you're just telling Godzilla a human has
                       <ChevronRight className={`h-3.5 w-3.5 text-gray-400 transition-transform ${expanded === l.id ? "rotate-90" : ""}`} />
                       <span>
                         <span className="font-medium text-gray-900 group-hover:text-brand-700">{l.companyName}</span>
-                        {l.origin === "inbound" && l.pipelineStage === "LEAD" && (() => { const w = waitBadge(l.createdAt, nowTick); return w ? <span className={`ml-1.5 rounded px-1 text-[10px] font-semibold tabular-nums ${w.cls}`} title={w.title}>waiting {w.text}</span> : null; })()}
+                        {l.origin === "inbound" && l.pipelineStage === "LEAD" && !quoteIsOut(l) && (() => { const w = waitBadge(l.createdAt, nowTick); return w ? <span className={`ml-1.5 rounded px-1 text-[10px] font-semibold tabular-nums ${w.cls}`} title={w.title}>waiting {w.text}</span> : null; })()}
                         {l.asi && <span className="ml-1.5 rounded bg-violet-100 px-1 text-[10px] font-semibold text-violet-800" title="ASI account: Denise handles it">ASI</span>}
                         {l.tier && <span className={`ml-1.5 rounded px-1 text-[10px] font-semibold ${l.tier === 1 ? "bg-emerald-100 text-emerald-800" : l.tier === 2 ? "bg-sky-100 text-sky-800" : "bg-gray-100 text-gray-600"}`} title="Account tier">T{l.tier}</span>}
                         {(() => { const fb = fitBadge(l.profileFit); return fb ? <span className={`ml-1.5 rounded px-1 text-[10px] font-semibold ${fb[1]}`} title="From the Company profile research">{fb[0]}</span> : null; })()}
