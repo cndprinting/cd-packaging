@@ -222,7 +222,9 @@ export default function PrintJobTicketPage() {
     .map((r: any) => { const o = r.description ? stockOut(r, job.runningSize) : ""; return o ? { ...r, description: `${r.description} (${o} OUT)` } : r; });
   const stock = [...stockRaw.slice(0, 10), ...Array(Math.max(0, 4 - stockRaw.length)).fill(null)];
   // Vendor Information: what the CSR typed, plus purchases that name a vendor (not the auto-made checklist rows).
-  const vendor = [job.vendorInfo, ...pos.map((p: any) => `${p.vendor} - ${(p.lines || [])[0]?.description?.split("\n")[0] || ""}  P.O. ${p.poNumber}  $${Number(p.totalAmount || 0).toFixed(2)}`), ...(job.purchases || []).filter((p: any) => p.vendor).map((p: any) => [p.description, p.vendor].filter(Boolean).join(" - "))].filter(Boolean);
+  // A line already on one of the POs above prints once, as the PO (Kelsey 12/15/26).
+  const onPo = new Set(pos.map((p: any) => p.id));
+  const vendor = [job.vendorInfo, ...pos.map((p: any) => `${p.vendor} - ${(p.lines || []).map((l: any) => String(l.description || "").split("\n")[0].trim()).filter(Boolean).join("; ")}  P.O. ${p.poNumber}  $${Number(p.totalAmount || 0).toFixed(2)}`), ...(job.purchases || []).filter((p: any) => p.vendor && !onPo.has(p.purchaseOrderId)).map((p: any) => [p.description, p.vendor].filter(Boolean).join(" - "))].filter(Boolean);
   // Press runs (or one row from the job's press fields)
   const jobXX = job.inkColors || xx(job.inkFront, job.inkBack);
   const runs: any[] = (job.pressRuns || []).length ? job.pressRuns : (job.pressAssignment || job.runningSize || job.imposition || job.inkColors) ? [{

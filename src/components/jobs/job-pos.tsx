@@ -124,7 +124,7 @@ export function JobPurchaseOrders({ jobId }: { jobId: string }) {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="font-semibold text-gray-900">Outside services &amp; purchase orders</h3>
-          <p className="mt-0.5 text-xs text-gray-500">List what this job needs bought and its estimated cost, then make the PO from the line. Every PO is also on the Purchase Orders page. Until we switch over, use the PO # FileMaker gave it.</p>
+          <p className="mt-0.5 text-xs text-gray-500">Ready to order? Click New PO and type it once. Add line is only for things you still need to buy and don&apos;t have a PO for yet. Every PO is also on the Purchase Orders page. Until we switch over, use the PO # FileMaker gave it.</p>
         </div>
         {canEdit && !f && !li && (
           <div className="flex gap-2">

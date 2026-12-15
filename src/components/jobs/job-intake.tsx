@@ -28,9 +28,12 @@ export function JobIntake({ mode, prefill = {}, onClose, onDone }: { mode: "hand
     estimateNumber: prefill.estimateNumber || "", estimateFileName: prefill.estimateFileName || "", jobName: prefill.jobName || "", specs: prefill.specs || "",
     quantity: prefill.quantity || "", quotedPrice: prefill.quotedPrice || "", productType: prefill.productType || "FOLDING_CARTON", customerPO: prefill.customerPO || "",
     dueDate: prefill.dueDate || "", salesRepId: prefill.salesRepId || "", artworkStatus: prefill.artworkStatus || "", artworkNotes: prefill.artworkNotes || "",
-    paymentTerms: prefill.paymentTerms || "", saveTerms: false, deliveryAddress: prefill.deliveryAddress || prefill.customerAddress || "", shippingNotes: prefill.shippingNotes || "", specialNotes: prefill.specialNotes || "",
+    paymentTerms: prefill.paymentTerms || "", saveTerms: false, deliveryAddress: prefill.deliveryAddress || "", shippingNotes: prefill.shippingNotes || "", specialNotes: prefill.specialNotes || "",
     jobNumber: prefill.jobNumber || "", digital: false, pressCheck: false, priority: "NORMAL", estimatedHours: "", hardProof: "internal", saveProof: false, // Kelsey 11/20: hard proofs are checked internally unless the customer wants to see them
   });
+  // Kelsey 12/15/26: "Deliver to" starts blank (many jobs go to the customer's own customer).
+  // The address on file is one click away instead of filled in.
+  const [custAddress, setCustAddress] = useState(prefill.customerAddress || "");
   const [proofOnFile, setProofOnFile] = useState<string | null>(null);
   const [reps, setReps] = useState<Rep[]>([]);
   const [read, setRead] = useState<EstimateRead | null>(null);
@@ -49,7 +52,7 @@ export function JobIntake({ mode, prefill = {}, onClose, onDone }: { mode: "hand
   useEffect(() => {
     try {
       const raw = localStorage.getItem(draftKey);
-      if (raw) { const d = JSON.parse(raw); if (d?.f && (d.f.jobName || d.f.customerName || d.f.specs)) { setF((p) => ({ ...p, ...d.f })); setRestored(d.at || ""); } }
+      if (raw) { const d = JSON.parse(raw); if (d?.f && (d.f.jobName || d.f.customerName || d.f.specs)) { setF((p) => ({ ...p, ...d.f })); setRestored(d.at || ""); if (d.f.companyId && d.f.customerName) lookUpOnFile(d.f.companyId, d.f.customerName, false); } }
     } catch {}
     loadedDraft.current = true;
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -64,14 +67,18 @@ export function JobIntake({ mode, prefill = {}, onClose, onDone }: { mode: "hand
   // Reps for the dropdown, even when the customer is already filled in.
   useEffect(() => { fetch("/api/payments/customers?q=%23%23none%23%23").then((r) => r.json()).then((d) => { if (d.reps) setReps(d.reps); }).catch(() => {}); }, []);
 
-  const pickCustomer = (c: Cust) => { setOnFile({ terms: c.terms || null, by: c.termsBy || null, at: c.termsAt || null }); setProofOnFile(c.proof || null); setF((p) => ({ ...p, paymentTerms: c.terms || p.paymentTerms, saveTerms: false, hardProof: c.proof || p.hardProof, saveProof: false, companyId: c.id, customerName: c.name, newCustomer: false, billingEmail: p.billingEmail || c.email || "", billingContact: p.billingContact || c.contact || "", deliveryAddress: p.deliveryAddress || c.address || "" })); };
-  // Coming from a handoff the customer is already set: look up its terms.
-  useEffect(() => {
-    if (!prefill.companyId || !prefill.customerName) return;
-    fetch(`/api/payments/customers?q=${encodeURIComponent(prefill.customerName)}`).then((r) => r.json()).then((d) => {
-      const c = (d.customers || []).find((x: Cust) => x.id === prefill.companyId);
-      if (c) { setOnFile({ terms: c.terms || null, by: c.termsBy || null, at: c.termsAt || null }); setProofOnFile(c.proof || null); if (mode === "job") setF((p) => ({ ...p, paymentTerms: c.terms || p.paymentTerms, hardProof: c.proof || p.hardProof })); }
+  const pickCustomer = (c: Cust) => { setOnFile({ terms: c.terms || null, by: c.termsBy || null, at: c.termsAt || null }); setProofOnFile(c.proof || null); setF((p) => ({ ...p, paymentTerms: c.terms || p.paymentTerms, saveTerms: false, hardProof: c.proof || p.hardProof, saveProof: false, companyId: c.id, customerName: c.name, newCustomer: false, billingEmail: p.billingEmail || c.email || "", billingContact: p.billingContact || c.contact || "" })); setCustAddress(c.address || ""); };
+  // Customer already set (a handoff, or a draft picked up again): look up what's on file.
+  // A draft keeps the terms typed in it; without this lookup it looked like nothing was on
+  // file and the customer's terms were overwritten (Bernie's, 12/15/26).
+  const lookUpOnFile = (companyId: string, customerName: string, fill: boolean) => {
+    fetch(`/api/payments/customers?q=${encodeURIComponent(customerName)}`).then((r) => r.json()).then((d) => {
+      const c = (d.customers || []).find((x: Cust) => x.id === companyId);
+      if (c) { if (c.address) setCustAddress(c.address); setOnFile({ terms: c.terms || null, by: c.termsBy || null, at: c.termsAt || null }); setProofOnFile(c.proof || null); if (fill && mode === "job") setF((p) => ({ ...p, paymentTerms: c.terms || p.paymentTerms, hardProof: c.proof || p.hardProof })); }
     }).catch(() => {});
+  };
+  useEffect(() => {
+    if (prefill.companyId && prefill.customerName) lookUpOnFile(prefill.companyId, prefill.customerName, true);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // An approved prototype for this customer carries its structure onto the job (Benjy 11/18).
@@ -116,8 +123,12 @@ ${line}` : line }));
     const email = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(f.billingEmail.trim());
     const list: [string, boolean][] = [
       ["Customer", !!f.companyId || (f.newCustomer && !!f.customerName.trim())],
-      ["Accepted estimate", !!f.estimateNumber.trim() || !!f.estimateFileName],
-      ["Job name, quantity and price", !!f.jobName.trim() && Number(f.quantity) > 0 && Number(f.quotedPrice) > 0],
+      // Only a sales handoff needs the estimate and price. A CSR can enter the job first and
+      // add them on the ticket later (Kelsey 12/15/26: rush jobs, storefronts).
+      ...(mode === "handoff" ? [
+        ["Accepted estimate", !!f.estimateNumber.trim() || !!f.estimateFileName],
+        ["Job name, quantity and price", !!f.jobName.trim() && Number(f.quantity) > 0 && Number(f.quotedPrice) > 0],
+      ] as [string, boolean][] : [["Job name and quantity", !!f.jobName.trim() && Number(f.quantity) > 0] as [string, boolean]]),
       ["Artwork status", !!f.artworkStatus],
       // Proof type is no longer required (12/4/26): the CSR works proofs with Mike directly.
       ...(mode === "job" ? [["Payment terms", !!f.paymentTerms] as [string, boolean]] : []),
@@ -139,8 +150,8 @@ ${line}` : line }));
         r = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
           name: f.jobName, description: f.jobName, estimateSpecs: f.specs, quantity: f.quantity, dueDate: f.dueDate || null, priority: f.priority, productType: f.productType,
           estimatedHours: f.estimatedHours || null, jobNumber: f.jobNumber || null, digital: f.digital, pressCheck: !!f.pressCheck, estimateNumber: f.estimateNumber, estimateRead: read || null, customerPO: f.customerPO,
-          quotedPrice: f.quotedPrice, salesRepId: f.salesRepId || null, paymentTerms: f.paymentTerms || null, saveTerms: f.saveTerms || !onFile?.terms, artworkStatus: f.artworkStatus || null,
-          hardProof: f.hardProof || null, saveProof: f.saveProof || !proofOnFile,
+          quotedPrice: f.quotedPrice, salesRepId: f.salesRepId || null, paymentTerms: f.paymentTerms || null, saveTerms: f.saveTerms, artworkStatus: f.artworkStatus || null,
+          hardProof: f.hardProof || null, saveProof: f.saveProof || f.newCustomer || (!!onFile && !proofOnFile),
           deliveryTo: [f.deliveryAddress, f.shippingNotes && `Shipping: ${f.shippingNotes}`].filter(Boolean).join("\n"), generalNotes: notes,
           contactName: f.billingContact, taxExempt: f.taxExempt, billingEmail: f.billingEmail, handoffId: prefill.handoffId || null, prototypeId,
           companyId: f.newCustomer ? null : f.companyId, newCustomer: f.newCustomer ? { name: f.customerName, contact: f.billingContact, email: f.billingEmail, phone: f.billingPhone, address: f.billingAddress } : null,
@@ -203,10 +214,10 @@ ${line}` : line }));
 
             <div className="grid grid-cols-2 gap-3">
               <label className="col-span-2 block"><span className="text-gray-600">Job name</span><Input value={f.jobName} onChange={(e) => set("jobName", e.target.value)} placeholder="e.g. Chunks o Fruti 6-pack carton" /></label>
-              <label className="block"><span className="text-gray-600">Mary's estimate #</span><Input value={f.estimateNumber} onChange={(e) => set("estimateNumber", e.target.value)} autoComplete="off" /></label>
+              <label className="block"><span className="text-gray-600">Mary's estimate #{mode === "job" && <span className="text-gray-400"> (optional)</span>}</span><Input value={f.estimateNumber} onChange={(e) => set("estimateNumber", e.target.value)} autoComplete="off" /></label>
               <label className="block"><span className="text-gray-600">Customer PO #</span><Input value={f.customerPO} onChange={(e) => set("customerPO", e.target.value)} autoComplete="off" /></label>
               <label className="block"><span className="text-gray-600">Quantity</span><Input value={f.quantity} onChange={(e) => set("quantity", e.target.value)} inputMode="numeric" /></label>
-              <label className="block"><span className="text-gray-600">Accepted price (total)</span><Input value={f.quotedPrice} onChange={(e) => set("quotedPrice", e.target.value)} inputMode="decimal" placeholder="0.00" /></label>
+              <label className="block"><span className="text-gray-600">Accepted price (total){mode === "job" && <span className="text-gray-400"> (optional)</span>}</span><Input value={f.quotedPrice} onChange={(e) => set("quotedPrice", e.target.value)} inputMode="decimal" placeholder="0.00" /></label>
               <label className="block"><span className="text-gray-600">Product</span><select value={f.productType} onChange={(e) => set("productType", e.target.value)} className={inputCls}><option value="FOLDING_CARTON">Folding carton</option><option value="COMMERCIAL_PRINT">Commercial print</option><option value="FLEXIBLE_PACKAGING">Flexible packaging and labels</option></select></label>
               <label className="block"><span className="text-gray-600">Due date</span><Input type="date" value={f.dueDate} onChange={(e) => set("dueDate", e.target.value)} /></label>
               {protos.length > 0 && (
@@ -229,7 +240,7 @@ ${line}` : line }));
                 {proofOnFile && f.hardProof && f.hardProof !== proofOnFile && <label className="mt-1 flex items-center gap-1.5 text-[11px] text-amber-800"><input type="checkbox" checked={f.saveProof} onChange={(e) => set("saveProof", e.target.checked)} />Make this the customer's default from now on (otherwise just this job)</label>}
               </label>}
               <label className="col-span-2 block"><span className="text-gray-600">Artwork notes</span><Input value={f.artworkNotes} onChange={(e) => set("artworkNotes", e.target.value)} placeholder="Where the files are, or what's coming" /></label>
-              <label className="col-span-2 block"><span className="text-gray-600">Deliver to</span><textarea value={f.deliveryAddress} onChange={(e) => set("deliveryAddress", e.target.value)} rows={2} className={areaCls} /></label>
+              <div className="col-span-2"><div className="flex items-center justify-between"><label htmlFor="job-deliver-to" className="text-gray-600">Deliver to</label>{custAddress && !f.deliveryAddress.trim() && <button type="button" onClick={() => set("deliveryAddress", custAddress)} className="text-xs text-brand-600 hover:underline">Use the customer's address</button>}</div><textarea id="job-deliver-to" value={f.deliveryAddress} onChange={(e) => set("deliveryAddress", e.target.value)} rows={2} className={areaCls} placeholder="Where this job ships" /></div>
               <label className="col-span-2 block"><span className="text-gray-600">Shipping instructions</span><Input value={f.shippingNotes} onChange={(e) => set("shippingNotes", e.target.value)} placeholder="Dock hours, liftgate, split shipments" /></label>
               <label className="col-span-2 block"><span className="text-gray-600">Anything else agreed with the customer</span><textarea value={f.specialNotes} onChange={(e) => set("specialNotes", e.target.value)} rows={2} className={areaCls} /></label>
               <label className="block"><span className="text-gray-600">Sales rep</span><select value={f.salesRepId} onChange={(e) => set("salesRepId", e.target.value)} className={inputCls}><option value="">{mode === "handoff" ? "Me" : "None / house"}</option>{reps.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
