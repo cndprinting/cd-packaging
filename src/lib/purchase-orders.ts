@@ -3,10 +3,13 @@
 // highest number it has. While FileMaker is still the backup (December), the CSR
 // types the same PO # FileMaker gave, so the two systems can be checked against
 // each other (Benjy 12/1). A number can only be used once.
+import { PAPER_LINES, paperAmount } from "@/lib/paper-po";
 export const PO_FIRST = 58464;
 export const PO_LINES = 5;
 
-export type PoLine = { qty: string; description: string; unitCost: number | null; amount: number | null };
+export type PoLine = { qty: string; description: string; unitCost: number | null; amount: number | null;
+  // paper lines only (lib/paper-po): unitCost is the price per 1,000 sheets
+  perM?: boolean; size?: string; kind?: string; type?: string; out?: string; cut?: string };
 
 const s = (v: unknown, n: number) => String(v ?? "").trim().slice(0, n);
 const money = (v: unknown) => {
@@ -16,17 +19,17 @@ const money = (v: unknown) => {
 
 /** Clean the PO lines: amount = qty x unit cost unless typed. */
 export function cleanLines(raw: unknown): PoLine[] {
-  const rows = Array.isArray(raw) ? raw.slice(0, PO_LINES) : [];
+  const rows = Array.isArray(raw) ? raw.slice(0, raw.some((r: any) => r?.perM) ? PAPER_LINES : PO_LINES) : [];
   return rows
     .map((r: any) => {
       const qty = s(r?.qty, 20);
       const unitCost = money(r?.unitCost);
       const q = parseFloat(qty.replace(/,/g, ""));
       const typed = money(r?.amount);
-      const amount = typed !== null ? typed : unitCost !== null && Number.isFinite(q) ? Math.round(q * unitCost * 100) / 100 : null;
-      return { qty, description: s(r?.description, 2000), unitCost, amount };
+      const amount = typed !== null ? typed : unitCost !== null && Number.isFinite(q) ? (r?.perM ? paperAmount(q, unitCost) : Math.round(q * unitCost * 100) / 100) : null;
+      return { qty, description: s(r?.description, 2000), unitCost, amount, ...(r?.perM ? { perM: true, size: s(r.size, 40), kind: s(r.kind, 30), type: s(r.type, 30), out: s(r.out, 10), cut: s(r.cut, 40) } : {}) };
     })
-    .filter((r) => r.qty || r.description || r.unitCost !== null || r.amount !== null);
+    .filter((r: any) => r.qty || r.description || r.size || r.kind || r.type || r.out || r.cut || r.unitCost !== null || r.amount !== null);
 }
 
 export const linesTotal = (lines: PoLine[]) => Math.round(lines.reduce((t, l) => t + (l.amount || 0), 0) * 100) / 100;

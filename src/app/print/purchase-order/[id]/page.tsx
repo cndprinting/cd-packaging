@@ -6,6 +6,7 @@
 // Notes to Vendor, the total, and the IMPORTANT NOTICE at the bottom.
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import { isPaperPo } from "@/lib/paper-po";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const usd = (n: any) => (n === null || n === undefined || n === "" ? "" : `$${Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
@@ -23,6 +24,8 @@ export default function PurchaseOrderPrint() {
   const po = d.purchaseOrder, job = d.job || {};
   const lines: any[] = Array.isArray(po.lines) ? po.lines : [];
   const rows = [...lines, ...Array(Math.max(0, 5 - lines.length)).fill(null)].slice(0, 5);
+  const paper = isPaperPo(po);
+  const paperRows = [...lines, ...Array(Math.max(0, 5 - lines.length)).fill(null)];
   const first = (n?: string | null) => (n || "").split(" ")[0];
   const box: React.CSSProperties = { border: "1.5px solid #222", minHeight: 22, padding: "1px 6px" };
   const hdr = (label: string, value: any, big = false) => (
@@ -75,6 +78,25 @@ export default function PurchaseOrderPrint() {
         </div>
       </div>
 
+      {paper && (
+        <div style={{ marginTop: 12, fontSize: 15, display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 8, rowGap: 3 }}>
+          <b>Customer</b><span>{job.order?.company?.name || ""}</span>
+          <b>Job Title</b><span>{job.name || ""}</span>
+        </div>
+      )}
+      {paper ? (
+        <table style={{ width: "100%", borderCollapse: "collapse", marginTop: 12, tableLayout: "fixed", fontSize: 13 }}>
+          <colgroup>{["11%", "9%", "28%", "10%", "9%", "10%", "10%", "5%", "8%"].map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
+          <thead><tr>{["Parent Size", "Qty", "Stock Description", "KIND", "Txt/CV", "Price/m", "Total", "No. out", "Cut to:"].map((h) => <th key={h} style={{ border: "1.5px solid #222", background: "#d9d9d9", padding: "4px 3px", fontSize: 12, WebkitPrintColorAdjust: "exact", printColorAdjust: "exact" }}>{h}</th>)}</tr></thead>
+          <tbody>{paperRows.map((l, i) => (
+            <tr key={i} style={{ height: 34, breakInside: "avoid" }}>
+              {[l?.size, l?.qty && Number(String(l.qty).replace(/,/g, "")).toLocaleString("en-US"), l?.description, l?.kind, l?.type, l && usd(l.unitCost), l && usd(l.amount), l?.out, l?.cut].map((v, c) => (
+                <td key={c} style={{ border: "1.5px solid #222", padding: "4px 4px", textAlign: c === 2 ? "left" : "center", wordBreak: "break-word" }}>{v || ""}</td>
+              ))}
+            </tr>
+          ))}</tbody>
+        </table>
+      ) : (
       <table className="lines" style={{ width: "100%", borderCollapse: "collapse", marginTop: 16 }}>
         <colgroup><col style={{ width: "9%" }} /><col style={{ width: "63%" }} /><col style={{ width: "14%" }} /><col style={{ width: "14%" }} /></colgroup>
         <thead><tr style={{ background: "#444", color: "#fff", fontWeight: 700, fontSize: 15 }}>
@@ -89,6 +111,7 @@ export default function PurchaseOrderPrint() {
           </tr>
         ))}</tbody>
       </table>
+      )}
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 190px", gap: 12, marginTop: 4 }}>
         <div>

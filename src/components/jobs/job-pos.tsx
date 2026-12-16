@@ -7,14 +7,16 @@
 // POs print like the FileMaker PO; during December use the PO # FileMaker gave (Benjy 12/1).
 import React, { useEffect, useState } from "react";
 import { Plus, Printer, Pencil, X, Link2, PackageCheck, Trash2 } from "lucide-react";
+import { PAPER_KINDS, PAPER_LINES, PAPER_TYPES, isPaperPo, paperAmount } from "@/lib/paper-po";
 
-export type Line = { qty: string; description: string; unitCost: string; amount: string };
+export type Line = { qty: string; description: string; unitCost: string; amount: string; perM?: boolean; size?: string; kind?: string; type?: string; out?: string; cut?: string };
 type Po = any;
 const inp = "h-9 w-full rounded-md border border-gray-300 px-2 text-sm focus:border-brand-500 focus:outline-none";
 const lab = "block text-xs font-medium text-gray-600";
 const usd = (n: number | null | undefined) => (n === null || n === undefined ? "" : `$${Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 export const blankLines = (): Line[] => Array.from({ length: 5 }, () => ({ qty: "", description: "", unitCost: "", amount: "" }));
-export const autoAmt = (l: Line) => { const q = parseFloat(l.qty.replace(/,/g, "")), c = parseFloat(l.unitCost.replace(/[$,]/g, "")); return Number.isFinite(q) && Number.isFinite(c) ? Math.round(q * c * 100) / 100 : null; };
+export const blankPaper = (n = 4): Line[] => Array.from({ length: n }, () => ({ qty: "", description: "", unitCost: "", amount: "", perM: true, size: "", kind: "", type: "", out: "", cut: "" }));
+export const autoAmt = (l: Line) => { const q = parseFloat(l.qty.replace(/,/g, "")), c = parseFloat(l.unitCost.replace(/[$,]/g, "")); return Number.isFinite(q) && Number.isFinite(c) ? (l.perM ? paperAmount(q, c) : Math.round(q * c * 100) / 100) : null; };
 export const lineAmt = (l: Line) => (l.amount.trim() ? parseFloat(l.amount.replace(/[$,]/g, "")) || 0 : autoAmt(l) || 0);
 const day = (v: any) => (v ? new Date(v).toLocaleDateString("en-US", { timeZone: "UTC" }) : "");
 
@@ -67,24 +69,25 @@ export function JobPurchaseOrders({ jobId }: { jobId: string }) {
   };
 
   // ── PO form ──
-  const open = (po?: Po, fromLine?: any) => {
+  const open = (po?: Po, fromLine?: any, paper = /paper/i.test(fromLine?.category || "")) => {
     setErr(""); setLi(null); setLinking(null); setReceiving(null);
     if (!po) {
       const v = fromLine?.vendor ? vendors.find((x) => x.vendor.toLowerCase() === String(fromLine.vendor).toLowerCase()) : null;
       setF({ ...EMPTY, poNumber: next, vendor: fromLine?.vendor || "", ...(v ? { vendorCompanyId: v.vendorCompanyId || "", vendorNumber: v.vendorNumber || "", accountNumber: v.accountNumber || "", vendorPhone: v.vendorPhone || "", vendorFax: v.vendorFax || "", vendorCell: v.vendorCell || "", vendorEmail: v.vendorEmail || "" } : {}) });
       setForLines(fromLine ? [fromLine.id] : []);
-      setLines(fromLine ? [{ qty: "1", description: fromLine.description || "", unitCost: fromLine.estimatedCost ? String(fromLine.estimatedCost) : "", amount: "" }, ...blankLines()].slice(0, 5) : blankLines());
+      if (paper) setLines(fromLine ? [{ ...blankPaper(1)[0], description: fromLine.description || "" }, ...blankPaper(3)] : blankPaper());
+      else setLines(fromLine ? [{ qty: "1", description: fromLine.description || "", unitCost: fromLine.estimatedCost ? String(fromLine.estimatedCost) : "", amount: "" }, ...blankLines()].slice(0, 5) : blankLines());
       return;
     }
     setForLines([]);
     setF({ ...EMPTY, ...Object.fromEntries(Object.keys(EMPTY).map((k) => [k, po[k] ?? ""])), expectedDate: po.expectedDate ? String(po.expectedDate).slice(0, 10) : "" } as any);
     const ls: Line[] = (po.lines || []).map((l: any) => {
-      const row: Line = { qty: l.qty || "", description: l.description || "", unitCost: l.unitCost === null || l.unitCost === undefined ? "" : String(l.unitCost), amount: "" };
+      const row: Line = { qty: l.qty || "", description: l.description || "", unitCost: l.unitCost === null || l.unitCost === undefined ? "" : String(l.unitCost), amount: "", ...(l.perM ? { perM: true, size: l.size || "", kind: l.kind || "", type: l.type || "", out: l.out || "", cut: l.cut || "" } : {}) };
       // Show the amount only when it was typed (differs from qty x unit cost).
       if (l.amount !== null && l.amount !== undefined && l.amount !== autoAmt(row)) row.amount = String(l.amount);
       return row;
     });
-    setLines([...ls, ...blankLines()].slice(0, 5));
+    setLines(isPaperPo(po) ? [...ls, ...blankPaper(Math.max(0, 4 - ls.length))] : [...ls, ...blankLines()].slice(0, 5));
   };
   // The next number may arrive after "New PO" was clicked.
   useEffect(() => { if (next) setF((p) => (p && !p.id && !p.poNumber ? { ...p, poNumber: next } : p)); }, [next]);
@@ -97,7 +100,7 @@ export function JobPurchaseOrders({ jobId }: { jobId: string }) {
   const total = lines.reduce((t, l) => t + lineAmt(l), 0);
   const save = async () => {
     if (!f) return;
-    const body = { ...f, jobId, serviceIds: forLines, lines: lines.map((l) => ({ ...l, amount: l.amount.trim() || autoAmt(l) })) };
+    const body = { ...f, ...(lines[0]?.perM ? { category: "paper" } : {}), jobId, serviceIds: forLines, lines: lines.map((l) => ({ ...l, amount: l.amount.trim() || autoAmt(l) })) };
     if (await call(f.id ? `/api/purchase-orders/${f.id}` : "/api/purchase-orders", f.id ? "PATCH" : "POST", body)) setF(null);
   };
   const cancelPo = async (po: Po) => {
@@ -130,6 +133,7 @@ export function JobPurchaseOrders({ jobId }: { jobId: string }) {
           <div className="flex gap-2">
             <button type="button" onClick={() => { setF(null); setLinking(null); setReceiving(null); setLi({ ...NEW_LINE }); }} className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50"><Plus className="h-4 w-4" />Add line</button>
             <button type="button" onClick={() => open()} className="inline-flex items-center gap-1 rounded-md border border-brand-600 px-3 py-1.5 text-sm font-medium text-brand-700 hover:bg-brand-50"><Plus className="h-4 w-4" />New PO</button>
+            <button type="button" onClick={() => open(undefined, undefined, true)} className="inline-flex items-center gap-1 rounded-md border border-brand-600 px-3 py-1.5 text-sm font-medium text-brand-700 hover:bg-brand-50"><Plus className="h-4 w-4" />New paper PO</button>
           </div>
         )}
       </div>
@@ -239,7 +243,7 @@ export function JobPurchaseOrders({ jobId }: { jobId: string }) {
         </div>
       )}
 
-      {f && <PoForm f={f} set={set} pickVendor={pickVendor} lines={lines} setLine={setLine} total={total} busy={busy} onSave={save} onClose={() => setF(null)}
+      {f && <PoForm f={f} set={set} pickVendor={pickVendor} lines={lines} setLine={setLine} addLine={() => setLines((ls) => [...ls, ...blankPaper(1)])} total={total} busy={busy} onSave={save} onClose={() => setF(null)}
         note={forLines.length > 0 ? <>This PO covers: <b>{items.filter((l) => forLines.includes(l.id)).map((l) => l.description).join(", ")}</b></> : null} />}
       <datalist id="po-vendors">{vendors.map((v) => <option key={v.vendor} value={v.vendor} />)}</datalist>
       {err && <div className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{err}</div>}
@@ -248,9 +252,9 @@ export function JobPurchaseOrders({ jobId }: { jobId: string }) {
 }
 
 // The PO form, shared by the job card and the Purchase Orders page (one form, one look).
-export function PoForm({ f, set, pickVendor, lines, setLine, total, busy, onSave, onClose, note, extra }: {
+export function PoForm({ f, set, pickVendor, lines, setLine, addLine, total, busy, onSave, onClose, note, extra }: {
   f: typeof EMPTY; set: (k: keyof typeof EMPTY, v: string) => void; pickVendor: (v: string) => void;
-  lines: Line[]; setLine: (i: number, k: keyof Line, v: string) => void; total: number; busy: boolean;
+  lines: Line[]; setLine: (i: number, k: keyof Line, v: string) => void; addLine: () => void; total: number; busy: boolean;
   onSave: () => void; onClose: () => void; note?: React.ReactNode; extra?: React.ReactNode;
 }) {
   return (
@@ -269,7 +273,7 @@ export function PoForm({ f, set, pickVendor, lines, setLine, total, busy, onSave
         <label className="col-span-1 block md:col-span-3"><span className={lab}>Email</span><input value={f.vendorEmail} onChange={(e) => set("vendorEmail", e.target.value)} className={`mt-1 ${inp}`} /></label>
       </div>
 
-      <div>
+      {lines[0]?.perM ? <PaperLines lines={lines} setLine={setLine} addLine={addLine} /> : <div>
         <div className="grid grid-cols-12 gap-2 text-xs font-medium text-gray-600"><span className="col-span-2">Qty</span><span className="col-span-6">Description</span><span className="col-span-2">Unit cost</span><span className="col-span-2">Amount</span></div>
         {lines.map((l, i) => (
           <div key={i} className="mt-1.5 grid grid-cols-12 gap-2">
@@ -279,7 +283,7 @@ export function PoForm({ f, set, pickVendor, lines, setLine, total, busy, onSave
             <input aria-label={`Line ${i + 1} amount`} value={l.amount} onChange={(e) => setLine(i, "amount", e.target.value)} className={`col-span-2 ${inp}`} inputMode="decimal" placeholder={autoAmt(l) !== null ? usd(autoAmt(l)) : ""} />
           </div>
         ))}
-      </div>
+      </div>}
 
       <div className="grid gap-3 md:grid-cols-[1fr_180px]">
         <label className="block"><span className={lab}>Notes to vendor</span><textarea aria-label="Notes to vendor" value={f.notes} onChange={(e) => set("notes", e.target.value)} rows={3} className="mt-1 w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm" /></label>
@@ -288,6 +292,37 @@ export function PoForm({ f, set, pickVendor, lines, setLine, total, busy, onSave
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onClose} className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-700"><X className="h-4 w-4" />Close</button>
         <button type="button" disabled={busy} onClick={onSave} className="rounded-md bg-brand-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50">{busy ? "Saving..." : f.id ? "Save PO" : "Create PO"}</button>
+      </div>
+    </div>
+  );
+}
+
+// Paper lines (Darrin 12/16/26): the inventory list's fields, priced per 1,000 sheets.
+function PaperLines({ lines, setLine, addLine }: { lines: Line[]; setLine: (i: number, k: keyof Line, v: string) => void; addLine: () => void }) {
+  const box = (i: number, k: keyof Line, name: string, ph = "", more = "") => (
+    <td className="pr-1.5 pt-1.5"><input aria-label={`Paper line ${i + 1} ${name}`} value={String(lines[i][k] ?? "")} onChange={(e) => setLine(i, k, e.target.value)} className={`${inp} ${more}`} placeholder={i === 0 ? ph : ""} /></td>
+  );
+  const pick = (i: number, k: "kind" | "type", name: string, options: string[]) => (
+    <td className="pr-1.5 pt-1.5"><select aria-label={`Paper line ${i + 1} ${name}`} value={lines[i][k] || ""} onChange={(e) => setLine(i, k, e.target.value)} className={`${inp} bg-white`}><option value="" />{options.map((o) => <option key={o} value={o}>{o}</option>)}</select></td>
+  );
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[900px] table-fixed">
+        <colgroup>{["9%", "9%", "25%", "13%", "11%", "9%", "9%", "7%", "8%"].map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
+        <thead><tr className="text-left text-xs text-gray-600">{["Parent size", "Qty (sheets)", "Stock description", "Kind", "Txt/CV", "Price/M", "Total", "No. out", "Cut to"].map((h) => <th key={h} className="font-medium">{h}</th>)}</tr></thead>
+        <tbody>{lines.map((l, i) => (
+          <tr key={i}>
+            {box(i, "size", "parent size", "19 x 13")}{box(i, "qty", "sheets", "200")}{box(i, "description", "stock description", "120lb Accent Op White")}
+            {pick(i, "kind", "kind", PAPER_KINDS)}{pick(i, "type", "text or cover", PAPER_TYPES)}
+            {box(i, "unitCost", "price per 1,000", "188.70")}
+            <td className="pr-1.5 pt-1.5"><input aria-label={`Paper line ${i + 1} total`} value={l.amount} onChange={(e) => setLine(i, "amount", e.target.value)} className={inp} inputMode="decimal" placeholder={autoAmt(l) !== null ? usd(autoAmt(l)) : ""} /></td>
+            {box(i, "out", "number out")}{box(i, "cut", "cut to size")}
+          </tr>
+        ))}</tbody>
+      </table>
+      <div className="mt-2 flex items-center gap-3 text-xs text-gray-500">
+        {lines.length < PAPER_LINES && <button type="button" onClick={addLine} className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline"><Plus className="h-3.5 w-3.5" />Add another paper</button>}
+        <span>Total = sheets x price per 1,000 / 1,000. Type the full number of sheets, e.g. 200.</span>
       </div>
     </div>
   );

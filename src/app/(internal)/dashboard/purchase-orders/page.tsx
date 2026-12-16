@@ -7,7 +7,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Search, Printer, Plus } from "lucide-react";
-import { PoForm, EMPTY, blankLines, autoAmt, lineAmt, pill, PO_STATUS, type Line } from "@/components/jobs/job-pos";
+import { PoForm, EMPTY, blankLines, blankPaper, autoAmt, lineAmt, pill, PO_STATUS, type Line } from "@/components/jobs/job-pos";
 
 const usd = (n: any) => `$${Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const day = (v: any) => (v ? new Date(v).toLocaleDateString("en-US") : "");
@@ -79,14 +79,15 @@ export default function PurchaseOrdersPage() {
           <p className="text-sm text-gray-500">Every PO, for a job or not. For a job, make it from the job&apos;s <b>Outside services &amp; purchase orders</b> card so it covers the right line. Next number: <b>{next}</b>. Until we switch over, use the same # FileMaker gave it.</p>
         </div>
         {canEdit && !f && <button type="button" onClick={() => { setErr(""); setExtra({ category: "supplies", jobNumber: "" }); setLines(blankLines()); setF({ ...EMPTY, poNumber: next }); }} className="inline-flex items-center gap-1 rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"><Plus className="h-4 w-4" />New PO</button>}
+        {canEdit && !f && <button type="button" onClick={() => { setErr(""); setExtra({ category: "paper", jobNumber: "" }); setLines(blankPaper()); setF({ ...EMPTY, poNumber: next }); }} className="inline-flex items-center gap-1 rounded-md border border-brand-600 px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50"><Plus className="h-4 w-4" />New paper PO</button>}
       </div>
 
       {f && (
         <div className="rounded-lg border border-gray-200 bg-white p-4">
-          <h2 className="font-semibold text-gray-900">New purchase order</h2>
-          <PoForm f={f} set={set} pickVendor={pickVendor} lines={lines} setLine={setLine} total={lines.reduce((t, l) => t + lineAmt(l), 0)} busy={busy} onSave={save} onClose={() => setF(null)}
+          <h2 className="font-semibold text-gray-900">{extra.category === "paper" ? "New paper purchase order" : "New purchase order"}</h2>
+          <PoForm f={f} set={set} pickVendor={pickVendor} lines={lines} setLine={setLine} addLine={() => setLines((ls) => [...ls, ...blankPaper(1)])} total={lines.reduce((t, l) => t + lineAmt(l), 0)} busy={busy} onSave={save} onClose={() => setF(null)}
             extra={<>
-              <label className="block"><span className="block text-xs font-medium text-gray-600">For</span><select aria-label="What the PO is for" value={extra.category} onChange={(e) => setExtra({ ...extra, category: e.target.value })} className={`mt-1 ${inp}`}>{CATS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
+              <label className="block"><span className="block text-xs font-medium text-gray-600">For</span><select aria-label="What the PO is for" value={extra.category} onChange={(e) => { const c = e.target.value; if ((c === "paper") !== (extra.category === "paper")) setLines(c === "paper" ? blankPaper() : blankLines()); setExtra({ ...extra, category: c }); }} className={`mt-1 ${inp}`}>{CATS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
               <label className="block"><span className="block text-xs font-medium text-gray-600">Job # (optional)</span><input aria-label="Job number (optional)" value={extra.jobNumber} onChange={(e) => setExtra({ ...extra, jobNumber: e.target.value })} className={`mt-1 ${inp}`} placeholder="Leave blank if not for a job" /></label>
             </>} />
           <datalist id="po-vendors">{vendors.map((v) => <option key={v.vendor} value={v.vendor} />)}</datalist>

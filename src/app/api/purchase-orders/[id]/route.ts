@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { staffSession, denied } from "@/lib/api-guard";
 import { repCanJob, notYours } from "@/lib/rep-scope";
 import { canPo, cleanPo, cleanPoNumber, syncLinesToPo, validPoNumber } from "@/lib/purchase-orders";
+import { paperError } from "@/lib/paper-po";
 
 // One PO: GET (with the job header for the printout), PATCH:
 //   { action:"receive", actualAmount?, vendorInvoiceNumber?, receivedDate? } -> received; its job lines follow
@@ -18,7 +19,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   const po = await prisma.purchaseOrder.findUnique({ where: { id }, include: { services: { select: { id: true, category: true, description: true, estimatedCost: true } } } });
   if (!po) return NextResponse.json({ error: "PO not found" }, { status: 404 });
   if (po.jobId && !(await repCanJob(prisma, session, po.jobId))) return notYours();
-  const job = po.jobId ? await prisma.job.findUnique({ where: { id: po.jobId }, select: { id: true, jobNumber: true, name: true, estimateNumber: true, repName: true, salesRep: { select: { name: true } }, csr: { select: { name: true } } } }) : null;
+  const job = po.jobId ? await prisma.job.findUnique({ where: { id: po.jobId }, select: { id: true, jobNumber: true, name: true, estimateNumber: true, repName: true, order: { select: { company: { select: { name: true } } } }, salesRep: { select: { name: true } }, csr: { select: { name: true } } } }) : null;
   return NextResponse.json({ purchaseOrder: po, job });
 }
 
@@ -74,6 +75,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     return NextResponse.json({ purchaseOrder: updated });
   }
 
+  const wrong = paperError(b.lines);
+  if (wrong) return NextResponse.json({ error: wrong }, { status: 400 });
   const data: any = cleanPo(b);
   if (!data.vendor) return NextResponse.json({ error: "Who is the vendor?" }, { status: 400 });
   if (!data.category) delete data.category;

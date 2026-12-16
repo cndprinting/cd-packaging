@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { staffSession, denied } from "@/lib/api-guard";
 import { isScopedRep, repCanJob, repScope, notYours } from "@/lib/rep-scope";
 import { canPo, cleanCategory, cleanPo, cleanPoNumber, jobPurchaseCosts, nextPoNumber, syncLinesToPo, validPoNumber } from "@/lib/purchase-orders";
+import { paperError } from "@/lib/paper-po";
 
 // Purchase orders: C&D's one purchasing system (Carrie 12/1/26; demo feedback 12/4/26).
 // A PO can belong to a job (outside services, job paper, dies) or to nothing
@@ -96,6 +97,8 @@ export async function POST(request: NextRequest) {
     if (!(await prisma.job.findUnique({ where: { id: jobId }, select: { id: true } }))) return NextResponse.json({ error: "Job not found" }, { status: 404 });
     if (!(await repCanJob(prisma, session, jobId))) return notYours();
   }
+  const wrong = paperError(b.lines);
+  if (wrong) return NextResponse.json({ error: wrong }, { status: 400 });
   const data = cleanPo(b);
   if (!data.vendor) return NextResponse.json({ error: "Who is the vendor?" }, { status: 400 });
   const poNumber = cleanPoNumber(b.poNumber) || (await nextPoNumber(prisma));
