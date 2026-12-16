@@ -12,6 +12,7 @@ import { MACHINE_SCHEDULES, plateDay } from "@/lib/machine-schedules";
 // GET  -> { rows, addable, canEdit }
 // POST { jobId, action: "set", side: "glue" | "die", machine? | seq? | day? | amount? }
 //      { jobId, action: "add" | "remove" }
+//      { jobId, action: "due", dueDate } -> the job's own due date (Darrin 12/16/26)
 const codes = (kind: string) => MACHINE_SCHEDULES.filter((m) => m.kind === kind).map((m) => m.code);
 const SIDE = { glue: { field: "gluerCode", codes: codes("gluer") }, die: { field: "dieCutterCode", codes: codes("diecutter") } };
 const onSchedule = (j: any) => taskList(j.routeTasks).includes("letterpress") || !!j.dieCutterCode || !!j.gluerCode || ["Diecut", "GLUE"].includes(j.routeStatus || "") || ["Ltr Press", "Glue"].includes(j.pressAssignment || "");
@@ -56,7 +57,7 @@ export async function POST(request: NextRequest) {
   const prisma: any = (await import("@/lib/prisma")).default;
   if (!prisma) return NextResponse.json({ error: "Database not available" }, { status: 500 });
   const b = await request.json().catch(() => ({}));
-  const job = await prisma.job.findUnique({ where: { id: String(b.jobId || "") }, select: { id: true, orderId: true, jobNumber: true, routeTasks: true, dieCutterCode: true, gluerCode: true, routeStatus: true, pressAssignment: true } });
+  const job = await prisma.job.findUnique({ where: { id: String(b.jobId || "") }, select: { id: true, orderId: true, jobNumber: true, dueDate: true, routeTasks: true, dieCutterCode: true, gluerCode: true, routeStatus: true, pressAssignment: true } });
   if (!job) return NextResponse.json({ error: "Job not found" }, { status: 404 });
   const bad = (error: string) => NextResponse.json({ error }, { status: 400 });
   const ok = () => NextResponse.json({ ok: true });
@@ -64,6 +65,16 @@ export async function POST(request: NextRequest) {
   const tasks = taskList(job.routeTasks);
   const withTask = JSON.stringify([...new Set([...tasks, "letterpress"])]);
 
+  if (b.action === "due") {
+    const v = String(b.dueDate || "");
+    const to = new Date(`${v}T00:00:00.000Z`);
+    if (!/^20\d{2}-\d{2}-\d{2}$/.test(v) || isNaN(+to) || to.toISOString().slice(0, 10) !== v) return bad("That's not a date");
+    const was = job.dueDate ? new Date(job.dueDate).toISOString().slice(0, 10) : "none";
+    if (was === v) return ok();
+    await prisma.job.update({ where: { id: job.id }, data: { dueDate: to } });
+    await log(`due date changed from ${was} to ${v}`);
+    return ok();
+  }
   if (b.action === "add") {
     await prisma.job.update({ where: { id: job.id }, data: { routeTasks: withTask } });
     await log("added to letterpress");

@@ -32,7 +32,7 @@ const box = "h-7 rounded border border-gray-500 bg-white px-1 text-xs text-gray-
 const pickText = (j: Pick) => `${j.jobNumber} ${j.customer} - ${j.name}`;
 
 /** Shows "Fri 12/11" like his screen; click it to pick a date. */
-function DayBox({ value, label, disabled, onSave }: { value: string | null; label: string; disabled: boolean; onSave: (d: string | null) => void }) {
+function DayBox({ value, label, disabled, onSave, show = runDay, required = false, cls = "" }: { value: string | null; label: string; disabled: boolean; onSave: (d: string | null) => void; show?: (d: string | null) => string; required?: boolean; cls?: string }) {
   const [edit, setEdit] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
   const typing = useRef(false), cancel = useRef(false);
@@ -42,13 +42,13 @@ function DayBox({ value, label, disabled, onSave }: { value: string | null; labe
     ref.current?.focus();
     try { ref.current?.showPicker(); } catch { /* typing the date still works */ }
   }, [edit]);
-  if (!edit) return <button type="button" aria-label={`${label}: ${runDay(value) || "no day"}`} disabled={disabled} onClick={() => setEdit(true)} className={`${box} w-[76px] whitespace-nowrap text-center`}>{runDay(value)}</button>;
+  if (!edit) return <button type="button" aria-label={`${label}: ${show(value) || "no day"}`} disabled={disabled} onClick={() => setEdit(true)} className={`${box} w-[76px] whitespace-nowrap text-center ${cls}`}>{show(value)}</button>;
   const done = () => {
     const el = ref.current;
     setEdit(false);
     if (!el || cancel.current || el.validity.badInput) return; // half-typed: leave what was there
     const v = el.value;
-    if (v && !/^20\d\d-/.test(v)) return;
+    if ((v && !/^20\d\d-/.test(v)) || (required && !v)) return;
     if ((v || null) !== value) onSave(v || null);
   };
   // A pick from the calendar saves at once; a typed date saves on Enter or when he leaves the box.
@@ -116,6 +116,11 @@ export function LetterpressGrid({ search, showTest, statuses, onChanged }: { sea
   const set = (r: Row, side: Side, ch: Partial<Block>) => {
     patch(r.id, (x) => ({ ...x, [side]: ch.machine === null ? { machine: null, seq: null, day: null, amount: null } : { ...x[side], ...ch } }));
     send({ jobId: r.id, action: "set", side, ...ch });
+  };
+  // The job's own due date: the ticket and every other list show the same one (Darrin 12/16/26).
+  const setDue = async (r: Row, dueDate: string) => {
+    patch(r.id, (x) => ({ ...x, dueDate }));
+    if (await send({ jobId: r.id, action: "due", dueDate })) onChanged();
   };
   const setStatus = async (r: Row, routeStatus: string) => {
     patch(r.id, (x) => ({ ...x, routeStatus }));
@@ -205,7 +210,7 @@ export function LetterpressGrid({ search, showTest, statuses, onChanged }: { sea
                 <td className={`${gray} max-w-[130px] truncate`} title={r.customer}>{r.customer}</td>
                 <td className={`${gray} max-w-[170px] truncate`} title={r.name}>{r.name}</td>
                 <td className={`${gray} text-right font-semibold tabular-nums`}>{r.quantity.toLocaleString("en-US")}</td>
-                <td className={`${gray} font-semibold text-red-700`}>{short(r.dueDate)}</td>
+                <td className={`${gray} font-semibold text-red-700`}>{canEdit ? <DayBox label={`Due date for ${r.jobNumber}`} disabled={false} required show={short} cls="font-semibold !text-red-700" value={r.dueDate} onSave={(d) => { if (d) setDue(r, d); }} /> : short(r.dueDate)}</td>
                 <td className={`${gray} text-gray-600`}>{short(r.entered)}</td>
                 <td className={gray}>
                   <select aria-label={`Status for ${r.jobNumber}`} value={r.routeStatus || ""} onChange={(e) => setStatus(r, e.target.value)} className={`${box} w-[72px]`}>
