@@ -1341,9 +1341,9 @@ export default function JobDetailPage() {
                 value={job.stockDescription || ""}
                 onChange={(e) => updateJobField("stockDescription", e.target.value)}
                 options={[{ value: "", label: "Select stock..." }, ...dbMaterials.map(m => {
-                  const avail = m.available ?? 0;
+                  const avail = m.onHand ?? 0;
                   const short = m.isShort || avail <= 0;
-                  const tag = short ? " ⚠ SHORT" : m.isLow ? " ⚠ LOW" : avail > 0 ? ` — ${avail.toLocaleString()} free` : "";
+                  const tag = short ? " ⚠ SHORT" : m.isLow ? " ⚠ LOW" : avail > 0 ? ` — ${avail.toLocaleString()} on hand` : "";
                   return { value: m.name, label: `${m.name}${m.sku ? ` (${m.sku})` : ""}${tag}` };
                 })]}
               />
@@ -1360,22 +1360,22 @@ export default function JobDetailPage() {
                 const rows: any[] = Array.isArray((job as any).stockLines) ? (job as any).stockLines : [];
                 const sheetRow = rows.find((r) => /\d/.test(String(r?.qty || "")));
                 const needed = sheetRow ? parseInt(String(sheetRow.qty).replace(/[^\d]/g, ""), 10) || 0 : 0;
-                const shortForJob = needed > 0 && available < needed;
+                const shortForJob = needed > 0 && onHand < needed;
                 const bg = shortForJob || sel.isShort ? "bg-red-50 border-red-200 text-red-800"
                           : sel.isLow ? "bg-amber-50 border-amber-200 text-amber-800"
                           : "bg-emerald-50 border-emerald-200 text-emerald-800";
                 return (
                   <div className={`mt-2 rounded-lg border px-3 py-2 text-xs ${bg}`}>
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                      <span><span className="font-semibold">On Hand:</span> {onHand.toLocaleString()} {unit}</span>
+                      <span><span className="font-semibold">Available:</span> {available.toLocaleString()}</span>
                       <span><span className="font-semibold">Allocated:</span> {allocated.toLocaleString()}</span>
-                      <span><span className="font-semibold">Free:</span> {available.toLocaleString()}</span>
+                      <span><span className="font-semibold">On Hand:</span> {onHand.toLocaleString()} {unit}</span>
                       {needed > 0 ? <span><span className="font-semibold">Needed for this job:</span> {needed.toLocaleString()} {unit} (from the Stock row)</span>
                         : <span className="text-gray-500">Type the sheet count in the Stock row above to check it against inventory.</span>}
                     </div>
                     {shortForJob && (
                       <div className="mt-1 font-medium">
-                        ⚠ Not enough free inventory — switch Paper Source to "Order New" and flag for purchasing.
+                        ⚠ Not enough on hand — switch Paper Source to "Order New" and flag for purchasing.
                       </div>
                     )}
                   </div>

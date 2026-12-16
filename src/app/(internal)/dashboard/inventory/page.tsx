@@ -1,24 +1,24 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
-import { Warehouse, Plus, X, Loader2, AlertTriangle, Search, Scissors, ArrowDownUp, ShoppingCart } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Warehouse, Plus, X, Loader2, Search, Scissors, ArrowDownUp, ShoppingCart } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
+import { PaperStockTable, StockForm, UsePaperForm } from "@/components/inventory/paper-stock";
+import type { StockItem } from "@/lib/paper-stock";
 
-interface Vendor { id: string; name: string; }
-interface Material { id: string; name: string; sku?: string | null; category?: string | null; unit: string; onHand: number; allocated: number; reorderPoint: number; vendor?: string | null; }
 interface Die { id: string; dieNumber: string; customerName: string | null; item: string | null; description: string | null; length: number | null; width: number | null; notes: string | null; dielineUrl?: string | null; dielineName?: string | null; }
 
-interface PaperUsageRecord { id: string; itemNumber: string | null; jobNumber: string | null; wipStatus: string | null; date: string | null; source: string | null; direction: string | null; quantityOut: number; weight: string | null; size: string | null; description: string | null; pricePerM: number | null; totalOut: number | null; }
+interface PaperUsageRecord { id: string; materialId?: string | null; enteredBy?: string | null; itemNumber: string | null; jobNumber: string | null; wipStatus: string | null; date: string | null; source: string | null; direction: string | null; quantityOut: number; weight: string | null; size: string | null; description: string | null; pricePerM: number | null; totalOut: number | null; }
 interface VendorPurchaseRecord { id: string; jobNumber: string | null; date: string | null; vendor: string | null; quantity: number; weight: string | null; size: string | null; description: string | null; pricePerM: number | null; total: number | null; quotedPricePerM: number | null; savings: number | null; }
 
 export default function InventoryPage() {
   const [tab, setTab] = useState<"materials" | "dies" | "usage" | "purchases">("materials");
-  const [materials, setMaterials] = useState<Material[]>([]);
+  const [materials, setMaterials] = useState<StockItem[]>([]);
   const [dies, setDies] = useState<Die[]>([]);
   const [dieTotal, setDieTotal] = useState(0);
   const [paperUsage, setPaperUsage] = useState<PaperUsageRecord[]>([]);
@@ -29,25 +29,31 @@ export default function InventoryPage() {
   const [purchaseSearch, setPurchaseSearch] = useState("");
   const [purchaseVendors, setPurchaseVendors] = useState<string[]>([]);
   const [vendorFilter, setVendorFilter] = useState("");
-  const [showModal, setShowModal] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [error, setError] = useState("");
-  const [form, setForm] = useState({ name: "", sku: "", category: "board", unit: "sheets", vendor: "", weight: "", coating: "", size: "", pricePerM: "", initialQty: "" });
-  const update = (f: string, v: string) => setForm((p) => ({ ...p, [f]: v }));
+  const [stockForm, setStockForm] = useState<StockItem | "new" | null>(null);
+  const [usePaper, setUsePaper] = useState(false);
+  const [usageError, setUsageError] = useState("");
   const [showDieModal, setShowDieModal] = useState(false);
   const [creatingDie, setCreatingDie] = useState(false);
   const [dieError, setDieError] = useState("");
   const [dieForm, setDieForm] = useState({ dieNumber: "", customerName: "", item: "", description: "", length: "", width: "", height: "", notes: "" });
   const updateDie = (f: string, v: string) => setDieForm((p) => ({ ...p, [f]: v }));
-  const [vendors, setVendors] = useState<Vendor[]>([]);
-  const [search, setSearch] = useState("");
   const [dieSearch, setDieSearch] = useState("");
 
+  const loadMaterials = () => { fetch("/api/materials").then(r => r.json()).then(d => setMaterials(d.materials || [])).catch(() => {}); };
+  const loadUsage = (q: string) => { fetch(`/api/paper-usage${q.length >= 2 ? `?search=${encodeURIComponent(q)}` : ""}`).then(r => r.json()).then(d => { setPaperUsage(d.records || []); setUsageTotal(d.total || 0); }).catch(() => {}); };
+  const reloadStock = () => { loadMaterials(); loadUsage(usageSearch); };
+  const undoUsage = async (r: PaperUsageRecord) => {
+    if (!confirm(`Undo ${r.quantityOut.toLocaleString()} sheets on job ${r.jobNumber}? They go back to On Hand.`)) return;
+    setUsageError("");
+    const res = await fetch(`/api/paper-usage/${r.id}`, { method: "DELETE" }).catch(() => null);
+    if (!res?.ok) setUsageError((await res?.json().catch(() => null))?.error || "Could not undo that entry.");
+    reloadStock();
+  };
+
   useEffect(() => {
-    fetch("/api/materials").then(r => r.json()).then(d => { if (d.materials?.length) setMaterials(d.materials); }).catch(() => {});
-    fetch("/api/companies?type=vendor").then(r => r.json()).then(d => setVendors(d.companies || [])).catch(() => {});
+    loadMaterials();
     fetch("/api/dies").then(r => r.json()).then(d => { setDies(d.dies || []); setDieTotal(d.total || 0); }).catch(() => {});
-    fetch("/api/paper-usage").then(r => r.json()).then(d => { setPaperUsage(d.records || []); setUsageTotal(d.total || 0); }).catch(() => {});
+    loadUsage("");
     fetch("/api/vendor-purchases").then(r => r.json()).then(d => { setPurchases(d.records || []); setPurchaseTotal(d.total || 0); setPurchaseVendors(d.vendors || []); }).catch(() => {});
   }, []);
 
@@ -60,26 +66,6 @@ export default function InventoryPage() {
     fetch(`/api/dies?search=${encodeURIComponent(q)}`).then(r => r.json()).then(d => { setDies(d.dies || []); setDieTotal(d.total || 0); }).catch(() => {});
   };
 
-  const shortages = materials.filter((m) => m.onHand < m.allocated);
-  const lowStock = materials.filter((m) => m.onHand < m.reorderPoint && m.onHand >= m.allocated);
-
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    if (!form.name) { setError("Name required"); return; }
-    setCreating(true);
-    try {
-      const res = await fetch("/api/materials", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
-      const data = await res.json();
-      if (!res.ok) { setError(data.error || "Failed"); setCreating(false); return; }
-      const qty = parseInt(form.initialQty) || 0;
-      setMaterials((p) => [...p, { ...data.material, onHand: qty, allocated: 0, reorderPoint: Math.max(Math.round(qty * 0.2), 50) }]);
-      setShowModal(false);
-      setForm({ name: "", sku: "", category: "board", unit: "sheets", vendor: "", weight: "", coating: "", size: "", pricePerM: "", initialQty: "" });
-    } catch { setError("Something went wrong"); }
-    setCreating(false);
-  };
-
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -90,8 +76,11 @@ export default function InventoryPage() {
             <p className="text-sm text-gray-500">{materials.length} materials, {dieTotal} cutting dies</p>
           </div>
         </div>
-        {tab === "materials" && (
-          <Button onClick={() => setShowModal(true)} className="gap-2"><Plus className="h-4 w-4" />Add Material</Button>
+        {(tab === "materials" || tab === "usage") && (
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setUsePaper(true)}>Use Paper</Button>
+            {tab === "materials" && <Button onClick={() => setStockForm("new")} className="gap-2"><Plus className="h-4 w-4" />Add Material</Button>}
+          </div>
         )}
         {tab === "dies" && (
           <Button onClick={() => setShowDieModal(true)} className="gap-2"><Plus className="h-4 w-4" />Add Die</Button>
@@ -127,59 +116,7 @@ export default function InventoryPage() {
       </div>
 
       {/* Materials Tab */}
-      {tab === "materials" && (
-        <>
-          <div className="grid grid-cols-3 gap-4">
-            <Card className="p-4 text-center"><p className="text-2xl font-bold text-gray-900">{materials.length}</p><p className="text-xs text-gray-500">Total Materials</p></Card>
-            <Card className="p-4 text-center"><p className="text-2xl font-bold text-red-600">{shortages.length}</p><p className="text-xs text-gray-500">Shortages</p></Card>
-            <Card className="p-4 text-center"><p className="text-2xl font-bold text-amber-600">{lowStock.length}</p><p className="text-xs text-gray-500">Low Stock</p></Card>
-          </div>
-
-          <Card className="p-4">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-              <Input placeholder="Search materials..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" />
-            </div>
-          </Card>
-
-          <Card>
-            <Table>
-              <TableHeader><TableRow><TableHead>Material</TableHead><TableHead>Vendor</TableHead><TableHead>SKU</TableHead><TableHead>Category</TableHead><TableHead className="text-right">On Hand</TableHead><TableHead className="text-right">Allocated</TableHead><TableHead className="text-right">Available</TableHead><TableHead className="text-right">Reorder Pt</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
-              <TableBody>
-                {materials.filter(m => !search || m.name.toLowerCase().includes(search.toLowerCase()) || (m.vendor || "").toLowerCase().includes(search.toLowerCase()) || (m.sku || "").toLowerCase().includes(search.toLowerCase())).map((m) => {
-                  const available = m.onHand - m.allocated;
-                  const isShort = m.onHand < m.allocated;
-                  const isLow = !isShort && m.onHand < m.reorderPoint;
-                  return (
-                    <TableRow key={m.id} className={`hover:bg-gray-50 transition-colors ${isShort ? "bg-red-50 hover:bg-red-100" : isLow ? "bg-amber-50 hover:bg-amber-100" : ""}`}>
-                      <TableCell className="font-medium">{m.name}</TableCell>
-                      <TableCell className="text-sm text-gray-600">{m.vendor || "—"}</TableCell>
-                      <TableCell className="font-mono text-xs text-gray-500">{m.sku || "—"}</TableCell>
-                      <TableCell><Badge className="bg-gray-100 text-gray-600">{m.category || "—"}</Badge></TableCell>
-                      <TableCell className="text-right">{m.onHand.toLocaleString()}</TableCell>
-                      <TableCell className="text-right">{m.allocated.toLocaleString()}</TableCell>
-                      <TableCell className={`text-right font-medium ${available < 0 ? "text-red-600" : "text-gray-900"}`}>{available.toLocaleString()}</TableCell>
-                      <TableCell className="text-right">{m.reorderPoint.toLocaleString()}</TableCell>
-                      <TableCell>
-                        {isShort ? <Badge className="bg-red-100 text-red-700"><AlertTriangle className="h-3 w-3 mr-1" />Shortage</Badge>
-                        : isLow ? <Badge className="bg-amber-100 text-amber-700">Low</Badge>
-                        : <Badge variant="success">In Stock</Badge>}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-                {materials.length === 0 && (
-                  <TableRow><TableCell colSpan={9} className="text-center py-12 text-gray-400">
-                    <Warehouse className="h-10 w-10 mx-auto mb-3 opacity-40" />
-                    <p>No materials yet</p>
-                    <p className="text-xs mt-1">Click "Add Material" or wait for Darrin's inventory import</p>
-                  </TableCell></TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </Card>
-        </>
-      )}
+      {tab === "materials" && <PaperStockTable items={materials} onEdit={setStockForm} />}
 
       {/* Cutting Dies Tab */}
       {tab === "dies" && (
@@ -251,6 +188,7 @@ export default function InventoryPage() {
       {/* Paper Usage Tab */}
       {tab === "usage" && (
         <>
+          {usageError && <div role="alert" className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg p-3">{usageError}</div>}
           <Card className="p-4">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
@@ -259,9 +197,7 @@ export default function InventoryPage() {
                 value={usageSearch}
                 onChange={(e) => {
                   setUsageSearch(e.target.value);
-                  const q = e.target.value;
-                  if (q.length >= 2) fetch(`/api/paper-usage?search=${encodeURIComponent(q)}`).then(r => r.json()).then(d => { setPaperUsage(d.records || []); setUsageTotal(d.total || 0); }).catch(() => {});
-                  else fetch("/api/paper-usage").then(r => r.json()).then(d => { setPaperUsage(d.records || []); setUsageTotal(d.total || 0); }).catch(() => {});
+                  loadUsage(e.target.value);
                 }}
                 className="pl-9"
               />
@@ -276,6 +212,7 @@ export default function InventoryPage() {
                   <TableHead>Description</TableHead>
                   <TableHead>Weight</TableHead>
                   <TableHead>Size</TableHead>
+                  <TableHead>Date</TableHead>
                   <TableHead>Direction</TableHead>
                   <TableHead className="text-right">Qty Out</TableHead>
                   <TableHead className="text-right">$/M</TableHead>
@@ -291,15 +228,16 @@ export default function InventoryPage() {
                     <TableCell className="text-sm">{r.description || "—"}</TableCell>
                     <TableCell className="text-xs">{r.weight || "—"}</TableCell>
                     <TableCell className="text-xs">{r.size || "—"}</TableCell>
+                    <TableCell className="text-xs">{r.date ? new Date(r.date).toLocaleDateString("en-US", { timeZone: "UTC" }) : "—"}</TableCell>
                     <TableCell><Badge className={r.direction === "OUT" ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-700"}>{r.direction || "—"}</Badge></TableCell>
                     <TableCell className="text-right font-medium">{r.quantityOut > 0 ? r.quantityOut.toLocaleString() : "—"}</TableCell>
                     <TableCell className="text-right text-xs">{r.pricePerM ? `$${r.pricePerM.toFixed(2)}` : "—"}</TableCell>
                     <TableCell className="text-right font-medium">{r.totalOut ? `$${r.totalOut.toFixed(2)}` : "—"}</TableCell>
-                    <TableCell><Badge className="bg-gray-100 text-gray-600 text-xs">{r.wipStatus || "—"}</Badge></TableCell>
+                    <TableCell>{r.materialId ? <button type="button" title={r.enteredBy ? `Entered by ${r.enteredBy}` : undefined} onClick={() => undoUsage(r)} className="text-xs text-brand-700 hover:underline">Undo</button> : <Badge className="bg-gray-100 text-gray-600 text-xs">{r.wipStatus || "—"}</Badge>}</TableCell>
                   </TableRow>
                 ))}
                 {paperUsage.length === 0 && (
-                  <TableRow><TableCell colSpan={10} className="text-center py-12 text-gray-400">No paper usage records found</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={11} className="text-center py-12 text-gray-400">No paper usage records found</TableCell></TableRow>
                 )}
               </TableBody>
             </Table>
@@ -382,48 +320,8 @@ export default function InventoryPage() {
         </>
       )}
 
-      {/* Add Material Modal */}
-      {showModal && (
-        <>
-          <div className="fixed inset-0 bg-black/50 z-50" onClick={() => setShowModal(false)} />
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-              <div className="flex items-center justify-between mb-4"><h2 className="text-lg font-semibold">Add Material</h2><button onClick={() => setShowModal(false)}><X className="h-5 w-5 text-gray-400" /></button></div>
-              <form onSubmit={handleCreate} className="space-y-4">
-                {error && <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg p-3">{error}</div>}
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Description *</label>
-                  <Input value={form.name} onChange={(e) => update("name", e.target.value)} placeholder="e.g. Stallion C/2/S White" autoFocus />
-                  {form.name.length >= 3 && materials.some(m => m.name.toLowerCase().includes(form.name.toLowerCase())) && (
-                    <div className="mt-1 rounded-lg border border-amber-200 bg-amber-50 p-2">
-                      <p className="text-xs font-medium text-amber-800">Possible duplicate:</p>
-                      {materials.filter(m => m.name.toLowerCase().includes(form.name.toLowerCase())).slice(0, 3).map(m => (
-                        <p key={m.id} className="text-xs text-amber-700">{m.name} ({m.sku || "no SKU"})</p>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <div className="grid grid-cols-3 gap-4">
-                  <div><label className="block text-sm font-medium text-gray-700 mb-1">Weight</label><Input value={form.weight} onChange={(e) => update("weight", e.target.value)} placeholder="e.g. 18pt, 100lb" /></div>
-                  <div><label className="block text-sm font-medium text-gray-700 mb-1">Coating</label><Select value={form.coating} onChange={(e) => update("coating", e.target.value)} options={[{ value: "", label: "Select..." }, { value: "C/1/S", label: "C/1/S" }, { value: "C/2/S", label: "C/2/S" }, { value: "Dull", label: "Dull" }, { value: "Gloss", label: "Gloss" }, { value: "Matte", label: "Matte" }, { value: "Uncoated", label: "Uncoated" }]} /></div>
-                  <div><label className="block text-sm font-medium text-gray-700 mb-1">Type</label><Select value={form.category} onChange={(e) => update("category", e.target.value)} options={[{ value: "board", label: "Board" }, { value: "cover", label: "Cover" }, { value: "text", label: "Text" }, { value: "substrate", label: "Other Substrate" }, { value: "ink", label: "Ink" }, { value: "coating", label: "Coating" }, { value: "adhesive", label: "Adhesive" }]} /></div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div><label className="block text-sm font-medium text-gray-700 mb-1">Size</label><Input value={form.size} onChange={(e) => update("size", e.target.value)} placeholder="e.g. 20 x 26" /></div>
-                  <div><label className="block text-sm font-medium text-gray-700 mb-1">SKU / Item #</label><Input value={form.sku} onChange={(e) => update("sku", e.target.value)} placeholder="e.g. INV-374" /></div>
-                </div>
-                <div className="grid grid-cols-3 gap-4">
-                  <div><label className="block text-sm font-medium text-gray-700 mb-1">Price per M ($)</label><Input type="number" step="0.01" value={form.pricePerM} onChange={(e) => update("pricePerM", e.target.value)} placeholder="e.g. 212.00" /></div>
-                  <div><label className="block text-sm font-medium text-gray-700 mb-1">Initial Qty</label><Input type="number" value={form.initialQty} onChange={(e) => update("initialQty", e.target.value)} placeholder="On hand" /></div>
-                  <div><label className="block text-sm font-medium text-gray-700 mb-1">Unit</label><Input value={form.unit} onChange={(e) => update("unit", e.target.value)} placeholder="sheets" /></div>
-                </div>
-                <div><label className="block text-sm font-medium text-gray-700 mb-1">Vendor</label><Select value={form.vendor} onChange={(e) => update("vendor", e.target.value)} options={[{ value: "", label: "Select vendor..." }, ...vendors.map(v => ({ value: v.name, label: v.name }))]} /></div>
-                <div className="flex gap-2"><Button type="button" variant="outline" className="flex-1" onClick={() => setShowModal(false)}>Cancel</Button><Button type="submit" className="flex-1" disabled={creating}>{creating ? <Loader2 className="h-4 w-4 animate-spin" /> : "Add Material"}</Button></div>
-              </form>
-            </div>
-          </div>
-        </>
-      )}
+      {stockForm && <StockForm item={stockForm === "new" ? null : stockForm} items={materials} onClose={() => setStockForm(null)} onSaved={reloadStock} />}
+      {usePaper && <UsePaperForm items={materials} onClose={() => setUsePaper(false)} onSaved={reloadStock} />}
 
       {/* Add Die Modal */}
       {showDieModal && (
