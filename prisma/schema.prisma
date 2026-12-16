@@ -824,6 +824,7 @@ model Job {
   samplesQty       Int?      // "MUST PUT 5 SAMPLES IN THIS JOB TICKET"
   binderyValues    Json?     // { score, perf, drill, pad, fold, count, stitch, collate, pockets, glue, wrap, other }: text on the line
   stockLines       Json?     // [{ size, qty, description, detail }] the ticket's Size / Quantity / Stock Description rows
+  statusBeforeShip String?  // status when its shipment took it off WIP, so undoing the shipment can put it back (12/16/26)
   ticketCustomer   Json?     // { address, city, state, zip, phone, fax } changed on this ticket only; blank = the customer's record (Carrie 12/16/26)
   proofForm        Json?     // what the CSR changed on the printed Proof Form; everything else comes from the ticket (Carrie 12/16/26)
   qaForm           Json?     // what was changed on the Dermazone Quality Assurance form (Kelsey 12/16/26)

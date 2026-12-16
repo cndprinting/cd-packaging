@@ -5,6 +5,7 @@ import { shipmentEmail, type NotifyKind } from "@/lib/shipping";
 import { deliveryLabel, jobTallies, onShipmentOut, syncFreight } from "@/lib/shipping-server";
 import { isShipGroup } from "@/lib/ship-groups";
 import { linesQty } from "@/lib/ship-qty";
+import { jobFollowsShipment, jobUndoShipment } from "@/lib/ship-job";
 
 const RELEASE_ROLES = ["OWNER", "GM", "ADMIN", "ACCOUNTING"];
 const esc = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -122,6 +123,10 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     data.status = b.status;
     if (goingOut && !s.shipDate && !("shipDate" in b)) data.shipDate = new Date();
     if (b.status === "DELIVERED" && !s.actualDelivery && !("actualDelivery" in b)) data.actualDelivery = new Date();
+    // Put back: drop the dates Godzilla filled in (they carry a time), keep ones Shayla typed.
+    const auto = (d: Date | null) => !!d && d.toISOString().slice(11) !== "00:00:00.000Z";
+    if (s.status === "DELIVERED" && b.status !== "DELIVERED" && auto(s.actualDelivery) && !("actualDelivery" in b)) data.actualDelivery = null;
+    if (s.status !== "PREPARING" && b.status === "PREPARING" && auto(s.shipDate) && !("shipDate" in b)) data.shipDate = null;
   }
   let shipment: any = await prisma.shipment.update({ where: { id: s.id }, data, include: { items: true } });
   // Freight cost onto the invoice's freight line (Shayla 11/18).
@@ -135,13 +140,15 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   if (!isJob && !OUT.includes(s.status) && OUT.includes(shipment.status)) {
     try { await onShipmentOut(prisma, shipment, c.session); } catch (e) { console.error("shipment out effects failed", e); }
   }
-  // Move the job with its shipment (a partial doesn't ship the whole job).
-  if (isJob && b.status && shipment.jobId) {
+  // Move the job with its shipment (a partial doesn't ship the whole job), and back again when the
+  // shipment is put back (Shayla 12/16/26).
+  if (isJob) {
     try {
-      const job = await prisma.job.findUnique({ where: { id: shipment.jobId }, select: { status: true } });
-      const order = ["PACKED", "SHIPPED", "DELIVERED", "INVOICED"];
-      const target = b.status === "DELIVERED" ? "DELIVERED" : OUT.includes(b.status) ? "SHIPPED" : null;
-      if (job && target && !shipment.isPartial && order.indexOf(job.status) < order.indexOf(target)) await prisma.job.update({ where: { id: shipment.jobId }, data: { status: target as any } });
+      const steps = ["PREPARING", "PICKED_UP", "IN_TRANSIT", "DELIVERED"];
+      const putBack = !!b.status && s.status !== shipment.status && (shipment.status === "PREPARING" || (s.status === "DELIVERED" && steps.includes(shipment.status)));
+      const nowPartial = !!b.partialSetByHand && !s.isPartial && shipment.isPartial;
+      if (putBack || nowPartial) await jobUndoShipment(prisma, shipment.jobId, c.session);
+      else if (b.status || s.isPartial !== shipment.isPartial || s.jobId !== shipment.jobId) await jobFollowsShipment(prisma, shipment);
     } catch (e) { console.error("job status from shipment failed", e); }
   }
   return NextResponse.json({ shipment });

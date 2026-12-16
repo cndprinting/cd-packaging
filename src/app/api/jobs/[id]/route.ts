@@ -225,6 +225,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       await linkEstimate(prisma, id, updates.estimateNumber, { by: session.name }).catch((e) => console.error("estimate link failed", e));
     }
 
+    if (updateData.jobNumber) try { const { linkShipmentsToJob } = await import("@/lib/ship-job"); await linkShipmentsToJob(prisma, id); } catch (e) { console.error("shipment link failed", e); }
+
     // Audit trail — log what changed
     const changedFields = Object.keys(updateData).join(", ");
     await prisma.activityLog.create({

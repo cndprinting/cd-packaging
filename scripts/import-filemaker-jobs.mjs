@@ -190,7 +190,7 @@ if (APPLY) {
     }
     for (const id of reopen) await c.query(`update "Job" set status = 'ARTWORK_RECEIVED', "updatedAt" = now() where id = $1`, [id]);
     await c.query("COMMIT");
-    console.log(`Applied: ${toAdd.length} jobs added, ${reopen.length} reopened.`);
+    console.log(`Applied: ${toAdd.length} jobs added, ${reopen.length} reopened. Next: scripts/link-shipments.mts links Shayla's shipments to them.`);
   } catch (e) { await c.query("ROLLBACK"); throw e; }
 }
 await c.end();

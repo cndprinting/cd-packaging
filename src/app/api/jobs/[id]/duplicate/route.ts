@@ -223,6 +223,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }).catch(() => {});
 
     // Same as entering a new job: Darrin's notice + the deposit invoice when the terms need one.
+    try { const { linkShipmentsToJob } = await import("@/lib/ship-job"); await linkShipmentsToJob(prisma, newJob.id); } catch (e) { console.error("shipment link failed", e); }
     try { const { notifyPlantNewJob } = await import("@/lib/routing"); await notifyPlantNewJob(prisma, newJob.id, { name: session.name, email: session.email }); } catch (e) { console.error("plant notice failed", e); }
     try { const { draftDepositInvoice } = await import("@/lib/press-gate"); await draftDepositInvoice(prisma, newJob.id, { byName: session.name, byEmail: session.email }); } catch (e) { console.error("deposit draft failed", e); }
 
