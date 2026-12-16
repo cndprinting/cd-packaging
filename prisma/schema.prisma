@@ -2309,3 +2309,28 @@ model CreditAppFile {
 
   @@index([appId])
 }
+
+// Jobs Mary turned down because they're too big for our press (Benjy 12/16/26: "I'd love if the
+// AI could just track it subtly"). Filled nightly by src/lib/size-declines.ts from Mary's sent mail.
+// Shown on no screen; Benjy gets a monthly email. Never linked to a lead or quote.
+model SizeDecline {
+  id             String   @id @default(cuid())
+  messageId      String?  // Mary's email (null = the starting list found by hand 12/15/26)
+  conversationId String?
+  declinedAt     DateTime
+  customer       String
+  rep            String?  // who Mary was answering
+  item           String
+  size           String?  // as written in the emails
+  flatW          Float?   // flat size in inches, only when the emails give it
+  flatL          Float?
+  quantity       String?
+  value          String?  // only when the emails give a dollar figure
+  fits40         String   @default("unknown") // yes | no | unknown: would it fit a 28x40 sheet
+  words          String?  // Mary's own words
+  note           String?
+  createdAt      DateTime @default(now())
+
+  @@index([declinedAt])
+  @@index([conversationId])
+}
