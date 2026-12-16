@@ -485,7 +485,7 @@ export async function PUT(request: NextRequest) {
               flatSizeHeight: jt.flatSizeHeight ?? undefined,
               finishedWidth: jt.finishedWidth ?? parseDim("width") ?? undefined,
               finishedHeight: jt.finishedHeight ?? parseDim("height") ?? undefined,
-              numberUp: jt.numberUp ?? undefined,
+              numberUp: jt.numberUp ?? undefined, ...(jt.numberUp ? { upText: null } : {}),
               stockDescription: jt.stockDescription || specs.paperStock || specs.stockDescription || undefined,
               inkFront: jt.inkFront ?? undefined,
               inkBack: jt.inkBack ?? undefined,

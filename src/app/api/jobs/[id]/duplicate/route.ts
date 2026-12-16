@@ -120,7 +120,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         pressAssignment: sourceJob.pressAssignment,
         pressFormat: sourceJob.pressFormat,
         imposition: sourceJob.imposition,
-        numberUp: sourceJob.numberUp,
+        numberUp: sourceJob.numberUp, upText: (sourceJob as any).upText,
         runningSize: sourceJob.runningSize,
         makeReadyCount: sourceJob.makeReadyCount,
         firstPassCount: null, // clear production data
@@ -206,7 +206,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       await prisma.pressRun.createMany({
         data: sourceJob.pressRuns.map((r: any) => ({
           jobId: newJob.id, press: r.press, formNumber: r.formNumber, finishCount: r.finishCount, makeReady: r.makeReady,
-          runningSize: r.runningSize, imposition: r.imposition, numberUp: r.numberUp, inkSpec: r.inkSpec, sortOrder: r.sortOrder,
+          runningSize: r.runningSize, imposition: r.imposition, numberUp: r.numberUp, upText: r.upText, inkSpec: r.inkSpec, sortOrder: r.sortOrder,
           firstPassCount: null, finalPressCount: null, pressmanInitials: null,
         })),
       });

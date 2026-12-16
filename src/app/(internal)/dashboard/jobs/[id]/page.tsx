@@ -30,6 +30,7 @@ import {
   getStatusColor, getStatusLabel, getPriorityColor, formatDate, formatNumber,
 } from "@/lib/utils";
 import { getStageGroupMeta } from "@/lib/stage-groups";
+import { upShown } from "@/lib/number-up";
 
 // ---------------------------------------------------------------------------
 // Stage definitions
@@ -101,6 +102,7 @@ interface JobData {
   pressFormat?: string;
   imposition?: string;
   numberUp?: number;
+  upText?: string | null;
   runningSize?: string;
   makeReadyCount?: number;
   firstPassCount?: number;
@@ -351,7 +353,7 @@ export default function JobDetailPage() {
             ledInk: j.ledInk || false,
             pressFormat: j.pressFormat || "",
             imposition: j.imposition || "",
-            numberUp: j.numberUp || 0,
+            numberUp: j.numberUp || 0, upText: j.upText ?? null,
             runningSize: j.runningSize || "",
             makeReadyCount: j.makeReadyCount || 0,
             firstPassCount: j.firstPassCount || 0,
@@ -1554,10 +1556,10 @@ export default function JobDetailPage() {
             <div>
               <SectionLabel># Up</SectionLabel>
               <Input
-                type="number"
-                defaultValue={job.numberUp || ""}
-                placeholder="0"
-                onBlur={(e) => updateJobField("numberUp", parseInt(e.target.value) || 0)}
+                defaultValue={upShown(job)}
+                placeholder="Number, or pages like 1-4"
+                maxLength={40}
+                onBlur={(e) => { const v = e.target.value.trim(); if (v !== upShown(job)) updateJobField("upText", v); }}
               />
             </div>
             <div>
@@ -1622,10 +1624,10 @@ export default function JobDetailPage() {
                 const makeReady = prompt("Make Ready:", job.makeReadyCount ? String(job.makeReadyCount) : "");
                 const runSize = prompt("Running Size (e.g. 23X29):", job.runningSize || "");
                 const imp = prompt("Imposition (e.g. 1-Side):", job.imposition || "");
-                const nUp = prompt("# Up:", job.numberUp ? String(job.numberUp) : "");
+                const nUp = prompt("# Up (a number, or pages like 1-4):", upShown(job));
                 const ink = prompt("Ink (e.g. 5/0):", job.inkFront || "");
                 if (press) {
-                  const res = await fetch(`/api/jobs/${jobId}/lines`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "pressRun", press, formNumber: form, finishCount: finish, makeReady, runningSize: runSize, imposition: imp, numberUp: nUp, inkSpec: ink }) });
+                  const res = await fetch(`/api/jobs/${jobId}/lines`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "pressRun", press, formNumber: form, finishCount: finish, makeReady, runningSize: runSize, imposition: imp, upText: nUp, inkSpec: ink }) });
                   if (res.ok) {
                     setFeedback({ msg: "Press run added", type: "success" }); setTimeout(() => setFeedback(null), 2000);
                     const lr = await fetch(`/api/jobs/${jobId}/lines`);
@@ -1641,10 +1643,10 @@ export default function JobDetailPage() {
                 <tbody>
                   {((job as any).pressRuns && (job as any).pressRuns.length > 0) ? (
                     (job as any).pressRuns.map((pr: any, i: number) => (
-                      <tr key={pr.id || i} className="border-t"><td className="p-2">{pr.press || "—"}</td><td className="p-2">{pr.formNumber || "—"}</td><td className="p-2 text-right">{pr.finishCount?.toLocaleString() || "—"}</td><td className="p-2 text-right">{pr.makeReady?.toLocaleString() || "—"}</td><td className="p-2">{pr.runningSize || "—"}</td><td className="p-2">{pr.imposition || "—"}</td><td className="p-2 text-right">{pr.numberUp || "—"}</td><td className="p-2">{pr.inkSpec || "—"}</td></tr>
+                      <tr key={pr.id || i} className="border-t"><td className="p-2">{pr.press || "—"}</td><td className="p-2">{pr.formNumber || "—"}</td><td className="p-2 text-right">{pr.finishCount?.toLocaleString() || "—"}</td><td className="p-2 text-right">{pr.makeReady?.toLocaleString() || "—"}</td><td className="p-2">{pr.runningSize || "—"}</td><td className="p-2">{pr.imposition || "—"}</td><td className="p-2 text-right">{upShown(pr) || "—"}</td><td className="p-2">{pr.inkSpec || "—"}</td></tr>
                     ))
                   ) : (
-                    <tr className="border-t"><td className="p-2">{job.pressAssignment || "—"}</td><td className="p-2">{job.pressFormat || "—"}</td><td className="p-2 text-right">{job.finalPressCount || "—"}</td><td className="p-2 text-right">{job.makeReadyCount || "—"}</td><td className="p-2">{job.runningSize || "—"}</td><td className="p-2">{job.imposition || "—"}</td><td className="p-2 text-right">{job.numberUp || "—"}</td><td className="p-2">{job.inkFront || "—"}</td></tr>
+                    <tr className="border-t"><td className="p-2">{job.pressAssignment || "—"}</td><td className="p-2">{job.pressFormat || "—"}</td><td className="p-2 text-right">{job.finalPressCount || "—"}</td><td className="p-2 text-right">{job.makeReadyCount || "—"}</td><td className="p-2">{job.runningSize || "—"}</td><td className="p-2">{job.imposition || "—"}</td><td className="p-2 text-right">{upShown(job) || "—"}</td><td className="p-2">{job.inkFront || "—"}</td></tr>
                   )}
                 </tbody>
               </table>

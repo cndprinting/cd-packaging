@@ -15,6 +15,7 @@ import { Loader2 } from "lucide-react";
 import { stockOut } from "@/lib/stock-out";
 import { parseLine, runStyle, hasRich, stripRich, lookFor, wholeLook, runsToLine } from "@/lib/rich-text";
 import { RichTextBox, StyledInput } from "@/components/ui/rich-text-box";
+import { upShown } from "@/lib/number-up";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -117,7 +118,7 @@ export default function PrintJobTicketPage() {
   const save = async (patch: Record<string, unknown>, undoing = false) => {
     if (!undoing) {
       const before: Record<string, unknown> = {};
-      for (const k of Object.keys(patch)) before[k] = k === "customerNumber" ? job.order?.company?.customerNumber ?? null : k === "csrName" ? job.csr?.name ?? "" : k === "salesRepName" ? job.salesRep?.name ?? "" : job[k] ?? null;
+      for (const k of Object.keys(patch)) before[k] = k === "customerNumber" ? job.order?.company?.customerNumber ?? null : k === "csrName" ? job.csr?.name ?? "" : k === "salesRepName" ? job.salesRep?.name ?? "" : k === "upText" ? upShown(job) : job[k] ?? null;
       setSteps((s) => [...s.slice(-49), { before }]);
     }
     setJob((j: any) => {
@@ -204,7 +205,7 @@ export default function PrintJobTicketPage() {
     if (!undoing) {
       const cur = (job[list] || []).find((x: any) => x.id === id) || {};
       const before: Record<string, unknown> = {};
-      for (const k of Object.keys(patch)) before[k] = cur[k] ?? null;
+      for (const k of Object.keys(patch)) before[k] = k === "upText" ? upShown(cur) : cur[k] ?? null;
       setSteps((s) => [...s.slice(-49), { line: id, kind, before }]);
     }
     setJob((j: any) => ({ ...j, [list]: (j[list] || []).map((x: any) => (x.id === id ? { ...x, ...patch } : x)) }));
@@ -253,7 +254,7 @@ export default function PrintJobTicketPage() {
   const jobXX = job.inkColors || xx(job.inkFront, job.inkBack);
   const runs: any[] = (job.pressRuns || []).length ? job.pressRuns : (job.pressAssignment || job.runningSize || job.imposition || job.inkColors) ? [{
     press: job.pressAssignment, formNumber: job.pressFormat || "1", finishCount: job.finalPressCount, makeReady: job.makeReadyCount, runningSize: job.runningSize,
-    imposition: job.imposition, numberUp: job.numberUp, inkSpec: jobXX, firstPassCount: job.firstPassCount, finalPressCount: null, pressmanInitials: job.pressmanInitials,
+    imposition: job.imposition, numberUp: job.numberUp, upText: job.upText, inkSpec: jobXX, firstPassCount: job.firstPassCount, finalPressCount: null, pressmanInitials: job.pressmanInitials,
   }] : [];
   const P = (i: number, key: string, text: any) => (i === 0 && !hasRuns ? F(key, text) : text); // row 1 = the job's own press fields
   const pressRows = [...runs, ...Array(Math.max(0, 12 - runs.length)).fill(null)];
@@ -420,7 +421,7 @@ export default function PrintJobTicketPage() {
                 <td>{pressPick(job.pressAssignment || "", (v) => save({ pressAssignment: v }), "Press")}</td><td>{X("pressFormat", "", { label: "Form number or info" })}</td>
                 <td>{X("finalPressCount", "", { kind: "int", label: "Finish count" })}</td><td>{X("makeReadyCount", "", { kind: "int", label: "Make ready" })}</td>
                 <td>{X("runningSize", "", { label: "Running size" })}</td><td>{X("imposition", "", { label: "Imposition" })}</td>
-                <td>{X("numberUp", "", { kind: "int", label: "Number up" })}</td><td>{X("inkColors", "", { raw: jobXX, label: "X / X ink colors, like 4/0" })}</td>
+                <td>{X("numberUp", "", { raw: upShown(job), label: "Number up, or pages like 1-4", onSave: (v) => save({ upText: v.trim() }) })}</td><td>{X("inkColors", "", { raw: jobXX, label: "X / X ink colors, like 4/0" })}</td>
                 <td>{X("firstPassCount", "", { kind: "int", label: "First pass count" })}</td><td /><td>{X("pressmanInitials", "", { label: "Pressman initials" })}</td>
               </> : edit && hasRuns && i < job.pressRuns.length ? (() => {
                 const pr = job.pressRuns[i];
@@ -430,14 +431,14 @@ export default function PrintJobTicketPage() {
                   <td>{pressPick(pr.press || "", (v) => saveLine(pr.id, { press: v }, false, "pressRun"), `Press, ${n}`)}</td><td>{t("formNumber", "Form number")}</td>
                   <td>{t("finishCount", "Finish count", true)}</td><td>{t("makeReady", "Make ready", true)}</td>
                   <td>{t("runningSize", "Running size")}</td><td>{t("imposition", "Imposition")}</td>
-                  <td>{t("numberUp", "Number up", true)}</td><td>{t("inkSpec", "X / X ink colors")}</td>
+                  <td>{X(`pr${i}-numberUp`, "", { raw: upShown(pr), label: `Number up, or pages like 1-4, ${n}`, onSave: (v) => saveLine(pr.id, { upText: v.trim() }, false, "pressRun") })}</td><td>{t("inkSpec", "X / X ink colors")}</td>
                   <td>{t("firstPassCount", "First pass count", true)}</td><td>{t("finalPressCount", "Final press count", true)}</td><td>{t("pressmanInitials", "Pressman initials")}</td>
                 </>;
               })() : <>
               <td style={{ textAlign: "center" }}>{r ? pressName(r.press) : ""}</td><td style={{ textAlign: "center" }}>{P(i, "pressFormat", r?.formNumber || "")}</td>
               <td style={{ textAlign: "center" }}>{r ? P(i, "finalPressCount", num(r.finishCount)) : ""}</td><td style={{ textAlign: "center" }}>{r ? P(i, "makeReadyCount", num(r.makeReady)) : ""}</td>
               <td style={{ textAlign: "center" }}>{P(i, "runningSize", r?.runningSize || "")}</td><td style={{ textAlign: "center" }}>{P(i, "imposition", r?.imposition || "")}</td>
-              <td style={{ textAlign: "center" }}>{P(i, "numberUp", r?.numberUp || "")}</td><td style={{ textAlign: "center" }}>{r ? xx(r.inkSpec) : ""}</td>
+              <td style={{ textAlign: "center" }}>{P(i, "numberUp", upShown(r))}</td><td style={{ textAlign: "center" }}>{r ? xx(r.inkSpec) : ""}</td>
               <td style={{ textAlign: "center" }}>{r ? P(i, "firstPassCount", num(r.firstPassCount)) : ""}</td><td style={{ textAlign: "center" }}>{r ? num(r.finalPressCount) : ""}</td><td style={{ textAlign: "center" }}>{P(i, "pressmanInitials", r?.pressmanInitials || "")}</td>
               </>}
               <td style={{ border: 0, paddingLeft: 8, fontWeight: 400 }}>{BINDERY[i] && (() => { const [k, l, c] = BINDERY[i]; return <span style={{ display: "flex", alignItems: "center" }}><span className={`box${tc}`} {...(c ? tog(c) : edit ? { onClick: togOther, role: "button", title: "Click to change" } : {})}>{bOn(k, c) ? "X" : ""}</span><span style={{ width: 46, fontSize: 11.5 }}>{l}</span><span style={{ flex: 1, borderBottom: "1px solid #000", fontWeight: 700, fontSize: 10, textDecoration: bv[k] && !edit ? "underline" : undefined, whiteSpace: "normal", wordBreak: "break-word", lineHeight: 1.1, ...red(bv[k]) }}>{X(`bind-${k}`, <Rich text={bv[k]} />, { rich: true, raw: (job.binderyValues || {})[k] || (k === "other" ? bv.other || "" : ""), label: `${l} instructions`, onSave: (v) => saveBind(k, v) })}</span></span>; })()}</td>
@@ -486,7 +487,7 @@ export default function PrintJobTicketPage() {
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 16, fontWeight: 700, borderLeft: "3px solid #000", paddingLeft: 3 }}><span>{job.jobNumber}</span><span style={{ fontWeight: 400, marginLeft: 30 }}>{co.name}</span></div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, borderLeft: "1px solid #000" }}><span><span className="box">{job.pressCheck ? "X" : ""}</span>Press Check</span><span style={{ background: "#999", color: "#000", fontWeight: 700, padding: "3px 1px", display: "inline-flex", alignItems: "center", gap: 4 }}>PAPER<span style={{ display: "inline-block", width: 18, height: 18, borderRadius: "50%", background: "#fff", border: "1px solid #000" }} /></span><span style={{ fontWeight: 700 }}>Due: {F("dueDate", d(job.dueDate))}</span></div>
           <div style={{ display: "flex", gap: 10, fontWeight: 700 }}><span>{F("name", job.name)}</span><span style={{ fontWeight: 400 }}><span className="box">{job.ledInk ? "X" : ""}</span>LED INK</span><span style={{ fontWeight: 400, fontSize: 9 }}>{job.varnish || ""}</span></div>
-          <div style={{ display: "flex", gap: 10 }}><b style={{ fontSize: 14, fontStyle: "italic", textDecoration: "underline" }}>Press:</b>{first ? <span>{first.formNumber || ""}&nbsp;&nbsp;{num(first.finishCount)}&nbsp;&nbsp;{first.runningSize || ""}&nbsp;&nbsp;{first.imposition || ""}&nbsp;&nbsp;{first.numberUp || ""}&nbsp;&nbsp;{xx(first.inkSpec)}</span> : null}</div>
+          <div style={{ display: "flex", gap: 10 }}><b style={{ fontSize: 14, fontStyle: "italic", textDecoration: "underline" }}>Press:</b>{first ? <span>{first.formNumber || ""}&nbsp;&nbsp;{num(first.finishCount)}&nbsp;&nbsp;{first.runningSize || ""}&nbsp;&nbsp;{first.imposition || ""}&nbsp;&nbsp;{upShown(first)}&nbsp;&nbsp;{xx(first.inkSpec)}</span> : null}</div>
           <div style={{ fontWeight: 700, fontSize: 10 }}>{stockRaw[0]?.description || ""}<br />{stockRaw[0]?.detail || ""}</div>
           <div style={{ display: "flex", gap: 10 }}><b style={{ fontStyle: "italic", textDecoration: "underline" }}>Bindery:</b><span>{binderyShort}</span></div>
         </div>

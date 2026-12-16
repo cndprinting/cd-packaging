@@ -5,7 +5,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
-type J = { id: string; jobNumber: string; name: string; quantity: number; dueDate: string | null; customer: string; inks: string | null; foils: string | null; dieNumber: string | null; routeStatus: string | null; notes: string | null; priority: string; status?: string; runDate?: string | null; impressions?: number | null; numberUp?: number | null; sheetSize?: string | null; layout?: string | null; paper?: string | null; dieCutter?: string | null; gluer?: string | null; glueDate?: string | null; press?: string | null };
+type J = { id: string; jobNumber: string; name: string; quantity: number; dueDate: string | null; customer: string; inks: string | null; foils: string | null; dieNumber: string | null; routeStatus: string | null; notes: string | null; priority: string; status?: string; runDate?: string | null; impressions?: number | null; numberUp?: number | null; upText?: string | null; sheetSize?: string | null; layout?: string | null; paper?: string | null; dieCutter?: string | null; gluer?: string | null; glueDate?: string | null; press?: string | null };
 type M = { code: string; name: string; kind: string; plateDate?: string; jobs: J[] };
 const GLUER: Record<string, string> = { "VEGA-01": "Vega", "OMNI-FOLD": "Omni" };
 const DIE: Record<string, string> = { "YOCO-85E": "Yoco 85e", "YOCO-85T": "Yoco 85t", "KLUGE-01": "Kluge", "HEID-01": "Heidelberg" };
@@ -85,7 +85,7 @@ function Sheets() {
                     <div style={{ fontSize: 14, marginTop: 2 }}>{j.name}</div>
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(4, auto)", gap: "2px 10px", marginTop: 6, fontSize: 12 }}>
                       <span style={lab}># up</span><span style={lab}>Sheet</span><span style={lab}>Layout</span><span style={lab}>Total imp.</span>
-                      <b>{j.numberUp || ""}</b><b>{j.sheetSize || ""}</b><b>{j.layout || ""}</b><b style={{ fontSize: 15 }}>{j.impressions ? j.impressions.toLocaleString() : ""}</b>
+                      <b>{j.upText || j.numberUp || ""}</b><b>{j.sheetSize || ""}</b><b>{j.layout || ""}</b><b style={{ fontSize: 15 }}>{j.impressions ? j.impressions.toLocaleString() : ""}</b>
                     </div>
                     <div style={{ marginTop: 6 }}><span style={lab}>Paper: </span><b style={{ fontSize: 13 }}>{j.paper || ""}</b></div>
                   </div>

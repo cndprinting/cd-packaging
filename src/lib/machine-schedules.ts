@@ -61,7 +61,7 @@ export async function machineSchedules(prisma: any, codes?: string[], opts: { pl
     // A job given a machine on the Letterpress view counts even before its first status (12/10/26).
     where: { createdAt: { gte: JOBS_LIVE_SINCE }, archivedAt: null, AND: [{ OR: [{ routedAt: { not: null } }, { dieCutterCode: { not: null } }, { gluerCode: { not: null } }] }], OR: or },
     select: { id: true, jobNumber: true, name: true, quantity: true, dueDate: true, status: true, priority: true, inkFront: true, inkBack: true, foils: true, dieNumber: true, routeStatus: true, routeTasks: true, generalNotes: true, routeNote: true, pressNotes: true, pressAssignment: true, dieCutterCode: true, gluerCode: true,
-      numberUp: true, runningSize: true, imposition: true, stockDescription: true, stockLines: true, order: { select: { company: { select: { name: true } } } } } as any,
+      numberUp: true, upText: true, runningSize: true, imposition: true, stockDescription: true, stockLines: true, order: { select: { company: { select: { name: true } } } } } as any,
   }) : [];
   // Every machine's order + run day for these jobs (the glue date comes from the gluer's).
   const orders = jobs.length ? await prisma.scheduleOrder.findMany({ where: { jobId: { in: jobs.map((j: any) => j.id) } } }) : [];
@@ -102,7 +102,7 @@ export async function machineSchedules(prisma: any, codes?: string[], opts: { pl
     press: j.pressAssignment || null, plate: picked.has(j.id),
     // Operator card (Benjy 12/1/26): run day, impressions (qty / # up), sheet, paper, gluer + glue date.
     runDate: code ? dayOf(code, j.id) : null,
-    numberUp: j.numberUp || null, impressions: rowOf(j.dieCutterCode, j.id)?.amount ?? (j.quantity ? Math.ceil(j.quantity / (j.numberUp > 0 ? j.numberUp : 1)) : null),
+    numberUp: j.numberUp || null, upText: j.upText || null, impressions: rowOf(j.dieCutterCode, j.id)?.amount ?? (j.quantity ? Math.ceil(j.quantity / (j.numberUp > 0 ? j.numberUp : 1)) : null),
     seq: rowOf(code, j.id)?.seq ?? null, // the order he typed for that day
     // On a gluer: total pieces to glue, when he typed one.
     runQty: code && code === j.gluerCode ? rowOf(code, j.id)?.amount ?? null : null,

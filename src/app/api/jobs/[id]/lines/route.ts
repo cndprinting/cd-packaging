@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { repJobGuard } from "@/lib/rep-scope";
 import { getSession } from "@/lib/session";
+import { upData } from "@/lib/number-up";
 import { staffSession, denied } from "@/lib/api-guard";
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -58,7 +59,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           finishCount: data.finishCount ? parseInt(data.finishCount) : null,
           makeReady: data.makeReady ? parseInt(data.makeReady) : null,
           runningSize: data.runningSize, imposition: data.imposition,
-          numberUp: data.numberUp ? parseInt(data.numberUp) : null,
+          ...upData(data.upText ?? data.numberUp),
           inkSpec: data.inkSpec, firstPassCount: data.firstPassCount ? parseInt(data.firstPassCount) : null,
           finalPressCount: data.finalPressCount ? parseInt(data.finalPressCount) : null,
           pressmanInitials: data.pressmanInitials, sortOrder: count,
@@ -89,7 +90,7 @@ export async function PATCH(request: NextRequest) {
 
     // Whitelist editable fields per type to prevent arbitrary column writes.
     const lineItemFields = new Set(["description", "quantity", "flatSize", "finishedWidth", "finishedHeight", "inkSpec", "productCode", "batchNumber", "poNumber"]);
-    const pressRunFields = new Set(["press", "formNumber", "finishCount", "makeReady", "runningSize", "imposition", "numberUp", "inkSpec", "firstPassCount", "finalPressCount", "pressmanInitials"]);
+    const pressRunFields = new Set(["press", "formNumber", "finishCount", "makeReady", "runningSize", "imposition", "numberUp", "upText", "inkSpec", "firstPassCount", "finalPressCount", "pressmanInitials"]);
 
     // Coerce value types based on the schema column.
     const numericFields = new Set(["quantity", "finishCount", "makeReady", "numberUp", "firstPassCount", "finalPressCount"]);
@@ -106,7 +107,7 @@ export async function PATCH(request: NextRequest) {
     }
     if (type === "pressRun") {
       if (!pressRunFields.has(field)) return NextResponse.json({ error: "Field not editable" }, { status: 400 });
-      const run = await prisma.pressRun.update({ where: { id: itemId }, data: { [field]: coerced } });
+      const run = await prisma.pressRun.update({ where: { id: itemId }, data: field === "upText" || field === "numberUp" ? upData(value) : { [field]: coerced } });
       return NextResponse.json({ run });
     }
     return NextResponse.json({ error: "Invalid type" }, { status: 400 });

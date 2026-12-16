@@ -749,6 +749,7 @@ model Job {
   pressFormat      String?
   imposition       String?
   numberUp         Int?
+  upText           String?  // # UP typed as words, like pages "1-4" on a book; numberUp is empty then (Kelsey 12/16/26)
   runningSize      String?
   makeReadyCount   Int?
   firstPassCount   Int?
@@ -1223,6 +1224,7 @@ model PressRun {
   runningSize    String?  // e.g. "23X29"
   imposition     String?  // e.g. "1-Side"
   numberUp       Int?
+  upText         String?  // # UP typed as words, like pages "1-4" on a book; numberUp is empty then (Kelsey 12/16/26)
   inkSpec        String?  // e.g. "5/0"
   firstPassCount Int?
   finalPressCount Int?

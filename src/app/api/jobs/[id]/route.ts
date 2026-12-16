@@ -1,3 +1,4 @@
+import { upData } from "@/lib/number-up";
 import { NextRequest, NextResponse } from "next/server";
 import { repJobGuard } from "@/lib/rep-scope";
 import { getSession } from "@/lib/session";
@@ -144,6 +145,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     if (updates.packaging !== undefined && updates.deliveryPackaging === undefined) updates.deliveryPackaging = updates.packaging;
     for (const f of stringFields) { if (updates[f] !== undefined) updateData[f] = typeof updates[f] === "boolean" ? null : updates[f] === null ? null : String(updates[f]).slice(0, 2000) || null; }
     if (updates.preflightReport !== undefined) updateData.preflightReport = String(updates.preflightReport ?? "").slice(0, 10000) || null; // longer than the other boxes
+    if (updates.upText !== undefined) Object.assign(updateData, upData(updates.upText)); // "24" or pages "1-4" (Kelsey 12/16/26)
+    else if (updates.numberUp !== undefined) updateData.upText = null;
     if (updates.partialDue !== undefined) updateData.partialDue = updates.partialDue ? new Date(updates.partialDue) : null;
     // Bindery lines: text next to each box, like FileMaker ("Wrap: 100'S").
     const BIND = ["score", "perf", "drill", "pad", "fold", "count", "stitch", "collate", "pockets", "glue", "wrap", "other"];
