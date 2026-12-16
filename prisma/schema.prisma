@@ -728,6 +728,7 @@ model Job {
 
   // Stock & Materials
   stockDescription String?
+  stockMaterialId  String?   // the inventory item picked; names repeat across sizes (12/16/26)
   fscCertified     Boolean   @default(false)
   blanketNumber    String?
   dieNumber        String?

@@ -99,7 +99,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         numPages: sourceJob.numPages,
 
         // Stock & Materials
-        stockDescription: sourceJob.stockDescription,
+        stockDescription: sourceJob.stockDescription, stockMaterialId: (sourceJob as any).stockMaterialId ?? null,
         fscCertified: sourceJob.fscCertified,
         blanketNumber: sourceJob.blanketNumber,
         dieNumber: sourceJob.dieNumber,

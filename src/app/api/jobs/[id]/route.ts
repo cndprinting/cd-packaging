@@ -144,6 +144,13 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     // The job page sends "packaging"; the column is deliveryPackaging (it never saved before 11/20).
     if (updates.packaging !== undefined && updates.deliveryPackaging === undefined) updates.deliveryPackaging = updates.packaging;
     for (const f of stringFields) { if (updates[f] !== undefined) updateData[f] = typeof updates[f] === "boolean" ? null : updates[f] === null ? null : String(updates[f]).slice(0, 2000) || null; }
+    // The paper picked from inventory. Text typed or sent without an item is not tied to one (12/16/26).
+    if (updates.stockMaterialId) {
+      const m = await prisma.material.findUnique({ where: { id: String(updates.stockMaterialId) }, select: { id: true, name: true } });
+      if (!m) return NextResponse.json({ error: "That paper is no longer in inventory." }, { status: 400 });
+      updateData.stockMaterialId = m.id;
+      updateData.stockDescription = m.name;
+    } else if (updates.stockDescription !== undefined || updates.stockMaterialId === null) updateData.stockMaterialId = null;
     if (updates.preflightReport !== undefined) updateData.preflightReport = String(updates.preflightReport ?? "").slice(0, 10000) || null; // longer than the other boxes
     if (updates.upText !== undefined) Object.assign(updateData, upData(updates.upText)); // "24" or pages "1-4" (Kelsey 12/16/26)
     else if (updates.numberUp !== undefined) updateData.upText = null;

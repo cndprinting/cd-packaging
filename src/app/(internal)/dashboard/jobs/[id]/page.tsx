@@ -83,6 +83,7 @@ interface JobData {
   enteredDate?: string;
   pressCheck?: boolean;
   stockDescription?: string;
+  stockMaterialId?: string | null;
   fscCertified?: boolean;
   blanketNumber?: string;
   dieNumber?: string;
@@ -264,7 +265,7 @@ export default function JobDetailPage() {
     return base;
   };
   const [dbPresses, setDbPresses] = useState<{ id: string; name: string; costPerHour: number }[]>([]);
-  const [dbMaterials, setDbMaterials] = useState<{ id: string; name: string; sku: string | null; onHand?: number; allocated?: number; available?: number; unit?: string; isShort?: boolean; isLow?: boolean }[]>([]);
+  const [dbMaterials, setDbMaterials] = useState<{ id: string; name: string; sku: string | null; size?: string | null; onHand?: number; allocated?: number; available?: number; unit?: string; isShort?: boolean; isLow?: boolean }[]>([]);
 
   useEffect(() => {
     fetch("/api/users?ticket=1").then(r => r.json()).then(d => { if (d.users) setEmployees(d.users); }).catch(() => {});
@@ -335,6 +336,7 @@ export default function JobDetailPage() {
             enteredDate: j.enteredDate ? (typeof j.enteredDate === "string" ? j.enteredDate.split("T")[0] : new Date(j.enteredDate).toISOString().split("T")[0]) : j.createdAt ? new Date(j.createdAt).toISOString().split("T")[0] : "",
             pressCheck: j.pressCheck || false,
             stockDescription: j.stockDescription || "",
+            stockMaterialId: j.stockMaterialId || null,
             fscCertified: j.fscCertified || false,
             blanketNumber: j.blanketNumber || "",
             dieNumber: j.dieNumber || "",
@@ -506,6 +508,22 @@ export default function JobDetailPage() {
   const currentStageIndex = STAGES.indexOf(job.status);
 
   // Helpers to update local state + persist
+  // The inventory item on this job. The same paper comes in several sizes under one name, so a name
+  // alone only counts when a single item has it; otherwise someone has to pick the size.
+  const stockNamed = job?.stockDescription ? dbMaterials.filter((m) => m.name === job.stockDescription) : [];
+  const stockPicked = dbMaterials.find((m) => m.id === job?.stockMaterialId) ?? (stockNamed.length === 1 ? stockNamed[0] : undefined);
+  const pickStock = async (id: string) => {
+    const m = dbMaterials.find((x) => x.id === id);
+    if (!m && id) return;
+    const before = job;
+    setJob((prev) => (prev ? { ...prev, stockMaterialId: m?.id ?? null, stockDescription: m?.name ?? "" } : prev));
+    const res = await saveField(m ? "stockMaterialId" : "stockDescription", m ? m.id : "");
+    if (!res || !res.ok) {
+      setJob((prev) => (prev ? { ...prev, stockMaterialId: before?.stockMaterialId ?? null, stockDescription: before?.stockDescription ?? "" } : prev));
+      flash("The paper did not save. Try again.", "error");
+    }
+  };
+
   const updateJobField = (field: string, value: unknown) => {
     setJob((prev) => (prev ? { ...prev, [field]: value } : prev));
     saveField(field, value);
@@ -1338,18 +1356,21 @@ export default function JobDetailPage() {
             <div className="lg:col-span-2">
               <SectionLabel>Stock Description</SectionLabel>
               <Select
-                value={job.stockDescription || ""}
-                onChange={(e) => updateJobField("stockDescription", e.target.value)}
-                options={[{ value: "", label: "Select stock..." }, ...dbMaterials.map(m => {
+                value={stockPicked?.id ?? (job.stockDescription ? "typed" : "")}
+                onChange={(e) => pickStock(e.target.value)}
+                options={[{ value: "", label: "Select stock..." }, ...(!stockPicked && job.stockDescription ? [{ value: "typed", label: `${job.stockDescription}${stockNamed.length > 1 ? " (pick the size)" : ""}` }] : []), ...dbMaterials.map(m => {
                   const avail = m.onHand ?? 0;
                   const short = m.isShort || avail <= 0;
                   const tag = short ? " ⚠ SHORT" : m.isLow ? " ⚠ LOW" : avail > 0 ? ` — ${avail.toLocaleString()} on hand` : "";
-                  return { value: m.name, label: `${m.name}${m.sku ? ` (${m.sku})` : ""}${tag}` };
+                  return { value: m.id, label: `${m.name}${m.size ? `, ${m.size}` : ""}${m.sku ? ` (${m.sku})` : ""}${tag}` };
                 })]}
               />
               {/* Inventory status strip for selected stock */}
+              {!stockPicked && stockNamed.length > 1 && (
+                <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">Inventory has this paper as {stockNamed.length} items: {stockNamed.map((m) => `${m.size || "no size"} (${m.sku || "no item #"})`).join(", ")}. Pick the right one above to check the count.</p>
+              )}
               {job.stockDescription && (() => {
-                const sel = dbMaterials.find(m => m.name === job.stockDescription);
+                const sel = stockPicked;
                 if (!sel) return null;
                 const onHand = sel.onHand ?? 0;
                 const allocated = sel.allocated ?? 0;
@@ -1428,7 +1449,7 @@ export default function JobDetailPage() {
                           body: JSON.stringify({
                             jobId: job.id,
                             category: "paper",
-                            description: `${job.stockDescription} — Job ${job.jobNumber} (${job.quantity?.toLocaleString() || "?"} units)`,
+                            description: `${job.stockDescription}${stockPicked?.size ? `, ${stockPicked.size}` : ""} — Job ${job.jobNumber} (${job.quantity?.toLocaleString() || "?"} units)`,
                             status: "needed",
                           }),
                         });
