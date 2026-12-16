@@ -111,20 +111,27 @@ export function BinderyLines({ jobId }: { jobId: string }) {
     const v = { ...(j.binderyValues || {}) } as Record<string, string>;
     if (!v.other && j.binderyOther && j.binderyOther !== "true") v.other = j.binderyOther;
     setVals(v);
-    setOn(Object.fromEntries(BINDERY.map(([k, , col]) => [k, col ? !!j[col] || !!v[k] : !!v[k]])));
+    setOn(Object.fromEntries(BINDERY.map(([k, , col]) => [k, col ? !!j[col] || !!v[k] : !!v[k] || !!j.binderyOther])));
   }, [j, vals]);
   if (!j || !vals) return null;
-  const toggle = (k: string, col: string) => { const nv = !on[k]; setOn({ ...on, [k]: nv }); if (col) save(jobId, { [col]: nv }); };
+  const toggle = (k: string, col: string) => {
+    const nv = !on[k]; setOn({ ...on, [k]: nv });
+    if (col) { save(jobId, { [col]: nv }); return; }
+    // "Other" has no box of its own on the job: its words are the box. Ticked with no words yet
+    // is saved as "true"; unticking clears the words (Carrie 12/16/26: the box couldn't be ticked).
+    if (nv) save(jobId, { binderyOther: "true" });
+    else { const next = { ...vals, [k]: "" }; setVals(next); save(jobId, { binderyOther: null, binderyValues: next }); }
+  };
   const saveVal = (k: string, col: string, v: string) => {
-    const next = { ...vals, [k]: v }; setVals(next); save(jobId, { binderyValues: next, ...(col && v && !on[k] ? { [col]: true } : {}) });
+    const next = { ...vals, [k]: v }; setVals(next); save(jobId, { binderyValues: next, ...(col && v && !on[k] ? { [col]: true } : {}), ...(!col ? { binderyOther: v || on[k] ? "true" : null } : {}) });
     if (v && !on[k]) setOn({ ...on, [k]: true });
   };
   return (
     <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
       {BINDERY.map(([k, l, col]) => (
         <div key={k} className="flex items-center gap-2">
-          <label className="flex w-24 shrink-0 items-center gap-1.5 text-sm"><input type="checkbox" checked={!!on[k]} disabled={!col} onChange={() => toggle(k, col)} />{l}</label>
-          <input aria-label={`${l} instructions`} defaultValue={vals[k] || ""} onBlur={(e) => { if (e.target.value !== (vals[k] || "")) saveVal(k, col, e.target.value.trim()); }} placeholder={k === "wrap" ? "e.g. 100'S" : k === "other" ? "e.g. CTN PACK 1,000 PER BOX" : ""} className="h-8 flex-1 border-0 border-b border-gray-300 px-1 text-sm focus:border-brand-500 focus:outline-none" />
+          <label className="flex w-24 shrink-0 items-center gap-1.5 text-sm"><input type="checkbox" checked={!!on[k]} onChange={() => toggle(k, col)} />{l}</label>
+          <input key={k === "other" ? `other-${!!on[k]}` : k} aria-label={`${l} instructions`} defaultValue={vals[k] || ""} onBlur={(e) => { if (e.target.value !== (vals[k] || "")) saveVal(k, col, e.target.value.trim()); }} placeholder={k === "wrap" ? "e.g. 100'S" : k === "other" ? "e.g. CTN PACK 1,000 PER BOX" : ""} className="h-8 flex-1 border-0 border-b border-gray-300 px-1 text-sm focus:border-brand-500 focus:outline-none" />
         </div>
       ))}
     </div>

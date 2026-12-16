@@ -71,6 +71,8 @@ export default function PrintJobTicketPage() {
   // Shipping logins without edit rights (Caden) get this clean ticket only (Shayla 12/7/26).
   const [viewOnly, setViewOnly] = useState(false);
   useEffect(() => { fetch("/api/auth/session").then((r) => r.json()).then((d) => setViewOnly(!!d.user?.ticketViewOnly)).catch(() => {}); }, []);
+  const [people, setPeople] = useState<{ name: string; role: string }[]>([]); // for the CSR and Sales boxes
+  useEffect(() => { if (edit && !people.length) fetch("/api/users?ticket=1").then((r) => r.json()).then((x) => setPeople(x.users || [])).catch(() => {}); }, [edit, people.length]);
   const [status, setStatus] = useState("");
   // Undo (Carrie 12/8/26): every change made on this screen is remembered with what it replaced,
   // so a box deleted or changed by accident can be put back, one step at a time.
@@ -100,6 +102,9 @@ export default function PrintJobTicketPage() {
   if (!job) return <div style={{ padding: 40, fontFamily: "Arial" }}>Job not found</div>;
 
   const co = job.order?.company || {};
+  // Address and phone: what was typed on this ticket, else the customer's record (Carrie 12/16/26).
+  const tcust: Record<string, string> = job.ticketCustomer && typeof job.ticketCustomer === "object" ? job.ticketCustomer : {};
+  const cust = (k: string): string => tcust[k] ?? (k === "fax" ? "" : co[k] || "");
   const tf: Record<string, string> = job.ticketFormat && typeof job.ticketFormat === "object" ? job.ticketFormat : {};
   /** A box's words with the look Carrie gave them on the ticket. */
   const F = (key: string, text: any) => { const t = text == null ? "" : String(text); return tf[key] ? <Rich text={lookFor(tf[key], t)} /> : t; };
@@ -112,12 +117,14 @@ export default function PrintJobTicketPage() {
   const save = async (patch: Record<string, unknown>, undoing = false) => {
     if (!undoing) {
       const before: Record<string, unknown> = {};
-      for (const k of Object.keys(patch)) before[k] = k === "customerNumber" ? job.order?.company?.customerNumber ?? null : job[k] ?? null;
+      for (const k of Object.keys(patch)) before[k] = k === "customerNumber" ? job.order?.company?.customerNumber ?? null : k === "csrName" ? job.csr?.name ?? "" : k === "salesRepName" ? job.salesRep?.name ?? "" : job[k] ?? null;
       setSteps((s) => [...s.slice(-49), { before }]);
     }
     setJob((j: any) => {
       const next = { ...j, ...patch };
       if (patch.customerNumber !== undefined && j.order?.company) next.order = { ...j.order, company: { ...j.order.company, customerNumber: patch.customerNumber } };
+      if (patch.csrName !== undefined) next.csr = patch.csrName ? { name: patch.csrName } : null;
+      if (patch.salesRepName !== undefined) next.salesRep = patch.salesRepName ? { name: patch.salesRepName } : null;
       return next;
     });
     setStatus("Saving...");
@@ -125,6 +132,8 @@ export default function PrintJobTicketPage() {
       const r = await fetch(`/api/jobs/${jobId}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
       const x = await r.json().catch(() => ({}));
       setStatus(r.ok ? "Saved" : x.error || "That change did not save. Check your connection and try again.");
+      // A job # that's blank or taken goes back to what it was.
+      if (!r.ok && patch.jobNumber !== undefined) { setJob((j: any) => ({ ...j, jobNumber: job.jobNumber })); setSteps((s) => s.slice(0, -1)); setUndoN((n) => n + 1); }
     } catch { setStatus("That change did not save. Check your connection and try again."); }
   };
   const edStyle: React.CSSProperties = { width: "100%", boxSizing: "border-box", font: "inherit", fontWeight: 700, background: "#fff7c2", border: "1px solid #c99700", borderRadius: 2, padding: "0 2px", margin: 0, minHeight: 15, color: "#000", textTransform: "none" };
@@ -179,7 +188,14 @@ export default function PrintJobTicketPage() {
     setUndoN((n) => n + 1);
     setStatus("Undone");
   };
-  const saveBind = (k: string, v: string) => save({ binderyValues: { ...(job.binderyValues || {}), [k]: v } });
+  const saveBind = (k: string, v: string) => save({ binderyValues: { ...(job.binderyValues || {}), [k]: v }, ...(k === "other" ? { binderyOther: v ? "true" : null } : {}) });
+  // "Other" is its words; ticked with no words yet is saved as "true" (same as the job page).
+  const togOther = () => save(bOn("other", "") ? { binderyOther: null, binderyValues: { ...(job.binderyValues || {}), other: "" } } : { binderyOther: "true" });
+  const custBox = (k: string, label: string) => X(`cust-${k}`, cust(k), { raw: cust(k), label, onSave: (v) => save({ ticketCustomer: { ...tcust, [k]: v } }) });
+  const pickPerson = (field: "csrName" | "salesRepName", cur: string, roles: string[], label: string) => {
+    const names = [...new Set([cur, ...people.filter((p) => roles.includes(p.role)).map((p) => p.name)].filter(Boolean))];
+    return <select key={`${field}:${cur}:${undoN}`} className="ed" aria-label={label} defaultValue={cur} onChange={(e) => save({ [field]: e.target.value })} style={{ ...edStyle, padding: 0, fontSize: 11 }}><option value="">-</option>{names.map((n) => <option key={n} value={n}>{n}</option>)}</select>;
+  };
   // Versions (A, B...) edited on the ticket too (Carrie 12/8/26: a reorder with two names had
   // its quantity, description and ink locked here).
   // Also press rows (Carrie 12/8/26: press and X / X editable on the ticket).
@@ -200,6 +216,14 @@ export default function PrintJobTicketPage() {
       }
       setStatus("Saved");
     } catch { setStatus("That change did not save. Check your connection and try again."); }
+  };
+  // Clicking any box on the ticket starts editing and puts the cursor there (Carrie 12/16/26: the ticket looked locked).
+  const startEdit = (e: React.MouseEvent) => {
+    if (edit || viewOnly || window.getSelection()?.toString()) return;
+    const at = e.target as HTMLElement;
+    const cells = [at.closest<HTMLElement>(".dot, .v"), at.closest<HTMLElement>("td")];
+    flushSync(() => { setEdit(true); setStatus(""); });
+    for (const c of cells) { const box = c?.isConnected ? c.querySelector<HTMLElement>(".ed") : null; if (box) { box.focus(); break; } }
   };
   const cod = job.paymentTerms === "cod";
   const ink = (f: any, b: any, v: any) => (/\d\s*\/\s*\d/.test(String(f || "")) && !b ? `${f}${v ? ` -${v}` : ""}` : f || b || v ? `${f || ""} / ${b || ""}${v ? ` -${v}` : ""}` : "");
@@ -236,7 +260,7 @@ export default function PrintJobTicketPage() {
   // Bindery checklist with text lines
   const bv: Record<string, string> = { ...(job.binderyValues || {}) };
   if (!bv.other && job.binderyOther && job.binderyOther !== "true") bv.other = job.binderyOther;
-  const bOn = (k: string, col: string) => !!bv[k] || (col ? !!job[col] : false);
+  const bOn = (k: string, col: string) => !!bv[k] || (col ? !!job[col] : !!job.binderyOther);
   const binderyShort = BINDERY.filter(([k, , c]) => bOn(k, c)).map(([k, l]) => `${l}${bv[k] ? ` ${bv[k]}` : ""}`).join(", ");
   const samples = job.samplesQty || (job.samplesRequired ? "" : null);
   const first = runs[0];
@@ -249,14 +273,14 @@ export default function PrintJobTicketPage() {
       {/* ── Header ── */}
       <table><tbody><tr>
         <td style={{ width: "62%", verticalAlign: "top", paddingTop: 4 }}>
-          <div><span className="l">Job Ticket #</span> <span className="v" style={{ fontSize: 16, minWidth: 80 }}>{job.jobNumber}</span>{(job.isTest || /^QA-/i.test(job.jobNumber || "")) && <span style={{ marginLeft: 6, background: "#fde047", border: "1.5px solid #000", fontWeight: 900, fontSize: 13, padding: "0 6px" }}>TEST</span>}
+          <div><span className="l">Job Ticket #</span> <span className="v" style={{ fontSize: 16, minWidth: 80 }}>{edit ? X("jobNumber", "", { style: { width: 96 }, label: "Job number", onSave: (v) => save({ jobNumber: v.trim().toUpperCase() }) }) : job.jobNumber}</span>{(job.isTest || /^QA-/i.test(job.jobNumber || "")) && <span style={{ marginLeft: 6, background: "#fde047", border: "1.5px solid #000", fontWeight: 900, fontSize: 13, padding: "0 6px" }}>TEST</span>}
             <span className="l" style={{ marginLeft: 10 }}>Last Job #</span> <span className="v" style={{ minWidth: 60 }}>{X("lastJobNumber", job.lastJobNumber || "", { style: { width: 70 }, label: "Last job number" })}</span>
             <span className="l" style={{ marginLeft: 10 }}>Rep job #</span> <span style={{ display: "inline-block", border: "1px solid #999", minWidth: 70, height: 16, verticalAlign: "bottom", fontWeight: 700, paddingLeft: 3 }}>{X("repJobNumber", job.repJobNumber || "", { style: { width: 66 }, label: "Rep job number" })}</span></div>
           <div style={{ marginTop: 5, fontSize: 11, whiteSpace: "nowrap" }}>{JOB_TYPES.map(([k, l], i) => <span key={k}><span className={`rd ${(job.jobType || "NEW_ORDER") === k ? "on" : ""}${tc}`} style={i === 0 ? { marginLeft: 4 } : { marginLeft: 7 }} {...tog("jobType", k)} />{l}</span>)}</div>
         </td>
         <td style={{ width: "19%", verticalAlign: "top", textAlign: "center" }}>
           <table><tbody><tr><td className="l" style={{ textAlign: "center" }}>ENTERED</td><td className="l" style={{ textAlign: "center" }}>PROOF DATE</td></tr>
-            <tr><td style={{ border: "1px solid #999", height: 18, fontWeight: 700, fontSize: 13, textAlign: "center" }}>{d(job.enteredDate || job.createdAt)}</td><td style={{ border: "1px solid #999", fontWeight: 700, fontSize: 13, textAlign: "center" }}>{X("proofDate", d(job.proofDate), { kind: "date", style: { fontSize: 10 }, label: "Proof date" })}</td></tr></tbody></table>
+            <tr><td style={{ border: "1px solid #999", height: 18, fontWeight: 700, fontSize: 13, textAlign: "center" }}>{X("enteredDate", d(job.enteredDate || job.createdAt), { kind: "date", raw: job.enteredDate || job.createdAt, style: { fontSize: 10 }, label: "Entered date" })}</td><td style={{ border: "1px solid #999", fontWeight: 700, fontSize: 13, textAlign: "center" }}>{X("proofDate", d(job.proofDate), { kind: "date", style: { fontSize: 10 }, label: "Proof date" })}</td></tr></tbody></table>
         </td>
         <td style={{ width: "19%", verticalAlign: "top", border: "1px solid #999", padding: 3 }}>
           <div style={{ textAlign: "right" }}><span className="l">DUE</span> <span className="v" style={{ minWidth: 70 }}>{X("dueDate", d(job.dueDate), { kind: "date", style: { width: 118 }, label: "Due date" })}</span></div>
@@ -276,20 +300,20 @@ export default function PrintJobTicketPage() {
               <div style={{ flex: 1 }}><span className="l">Estimate No.</span><div className="dot">{X("estimateNumber", job.estimateNumber || "", { label: "Estimate number" })}</div>
                 <span className="l">Customer #</span><div className="dot">{X("customerNumber", co.customerNumber || "", { raw: co.customerNumber || "", label: "Customer number" })}</div></div>
               <div style={{ background: "#d9d9d9", padding: 3, width: 120 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 3 }}><span className="l" style={{ fontWeight: 700, width: 32 }}>CSR</span><div style={{ background: "#fff", flex: 1, fontWeight: 700, fontSize: 13, padding: "1px 3px", textTransform: "uppercase" }}>{csr}</div></div>
-                <div style={{ display: "flex", alignItems: "center", gap: 3, marginTop: 3 }}><span className="l" style={{ fontWeight: 700, width: 32 }}>Sales</span><div style={{ background: "#fff", flex: 1, fontWeight: 700, fontSize: 13, padding: "1px 3px", textTransform: "uppercase" }}>{sales}</div></div>
+                <div style={{ display: "flex", alignItems: "center", gap: 3 }}><span className="l" style={{ fontWeight: 700, width: 32 }}>CSR</span><div style={{ background: "#fff", flex: 1, fontWeight: 700, fontSize: 13, padding: "1px 3px", textTransform: "uppercase" }}>{edit ? pickPerson("csrName", job.csr?.name || "", ["CSR", "ADMIN", "OWNER", "GM"], "CSR") : csr}</div></div>
+                <div style={{ display: "flex", alignItems: "center", gap: 3, marginTop: 3 }}><span className="l" style={{ fontWeight: 700, width: 32 }}>Sales</span><div style={{ background: "#fff", flex: 1, fontWeight: 700, fontSize: 13, padding: "1px 3px", textTransform: "uppercase" }}>{edit ? pickPerson("salesRepName", job.salesRep?.name || job.repName || "", ["SALES_REP", "SALES_MANAGER", "OWNER", "GM"], "Sales rep") : sales}</div></div>
               </div>
             </div>
             <div style={{ display: "flex", gap: 4, marginTop: 2 }}><span className="l">Customer P.O.</span><div className="dot" style={{ flex: 1 }}>{X("customerPO", job.customerPO || "", { label: "Customer PO" })}</div></div>
           </td>
         </tr>
         <tr>
-          <td><div style={{ display: "flex" }}><span className="l" style={{ width: 52 }}>Address</span><div className="dot" style={{ flex: 1 }}>{co.address || ""}</div></div></td>
-          <td><div style={{ display: "flex" }}><span className="l" style={{ width: 42 }}>Phone</span><div className="dot" style={{ flex: 1 }}>{co.phone || ""}</div></div></td>
+          <td><div style={{ display: "flex" }}><span className="l" style={{ width: 52 }}>Address</span><div className="dot" style={{ flex: 1 }}>{custBox("address", "Address")}</div></div></td>
+          <td><div style={{ display: "flex" }}><span className="l" style={{ width: 42 }}>Phone</span><div className="dot" style={{ flex: 1 }}>{custBox("phone", "Phone")}</div></div></td>
         </tr>
         <tr>
-          <td><div style={{ display: "flex", gap: 4 }}><span className="l" style={{ width: 48, textAlign: "right" }}>City</span><div className="dot" style={{ flex: 2 }}>{co.city || ""}</div><span className="l">State</span><div className="dot" style={{ width: 28 }}>{co.state || ""}</div><span className="l">Zip</span><div className="dot" style={{ width: 52 }}>{co.zip || ""}</div></div></td>
-          <td><div style={{ display: "flex" }}><span className="l" style={{ width: 42 }}>Fax</span><div className="dot" style={{ flex: 1 }} /></div></td>
+          <td><div style={{ display: "flex", gap: 4 }}><span className="l" style={{ width: 48, textAlign: "right" }}>City</span><div className="dot" style={{ flex: 2 }}>{custBox("city", "City")}</div><span className="l">State</span><div className="dot" style={{ width: 28 }}>{custBox("state", "State")}</div><span className="l">Zip</span><div className="dot" style={{ width: 52 }}>{custBox("zip", "Zip")}</div></div></td>
+          <td><div style={{ display: "flex" }}><span className="l" style={{ width: 42 }}>Fax</span><div className="dot" style={{ flex: 1 }}>{custBox("fax", "Fax")}</div></div></td>
         </tr>
         <tr>
           <td colSpan={2} style={{ fontSize: 12 }}><span className="l"># Pages</span> <span className="v" style={{ minWidth: 34 }}>{X("numPages", job.numPages || "", { kind: "int", style: { width: 44 }, label: "Number of pages" })}</span>
@@ -416,7 +440,7 @@ export default function PrintJobTicketPage() {
               <td style={{ textAlign: "center" }}>{P(i, "numberUp", r?.numberUp || "")}</td><td style={{ textAlign: "center" }}>{r ? xx(r.inkSpec) : ""}</td>
               <td style={{ textAlign: "center" }}>{r ? P(i, "firstPassCount", num(r.firstPassCount)) : ""}</td><td style={{ textAlign: "center" }}>{r ? num(r.finalPressCount) : ""}</td><td style={{ textAlign: "center" }}>{P(i, "pressmanInitials", r?.pressmanInitials || "")}</td>
               </>}
-              <td style={{ border: 0, paddingLeft: 8, fontWeight: 400 }}>{BINDERY[i] && (() => { const [k, l, c] = BINDERY[i]; return <span style={{ display: "flex", alignItems: "center" }}><span className={`box${c ? tc : ""}`} {...(c ? tog(c) : {})}>{bOn(k, c) ? "X" : ""}</span><span style={{ width: 46, fontSize: 11.5 }}>{l}</span><span style={{ flex: 1, borderBottom: "1px solid #000", fontWeight: 700, fontSize: 10, textDecoration: bv[k] && !edit ? "underline" : undefined, whiteSpace: "normal", wordBreak: "break-word", lineHeight: 1.1, ...red(bv[k]) }}>{X(`bind-${k}`, <Rich text={bv[k]} />, { rich: true, raw: (job.binderyValues || {})[k] || (k === "other" ? bv.other || "" : ""), label: `${l} instructions`, onSave: (v) => saveBind(k, v) })}</span></span>; })()}</td>
+              <td style={{ border: 0, paddingLeft: 8, fontWeight: 400 }}>{BINDERY[i] && (() => { const [k, l, c] = BINDERY[i]; return <span style={{ display: "flex", alignItems: "center" }}><span className={`box${tc}`} {...(c ? tog(c) : edit ? { onClick: togOther, role: "button", title: "Click to change" } : {})}>{bOn(k, c) ? "X" : ""}</span><span style={{ width: 46, fontSize: 11.5 }}>{l}</span><span style={{ flex: 1, borderBottom: "1px solid #000", fontWeight: 700, fontSize: 10, textDecoration: bv[k] && !edit ? "underline" : undefined, whiteSpace: "normal", wordBreak: "break-word", lineHeight: 1.1, ...red(bv[k]) }}>{X(`bind-${k}`, <Rich text={bv[k]} />, { rich: true, raw: (job.binderyValues || {})[k] || (k === "other" ? bv.other || "" : ""), label: `${l} instructions`, onSave: (v) => saveBind(k, v) })}</span></span>; })()}</td>
             </tr>
           ))}
         </tbody>
@@ -507,15 +531,16 @@ export default function PrintJobTicketPage() {
         <a href={viewOnly ? "/dashboard/jobs" : `/dashboard/jobs/${jobId}`} style={{ color: "#15803d", fontSize: 14, textDecoration: "none" }}>&larr; {viewOnly ? "Back to Jobs" : "Back to Job"}</a>
         {viewOnly ? <span style={{ fontSize: 13, color: "#666" }}>View only</span> : <button type="button" onClick={() => { setEdit((v) => !v); setStatus(""); }} aria-pressed={edit} style={{ background: edit ? "#fff7c2" : "#fff", color: "#000", padding: "8px 16px", borderRadius: 8, fontSize: 14, fontWeight: 700, border: "2px solid #c99700", cursor: "pointer" }}>{edit ? "Done editing" : "Edit this ticket"}</button>}
         {edit && <button type="button" onClick={undo} disabled={!steps.length} title={steps.length ? "Put back the last change" : "Nothing to undo yet"} style={{ background: "#fff", color: steps.length ? "#000" : "#999", padding: "8px 16px", borderRadius: 8, fontSize: 14, fontWeight: 700, border: `2px solid ${steps.length ? "#c99700" : "#ddd"}`, cursor: steps.length ? "pointer" : "default" }}>&#8630; Undo{steps.length ? ` (${steps.length})` : ""}</button>}
+        <a href={`/print/proof-form/${jobId}`} target="_blank" rel="noreferrer" style={{ background: "#fff", color: "#000", padding: "8px 16px", borderRadius: 8, fontSize: 14, fontWeight: 700, border: "2px solid #15803d", textDecoration: "none" }}>Proof Form</a>
         <span style={{ fontSize: 12, color: "#666" }}>Prints on 11 x 17 (ledger) · {copies === 1 ? <a href="?copies=3" style={{ color: "#15803d" }}>switch to 3 copies</a> : <>{copies} copies · <a href="?" style={{ color: "#15803d" }}>just 1</a></>}</span>
         <button onClick={() => { flushSync(() => setEdit(false)); window.print(); }} style={{ background: "#15803d", color: "#fff", padding: "9px 22px", borderRadius: 8, fontSize: 14, fontWeight: 700, border: 0, cursor: "pointer" }}>{copies > 1 ? `Print ${copies} copies` : "Print Job Ticket"}</button>
       </div>
 
       {edit && <div className="noprint" style={{ background: "#fff7c2", border: "1px solid #c99700", borderRadius: 6, padding: "6px 10px", marginBottom: 8, fontSize: 12.5 }}>
         <b>Editing.</b> Type in any yellow box, or click a round or square box to check it. Each change saves when you click out of the box. {status && <b role="status" style={{ color: /did not save|already exists|can't/i.test(status) ? "#b00000" : "#15803d" }}>{status}</b>}
-        <div style={{ marginTop: 2, color: "#444" }}>Customer address and phone are changed on the customer.</div>
+        <div style={{ marginTop: 2, color: "#444" }}>An address or phone changed here changes this ticket only. To use a different customer, start a new job.</div>
       </div>}
-      {Array.from({ length: edit ? 1 : copies }, (_, n) => <div key={n} ref={n === 0 ? sheetRef : undefined} style={n < (edit ? 1 : copies) - 1 ? { breakAfter: "page", pageBreakAfter: "always" } : undefined}>{sheet}</div>)}
+      {Array.from({ length: edit ? 1 : copies }, (_, n) => <div key={n} ref={n === 0 ? sheetRef : undefined} onClick={startEdit} style={n < (edit ? 1 : copies) - 1 ? { breakAfter: "page", pageBreakAfter: "always" } : undefined}>{sheet}</div>)}
 
       {/* ── Page 2: quote-request extras (not on the FileMaker ticket) ── */}
       {qr && (() => {

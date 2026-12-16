@@ -83,6 +83,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         // FileMaker ticket fields (11/20)
         proofsNote: (sourceJob as any).proofsNote, mailDate: null, mailQty: null, mailDropCity: (sourceJob as any).mailDropCity,
         mailWeight: (sourceJob as any).mailWeight, mailPostage: null, samplesQty: (sourceJob as any).samplesQty,
+        ticketCustomer: (sourceJob as any).ticketCustomer ?? undefined,
         binderyValues: (sourceJob as any).binderyValues ?? undefined, stockLines: (sourceJob as any).stockLines ?? undefined,
         dueTime: null, partialQty: null, partialDue: null, repJobNumber: null,
 

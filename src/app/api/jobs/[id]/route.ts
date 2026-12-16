@@ -164,6 +164,19 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       for (const [k, v] of Object.entries(src).slice(0, 100)) if (/^[\w-]{1,40}$/.test(k) && typeof v === "string" && v.includes("[f ")) tf[k] = v.slice(0, 2500);
       updateData.ticketFormat = tf;
     }
+    // Address and phone changed on this ticket only, never on the customer (Carrie 12/16/26).
+    if (updates.ticketCustomer !== undefined) {
+      const tc: Record<string, string> = {};
+      for (const k of ["address", "city", "state", "zip", "phone", "fax"]) { const v = updates.ticketCustomer?.[k]; if (typeof v === "string") tc[k] = v.trim().slice(0, 200); }
+      updateData.ticketCustomer = tc;
+    }
+    // The printed Proof Form: only what the CSR changed (Carrie 12/16/26).
+    if (updates.proofForm !== undefined) {
+      const pf: Record<string, string> = {};
+      for (const [k, v] of Object.entries(updates.proofForm && typeof updates.proofForm === "object" ? updates.proofForm : {}).slice(0, 80)) if (/^[a-zA-Z]{1,20}\d{0,2}$/.test(k) && typeof v === "string") pf[k] = v.slice(0, 300);
+      updateData.proofForm = pf;
+    }
+    if (updates.enteredDate) updateData.enteredDate = new Date(updates.enteredDate);
     // CSR / Sales picked by name on the job page (they never saved before 11/20).
     for (const [k, col] of [["csrName", "csrId"], ["salesRepName", "salesRepId"]] as const) {
       if (updates[k] === undefined) continue;

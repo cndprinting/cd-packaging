@@ -23,6 +23,15 @@ export async function GET(request: Request) {
       return NextResponse.json({ users: team });
     }
 
+    // ?ticket=1: names for the CSR and Sales boxes on a job ticket. CSRs need them too (Carrie 12/16/26).
+    if (new URL(request.url).searchParams.get("ticket") === "1") {
+      if (!session || ["CUSTOMER", "VENDOR"].includes(session.role)) return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+      const db = (await import("@/lib/prisma")).default;
+      if (!db) return NextResponse.json({ users: [] });
+      const people = await db.user.findMany({ where: { isActive: true, role: { in: ["CSR", "ADMIN", "OWNER", "GM", "SALES_REP", "SALES_MANAGER", "PRODUCTION_MANAGER", "SENIOR_PLANT_MANAGER"] } }, select: { id: true, name: true, role: true }, orderBy: { name: "asc" } });
+      return NextResponse.json({ users: people });
+    }
+
     const adminRoles = ["OWNER", "GM", "ADMIN", "PRODUCTION_MANAGER", "SENIOR_PLANT_MANAGER"];
     if (!session || !adminRoles.includes(session.role)) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 403 });

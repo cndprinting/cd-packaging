@@ -265,7 +265,7 @@ export default function JobDetailPage() {
   const [dbMaterials, setDbMaterials] = useState<{ id: string; name: string; sku: string | null; onHand?: number; allocated?: number; available?: number; unit?: string; isShort?: boolean; isLow?: boolean }[]>([]);
 
   useEffect(() => {
-    fetch("/api/users").then(r => r.json()).then(d => { if (d.users) setEmployees(d.users); }).catch(() => {});
+    fetch("/api/users?ticket=1").then(r => r.json()).then(d => { if (d.users) setEmployees(d.users); }).catch(() => {});
     fetch("/api/plant-standards").then(r => r.json()).then(d => { if (d.presses) setDbPresses(d.presses); }).catch(() => {});
     fetch("/api/materials").then(r => r.json()).then(d => { if (d.materials) setDbMaterials(d.materials); }).catch(() => {});
   }, []);
@@ -626,6 +626,11 @@ export default function JobDetailPage() {
               <a href={`/dashboard/jobs/${jobId}/print?copies=3`} target="_blank" title="Two for Darrin (one for paper ordering), one for entering the job">
                 <Button variant="outline" className="gap-1.5">
                   <Printer className="h-4 w-4" />Print 3 copies
+                </Button>
+              </a>
+              <a href={`/print/proof-form/${jobId}`} target="_blank">
+                <Button variant="outline" className="gap-1.5">
+                  <FileCheck className="h-4 w-4" />Proof Form
                 </Button>
               </a>
               {/* Change order (Mary 5/18) — reopen the source quote as a new
