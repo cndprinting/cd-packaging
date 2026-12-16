@@ -5,7 +5,7 @@ import { Search, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { CdiData } from "@/app/(internal)/dashboard/cd-industries/page";
-import { CDI_MARKUP, RUN_LABEL, runsOf, sellPrice, tiersOf, unitMoney, type CdiItemT } from "@/lib/cdi";
+import { CDI_MARKUP, RUN_LABEL, holdFor, holdText, runsOf, sellPrice, tiersOf, unitMoney, type CdiItemT } from "@/lib/cdi";
 
 export function PriceList({ d, reload }: { d: CdiData; reload: () => Promise<void> }) {
   const sectors = useMemo(() => [...new Set(d.items.map((i) => i.sector))], [d.items]);
@@ -78,7 +78,7 @@ export function PriceList({ d, reload }: { d: CdiData; reload: () => Promise<voi
                   const runs = runsOf(i.prices);
                   return (runs.length ? runs : [null]).map((run, k) => (
                     <tr key={i.id + (run || "")} className={k === 0 ? "border-t border-gray-100" : ""}>
-                      {k === 0 && <td rowSpan={runs.length || 1} className="px-4 py-2 align-top"><div className="font-medium text-gray-900">{i.name}</div><div className="text-xs text-gray-600">{i.sku} · {i.spec}</div>{i.issue && <div className="mt-1 max-w-[260px] text-xs text-amber-800">Check: {i.issue}</div>}</td>}
+                      {k === 0 && <td rowSpan={runs.length || 1} className="px-4 py-2 align-top"><div className="font-medium text-gray-900">{i.name}</div><div className="text-xs text-gray-600">{i.sku} · {i.spec}</div>{holdFor(i.sku) && <div className="mt-1 max-w-[260px] text-xs text-amber-800">{holdText(holdFor(i.sku)!)}</div>}{i.issue && <div className="mt-1 max-w-[260px] text-xs text-amber-800">Check: {i.issue}</div>}</td>}
                       <td className="px-2 py-2 align-top text-gray-600">{run ? RUN_LABEL[run] : ""}</td>
                       {qtys.map((n) => { const t = run ? tiersOf(i.prices, run).find((x) => x.qty === n) : null; return <td key={n} className="whitespace-nowrap px-2 py-2 text-right align-top tabular-nums">{t ? <><div className="font-semibold text-gray-900">{unitMoney(sellPrice(t.cost, d.owner ? CDI_MARKUP : 0))}</div>{d.owner && <div className="text-xs text-gray-500">{unitMoney(t.cost)}</div>}</> : <span className="text-gray-300">-</span>}</td>; })}
                       {k === 0 && <td rowSpan={runs.length || 1} className="whitespace-nowrap px-4 py-2 align-top">

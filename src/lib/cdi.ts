@@ -26,11 +26,19 @@ export const tiersOf = (p: Prices, run: Run) => Object.entries(p?.[run] || {}).m
 export const runsOf = (p: Prices): Run[] => (["plain", "printed"] as Run[]).filter((r) => tiersOf(p, r).length);
 export const sellPrice = (cost: number, pct: number) => r5(cost * (1 + pct / 100));
 
+/** Martin's sheet says 100,000 minimum for paper cups but prices them from 5,000. Benjy 12/16/26: block
+ *  anything under 100,000 until Martin confirms. Then change or remove the entry here. */
+const HOLDS = [{ sku: /^PC-/, min: 100000, what: "paper cups" }];
+export const holdFor = (sku: string) => HOLDS.find((h) => h.sku.test(sku)) || null;
+export const holdText = (h: { min: number; what: string }) => `${h.min.toLocaleString("en-US")} minimum for ${h.what} until Martin confirms`;
+
 /** Prices one line. Below the smallest quantity Martin priced, there is no price. */
 export function priceLine(item: Pick<CdiItemT, "sku" | "name" | "spec" | "prices">, run: Run, qty: number, pct: number): CdiLine | { error: string } {
   const tiers = tiersOf(item.prices, run);
   if (!tiers.length) return { error: `${item.sku} has no ${RUN_LABEL[run].toLowerCase()} price` };
   if (!(Number.isInteger(qty) && qty > 0)) return { error: `${item.sku}: type a quantity` };
+  const hold = holdFor(item.sku);
+  if (hold && qty < hold.min) return { error: `${item.sku}: ${holdText(hold)}` };
   if (qty < tiers[0].qty) return { error: `${item.sku}: the smallest quantity we have a price for is ${tiers[0].qty.toLocaleString("en-US")}` };
   const t = [...tiers].reverse().find((x) => x.qty <= qty)!;
   const unit = sellPrice(t.cost, pct);

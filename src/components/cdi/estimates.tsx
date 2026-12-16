@@ -5,7 +5,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { CdiData } from "@/app/(internal)/dashboard/cd-industries/page";
-import { CDI_COMMISSION_PCT, CDI_MARKUP, CDI_MIN_SALE, CDI_STATUS, IS_ESTIMATE, RUN_LABEL, flTax, money, priceLine, r2, runsOf, sellPrice, tiersOf, totals, unitMoney, type CdiLine, type Run } from "@/lib/cdi";
+import { CDI_COMMISSION_PCT, CDI_MARKUP, CDI_MIN_SALE, CDI_STATUS, IS_ESTIMATE, RUN_LABEL, flTax, holdFor, money, priceLine, r2, runsOf, sellPrice, tiersOf, totals, unitMoney, type CdiLine, type Run } from "@/lib/cdi";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export async function cdiPost(body: any): Promise<{ ok: boolean; error?: string; [k: string]: any }> {
@@ -166,7 +166,7 @@ function Editor({ d, order, onClose }: { d: CdiData; order: any | null; onClose:
             {!ready.length && <p className="mb-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">No items are ready to quote yet. Benjy or Nitay marks them ready on the Price list tab.</p>}
             <div className="space-y-3">
               {lines.map((l, i) => {
-                const it = d.items.find((x) => x.sku === l.sku), runs = it ? runsOf(it.prices) : [], tiers = it ? tiersOf(it.prices, l.run) : [], p = priced[i];
+                const it = d.items.find((x) => x.sku === l.sku), runs = it ? runsOf(it.prices) : [], tiers = it ? tiersOf(it.prices, l.run).filter((x) => x.qty >= (holdFor(it.sku)?.min || 0)) : [], p = priced[i];
                 return (
                   <div key={l.key} className="border-b border-gray-100 pb-3 last:border-0">
                     <div className="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_110px_130px_100px_32px]">
