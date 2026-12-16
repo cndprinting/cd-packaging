@@ -825,6 +825,7 @@ model Job {
   stockLines       Json?     // [{ size, qty, description, detail }] the ticket's Size / Quantity / Stock Description rows
   ticketCustomer   Json?     // { address, city, state, zip, phone, fax } changed on this ticket only; blank = the customer's record (Carrie 12/16/26)
   proofForm        Json?     // what the CSR changed on the printed Proof Form; everything else comes from the ticket (Carrie 12/16/26)
+  qaForm           Json?     // what was changed on the Dermazone Quality Assurance form (Kelsey 12/16/26)
   ticketFormat     Json?     // { field: "[f b c=d00000]words[/f]" } size/style/color Carrie gave a ticket box; the field itself stays plain (12/7/26)
 
   createdAt        DateTime  @default(now())

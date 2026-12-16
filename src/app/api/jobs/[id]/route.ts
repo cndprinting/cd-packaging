@@ -170,11 +170,12 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       for (const k of ["address", "city", "state", "zip", "phone", "fax"]) { const v = updates.ticketCustomer?.[k]; if (typeof v === "string") tc[k] = v.trim().slice(0, 200); }
       updateData.ticketCustomer = tc;
     }
-    // The printed Proof Form: only what the CSR changed (Carrie 12/16/26).
-    if (updates.proofForm !== undefined) {
+    // The printed Proof Form and Dermazone Quality Assurance form: only what was changed on them (12/16/26).
+    for (const form of ["proofForm", "qaForm"] as const) {
+      if (updates[form] === undefined) continue;
       const pf: Record<string, string> = {};
-      for (const [k, v] of Object.entries(updates.proofForm && typeof updates.proofForm === "object" ? updates.proofForm : {}).slice(0, 80)) if (/^[a-zA-Z]{1,20}\d{0,2}$/.test(k) && typeof v === "string") pf[k] = v.slice(0, 300);
-      updateData.proofForm = pf;
+      for (const [k, v] of Object.entries(updates[form] && typeof updates[form] === "object" ? updates[form] : {}).slice(0, 80)) if (/^[a-zA-Z]{1,20}\d{0,2}$/.test(k) && typeof v === "string") pf[k] = v.slice(0, 300);
+      updateData[form] = pf;
     }
     if (updates.enteredDate) updateData.enteredDate = new Date(updates.enteredDate);
     // CSR / Sales picked by name on the job page (they never saved before 11/20).

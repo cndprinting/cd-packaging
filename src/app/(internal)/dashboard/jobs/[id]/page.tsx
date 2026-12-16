@@ -633,6 +633,11 @@ export default function JobDetailPage() {
                   <FileCheck className="h-4 w-4" />Proof Form
                 </Button>
               </a>
+              {/dermazone/i.test(job.companyName) && <a href={`/print/dermazone-qa/${jobId}`} target="_blank">
+                <Button variant="outline" className="gap-1.5">
+                  <FileCheck className="h-4 w-4" />Dermazone QA
+                </Button>
+              </a>}
               {/* Change order (Mary 5/18) — reopen the source quote as a new
                   revision; converting it re-syncs this job in place. */}
               <Button

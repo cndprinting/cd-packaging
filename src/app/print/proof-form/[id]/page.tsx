@@ -3,13 +3,9 @@
 // Proof Form (Carrie 12/16/26): the 8.5 x 11 sheet that goes out with a proof, laid out like
 // C&D's FileMaker one. It fills in from the job ticket and every box can be typed over. What the
 // CSR changes is kept on the job for this sheet only; the ticket itself doesn't change.
-import { useEffect, useRef, useState } from "react";
-import { useParams } from "next/navigation";
-import { stripRich } from "@/lib/rich-text";
+import { jobRows, plain, PRINT_FORM_CSS, usePrintForm } from "@/components/jobs/print-form";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const plain = (v: any) => stripRich(String(v ?? "")).replace(/^\s*(\*\*|##)+\s*/, "").trim();
-const num = (v: any) => (typeof v === "number" ? v.toLocaleString("en-US") : plain(v));
 const ROWS = [1, 2, 3, 4, 5];
 
 /** What each box says until someone types over it. */
@@ -22,8 +18,7 @@ function fromTicket(job: any): Record<string, string> {
     phone: tc.phone ?? co.phone ?? "", fax: tc.fax ?? "", po: plain(job.customerPO), title: plain(job.name),
     date: new Date().toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }),
   };
-  const rows = lines.length ? lines.map((l) => [num(l.quantity), plain([l.description, l.productCode].filter(Boolean).join(" "))]) : [[num(job.quantity), plain(job.description || job.name)]];
-  rows.slice(0, 5).forEach(([q, t], i) => { out[`qty${i + 1}`] = q; out[`desc${i + 1}`] = t; });
+  jobRows(job).slice(0, 5).forEach(([q, t], i) => { out[`qty${i + 1}`] = q; out[`desc${i + 1}`] = t; });
   const proofs = String(job.proofsNote || "").split(/\r?\n/).map(plain).filter(Boolean);
   if (!proofs.length) { proofs.push("PDF"); if (["customer", "internal"].includes(job.hardProof)) proofs.push("Hard proof"); }
   proofs.slice(0, 3).forEach((p, i) => { out[`proof${i + 1}`] = p; });
@@ -36,78 +31,20 @@ function fromTicket(job: any): Record<string, string> {
 }
 
 export default function ProofFormPage() {
-  const { id } = useParams<{ id: string }>();
-  const [job, setJob] = useState<any>(null);
-  const [err, setErr] = useState("");
-  const [mine, setMine] = useState<Record<string, string>>({}); // only what was typed over
-  const [locked, setLocked] = useState(false);
-  const [status, setStatus] = useState("");
-  const saved = useRef("{}");
-  useEffect(() => {
-    fetch(`/api/jobs/${id}`).then(async (r) => { const x = await r.json(); if (!r.ok || !x.job) { setErr(x.error || "Could not load"); return; } const pf = x.job.proofForm || {}; saved.current = JSON.stringify(pf); setMine(pf); setJob(x.job); }).catch(() => setErr("Could not load"));
-    fetch("/api/auth/session").then((r) => r.json()).then((d) => setLocked(!!d.user?.ticketViewOnly)).catch(() => {});
-  }, [id]);
-  if (err) return <div style={{ padding: 40, fontFamily: "Arial" }}>{err}. Sign in to Godzilla and try again.</div>;
-  if (!job) return <div style={{ padding: 40, fontFamily: "Arial" }}>Loading...</div>;
-
-  const base = fromTicket(job);
-  const val = (k: string): string => mine[k] ?? (k === "poLine" ? val("po") : base[k] ?? "");
-  const store = async (next: Record<string, string>) => {
-    const body = JSON.stringify(next);
-    if (body === saved.current) return;
-    setStatus("Saving...");
-    try {
-      const r = await fetch(`/api/jobs/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ proofForm: next }) });
-      const x = await r.json().catch(() => ({}));
-      if (r.ok) saved.current = body;
-      setStatus(r.ok ? "Saved" : x.error || "That change did not save. Check your connection and try again.");
-    } catch { setStatus("That change did not save. Check your connection and try again."); }
-  };
-  const set = (k: string, v: string) => {
-    const next = { ...mine };
-    if (v === (k === "poLine" ? val("po") : base[k] ?? "")) delete next[k]; else next[k] = v;
-    setMine(next);
-    return next;
-  };
-  const T = (k: string, label: string, style: React.CSSProperties = {}) => (
-    <div className="f" style={style}>
-      {!locked && <input className="noprint" aria-label={label} maxLength={300} value={val(k)} onChange={(e) => set(k, e.target.value)} onBlur={() => store(mine)} />}
-      <span className={locked ? "" : "onlyprint"}>{val(k)}</span>
-    </div>
-  );
-  const C = (k: string, label: string, size = 13) => (
-    <button type="button" role="checkbox" aria-checked={val(k) === "X"} aria-label={label} disabled={locked} className="ck" style={{ width: size, height: size, fontSize: size - 2, lineHeight: `${size - 2}px` }} onClick={() => store(set(k, val(k) === "X" ? "" : "X"))}>{val(k) === "X" ? "X" : ""}</button>
-  );
-  const changed = Object.keys(mine).length > 0;
+  const { notReady, T, C, toolbar } = usePrintForm("proofForm", fromTicket, { poLine: "po" });
+  if (notReady) return notReady;
   const bar = { borderTop: "3px double #000", margin: "5px 0" };
   const serif = "'Times New Roman', Times, serif";
 
   return (
     <div className="pf print-color">
       <style>{`
+        ${PRINT_FORM_CSS}
         @page { size: 8.5in 11in; margin: 0.3in 0.4in; }
-        html, body { background: #fff; }
-        .pf { font-family: Arial, Helvetica, sans-serif; color: #000; width: 7.6in; margin: 0 auto; padding: 16px 0 24px; font-size: 13px; }
-        .pf .f { border: 1px dotted #555; min-height: 20px; font-family: ${serif}; font-size: 14px; overflow: hidden; }
-        .pf .f input { width: 100%; box-sizing: border-box; height: 20px; border: 0; background: #fff7c2; font: inherit; color: #000; padding: 0 4px; display: block; }
-        .pf .f input:focus { outline: 2px solid #15803d; outline-offset: -2px; background: #fff; }
-        .pf .f span { display: block; padding: 1px 4px; min-height: 18px; overflow-wrap: anywhere; }
-        .pf .f .onlyprint { display: none; }
-        .pf .ck { border: 1.5px solid #000; background: #fff; padding: 0; font-weight: 700; color: #000; cursor: pointer; flex: none; text-align: center; }
-        .pf .row { display: flex; align-items: center; gap: 6px; }
         .pf .gray .f { background: #ececec; border: 1px solid #000; border-top: 0; min-height: 22px; }
-        .pf .tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border-bottom: 1px solid #ddd; padding-bottom: 10px; margin-bottom: 14px; font-size: 13px; }
-        .pf .tools button { border-radius: 8px; padding: 9px 18px; font-size: 14px; font-weight: 700; cursor: pointer; }
-        @media print { .pf { padding: 0; } .pf .noprint { display: none !important; } .pf .f .onlyprint { display: block; } .pf .f { min-height: 18px; } .pf .f span { padding: 0 4px; min-height: 16px; line-height: 16px; } .pf .gray .f { min-height: 21px; } .pf .legal { line-height: 1.22 !important; } }
+        @media print { .pf .f { min-height: 18px; } .pf .f span { padding: 0 4px; min-height: 16px; line-height: 16px; } .pf .gray .f { min-height: 21px; } .pf .legal { line-height: 1.22 !important; } }
       `}</style>
-
-      <div className="noprint tools">
-        <button type="button" onClick={() => window.print()} style={{ background: "#15803d", color: "#fff", border: 0 }}>Print Proof Form</button>
-        <a href={`/dashboard/jobs/${id}/print`} style={{ color: "#15803d" }}>Job ticket</a>
-        {!locked && <button type="button" disabled={!changed} onClick={() => { if (window.confirm("Clear everything typed on this proof form and fill it in from the job ticket again?")) { setMine({}); store({}); } }} style={{ background: "#fff", border: "1px solid #999", fontWeight: 400, opacity: changed ? 1 : 0.4 }}>Start over from the ticket</button>}
-        <span style={{ color: "#444" }}>{locked ? "View only" : "Type in any yellow box. Changes here stay on this form; the job ticket doesn't change."}</span>
-        <span style={{ flexBasis: "100%", height: 18 }}>{status && <b role="status" style={{ color: /did not save|can't|only/i.test(status) ? "#b00000" : "#15803d" }}>{status}</b>}</span>
-      </div>
+      {toolbar("Proof Form")}
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
         <div className="row"><b><i style={{ fontSize: 16 }}>Job#</i></b>{T("jobNo", "Job number", { width: 110, fontStyle: "italic" })}</div>
