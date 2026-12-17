@@ -7,7 +7,7 @@
 // client component, and scripts/backfill-geography.ts.
 
 export type LeadMode = "ai" | "needs_you" | "human" | "idle";
-export type LeadType = "google_ad" | "facebook" | "website" | "mailercity" | "cold" | "referral" | "tradeshow" | "linkedin" | "customer" | "manual";
+export type LeadType = "google_ad" | "google_search" | "ai_chat" | "facebook" | "other_site" | "website" | "mailercity" | "cold" | "referral" | "tradeshow" | "linkedin" | "customer" | "manual";
 
 // The shape we need — kept loose so a Prisma Lead, an API row, or a script row
 // all satisfy it.
@@ -146,17 +146,48 @@ export function leadStage(lead: LeadViewInput): string {
   return "New inquiry";
 }
 
-// Which paid channel sent this inquiry, if we can tell. The website form posts
-// the landing Page URL, so a gclid / fbclid / utm_source rides along with it.
-// Anything with no marker at all is plain "website" — that is genuinely
-// unknown traffic, not a channel.
+// Which channel sent this inquiry, if we can tell. The website form posts the
+// page it was sent from and, since 12/17/26, how the visitor arrived (Arrived On
+// / Arrived From, see src/app/api/public/site/route.ts), so an ad still counts
+// when they looked at other pages first. Anything with no marker at all is plain
+// "website" — that is genuinely unknown traffic, not a channel.
 function inboundChannel(intakeRaw?: string | null): LeadType {
   const hay = payloadHay(intakeRaw);
-  if (!hay) return "website";
-  if (GOOGLE_AD_TOKENS.some((t) => hay.includes(t))) return "google_ad";
-  if (META_TOKENS.some((t) => hay.includes(t))) return "facebook";
-  if (LINKEDIN_TOKENS.some((t) => hay.includes(t))) return "linkedin";
+  const from = arrival(intakeRaw).from;
+  if (GOOGLE_CLICK_IDS.some((t) => hay.includes(t))) return "google_ad";
+  // utm_source=google without a click ID: an ad unless it says it is unpaid (the Google Business Profile link).
+  if (/utm_source=(google|adwords)/.test(hay)) return hay.includes("utm_medium=organic") ? "google_search" : "google_ad";
+  if (META_TOKENS.some((t) => hay.includes(t)) || /(^|\.)(facebook|instagram)\.com$/.test(from)) return "facebook";
+  if (LINKEDIN_TOKENS.some((t) => hay.includes(t)) || /(^|\.)(linkedin\.com|lnkd\.in)$/.test(from)) return "linkedin";
+  if (/utm_source=(chatgpt|openai|perplexity|copilot|gemini|claude)/.test(hay) || AI_HOSTS.test(from)) return "ai_chat";
+  if (/^(www\.)?google(\.[a-z]{2,3}){1,2}$/.test(from) || from === "com.google.android.googlequicksearchbox") return "google_search";
+  if (from.includes(".") || /utm_source=|msclkid=/.test(hay)) return "other_site";
   return "website";
+}
+const AI_HOSTS = /^(chatgpt\.com|chat\.openai\.com|(www\.)?perplexity\.ai|gemini\.google\.com|copilot\.microsoft\.com|claude\.ai)$/;
+
+/** How the visitor reached the website, as sent with the form. Empty on leads from before 12/17/26. */
+function arrival(intakeRaw?: string | null): { on: string; from: string } {
+  try {
+    const o = JSON.parse(intakeRaw || "{}");
+    return { on: String(o?.["Arrived On"] || ""), from: String(o?.["Arrived From"] || "").toLowerCase() };
+  } catch { return { on: "", from: "" }; }
+}
+
+/** Lead source in plain words, for the monthly leads report. */
+export function leadSourceText(lead: LeadViewInput): string {
+  const t = leadType(lead);
+  if (lead.leadTypeOverride || (t !== "website" && t !== "other_site")) return TYPE_LABELS[t];
+  const { on, from } = arrival(lead.intakeRaw);
+  if (t === "other_site") {
+    const hay = payloadHay(lead.intakeRaw);
+    if (hay.includes("msclkid=")) return "Bing ad";
+    const name = from.includes(".") ? from.replace(/^www\./, "") : (hay.match(/utm_source=([a-z0-9._-]+)/)?.[1] || "");
+    return name ? `Other site (${name})` : TYPE_LABELS.other_site;
+  }
+  if (from === "direct") return "Direct";
+  if (from === "not seen") return `Not known (arrived on ${on.split("?")[0] || "our site"})`;
+  return "Not recorded";
 }
 
 // ── Origin: which side of the wall a lead lives on ──────────────────────────
@@ -180,7 +211,7 @@ export function leadOrigin(lead: LeadViewInput): LeadOrigin {
 
 // ── Type (where the lead came from) ─────────────────────────────────────────
 
-const GOOGLE_AD_TOKENS = ["gclid", "gbraid", "utm_source=google", "utm_source=adwords"];
+const GOOGLE_CLICK_IDS = ["gclid", "gbraid", "wbraid", "gad_source=", "gad_campaignid"];
 const META_TOKENS = ["fbclid", "utm_source=facebook", "utm_source=fb", "utm_source=instagram", "utm_source=meta", "igshid"];
 const LINKEDIN_TOKENS = ["li_fat_id", "utm_source=linkedin"];
 
@@ -194,7 +225,7 @@ function payloadHay(intakeRaw?: string | null): string {
         if (typeof v !== "string") continue;
         const key = k.toLowerCase();
         // Only look at things that could be a landing/page/referrer URL.
-        if (v.includes("http") || v.includes("?") || /url|page|source|referr|utm|link/.test(key)) hay += ` ${v}`;
+        if (v.includes("http") || v.includes("?") || /url|page|source|referr|utm|link|arrived/.test(key)) hay += ` ${v}`;
       }
     }
   } catch {
@@ -220,7 +251,10 @@ export function leadType(lead: LeadViewInput): LeadType {
 
 export const TYPE_LABELS: Record<LeadType, string> = {
   google_ad: "Google Ad",
+  google_search: "Google search",
+  ai_chat: "ChatGPT / AI",
   facebook: "Facebook / Meta",
+  other_site: "Other site",
   website: "Website",
   mailercity: "MailerCity",
   cold: "Cold outreach",

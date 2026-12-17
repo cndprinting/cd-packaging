@@ -11,12 +11,14 @@
 // blank and C&D adds them by hand.
 import type { PrismaClient } from "@/generated/prisma";
 import { getGraphClient } from "@/lib/email/graph-client";
+import { leadSourceText } from "@/lib/lead-view";
 
 export interface LeadLogRow {
   dateIn: string; month: string; company: string; contact: string;
   status: "New" | "Quoted" | "Won" | "Lost";
   quoteValue: number | null; closedValue: number | null; repeatRevenue: number | null; totalRevenue: number | null;
   notes: string;
+  source: string; // Google Ad, Google search, ChatGPT / AI, Direct... (Benjy 12/17/26)
 }
 export interface MonthSummary { month: string; leads: number; quoted: number; won: number; revenue: number }
 
@@ -31,7 +33,7 @@ export async function buildLeadsLog(prisma: PrismaClient): Promise<{ rows: LeadL
     // MailerCity flow-through is not marketing-sourced
     where: { source: "inbound", createdAt: { gte: new Date(process.env.MARKETING_REPORT_SINCE || "2026-08-01T00:00:00Z") } },
     orderBy: { createdAt: "asc" },
-    select: { companyName: true, contactName: true, pipelineStage: true, stage: true, agentStatus: true, agentQuote: true, commentary: true, companyId: true, quoteId: true, createdAt: true, intakeRaw: true, agentMailbox: true, agentConvId: true },
+    select: { companyName: true, contactName: true, pipelineStage: true, stage: true, agentStatus: true, agentQuote: true, commentary: true, companyId: true, quoteId: true, createdAt: true, intakeRaw: true, agentMailbox: true, agentConvId: true, source: true, leadTypeOverride: true },
   });
   const quotes = await prisma.quote.findMany({ where: { status: { not: "ARCHIVED" }, source: { not: "em" }, totalPrice: { gt: 0 } }, select: { id: true, customerName: true, companyId: true, totalPrice: true, status: true } });
   const invoices = await prisma.invoice.findMany({ where: { status: { not: "VOID" } }, select: { customerName: true, companyId: true, total: true, balancePaid: true, depositPaid: true, createdAt: true }, orderBy: { createdAt: "asc" } });
@@ -65,7 +67,7 @@ export async function buildLeadsLog(prisma: PrismaClient): Promise<{ rows: LeadL
       company: l.companyName, contact: l.contactName || "", status,
       quoteValue: quoteValue ? round2(quoteValue) : null, closedValue: closedValue ? round2(closedValue) : null,
       repeatRevenue: repeat ? round2(repeat) : null, totalRevenue: closedValue ? round2(closedValue + (repeat || 0)) : null,
-      notes: note,
+      notes: note, source: leadSourceText(l),
     });
   }
   const byMonth = new Map<string, MonthSummary>();
@@ -128,23 +130,23 @@ function round2(n: number) { return Math.round(n * 100) / 100; }
 
 export function leadsLogCsv(rows: LeadLogRow[]): string {
   const esc = (v: string | number | null) => v === null || v === undefined ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
-  const head = ["Date In", "Month", "Company", "Contact", "Status", "Quote Value", "Closed Value", "Repeat Revenue", "Total Cust. Revenue", "Notes"];
-  return [head.join(","), ...rows.map((r) => [r.dateIn, r.month, r.company, r.contact, r.status, r.quoteValue, r.closedValue, r.repeatRevenue, r.totalRevenue, r.notes].map(esc).join(","))].join("\r\n");
+  const head = ["Date In", "Month", "Company", "Contact", "Status", "Quote Value", "Closed Value", "Repeat Revenue", "Total Cust. Revenue", "Notes", "Lead Source"]; // Lead Source is last so the rest still lines up with Habib's sheet
+  return [head.join(","), ...rows.map((r) => [r.dateIn, r.month, r.company, r.contact, r.status, r.quoteValue, r.closedValue, r.repeatRevenue, r.totalRevenue, r.notes, r.source].map(esc).join(","))].join("\r\n");
 }
 
 export function leadsLogHtml(rows: LeadLogRow[], months: MonthSummary[], reportMonth: string): string {
   const money = (n: number | null) => n === null ? "" : `$${n.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
   const mrows = months.map((m) => `<tr><td>${m.month}</td><td align="right">${m.leads}</td><td align="right">${m.quoted}</td><td align="right">${m.won}</td><td align="right">${money(m.revenue)}</td></tr>`).join("");
   const recent = rows.filter((r) => r.month === reportMonth);
-  const lrows = recent.map((r) => `<tr><td>${r.dateIn}</td><td>${escapeHtml(r.company)}</td><td>${escapeHtml(r.contact)}</td><td>${r.status}</td><td align="right">${money(r.quoteValue)}</td><td align="right">${money(r.closedValue)}</td><td style="color:#666;">${escapeHtml(r.notes)}</td></tr>`).join("");
+  const lrows = recent.map((r) => `<tr><td>${r.dateIn}</td><td>${escapeHtml(r.company)}</td><td>${escapeHtml(r.contact)}</td><td>${escapeHtml(r.source)}</td><td>${r.status}</td><td align="right">${money(r.quoteValue)}</td><td align="right">${money(r.closedValue)}</td><td style="color:#666;">${escapeHtml(r.notes)}</td></tr>`).join("");
   const td = "border-bottom:1px solid #eee;padding:4px 8px;font-size:13px;";
   return `<div style="font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;font-size:14px;line-height:1.5;">
 <p>Monthly leads log from Godzilla for the CND Leads Log / CAC dashboard. The attached CSV has every inbound lead in the sheet's column order; paste or reconcile as needed.</p>
 <h3 style="margin:16px 0 6px;">By month</h3>
 <table cellspacing="0" style="border-collapse:collapse;"><tr style="background:#f4f4f4;"><th style="${td}" align="left">Month</th><th style="${td}">Leads</th><th style="${td}">Quoted</th><th style="${td}">Won</th><th style="${td}">Revenue</th></tr>${mrows.replace(/<td/g, `<td style="${td}"`)}</table>
 <h3 style="margin:16px 0 6px;">${reportMonth} leads (${recent.length})</h3>
-<table cellspacing="0" style="border-collapse:collapse;"><tr style="background:#f4f4f4;"><th style="${td}" align="left">Date</th><th style="${td}" align="left">Company</th><th style="${td}" align="left">Contact</th><th style="${td}" align="left">Status</th><th style="${td}">Quote</th><th style="${td}">Closed</th><th style="${td}" align="left">Notes</th></tr>${lrows.replace(/<td/g, `<td style="${td}"`)}</table>
-<p style="color:#666;font-size:12px;margin-top:14px;">Quote and revenue figures appear where Godzilla holds the quote or a paid invoice for that company; until Godzilla is live for all jobs, C&D fills the rest by hand. Spam, duplicates and "not a quote" inquiries are left out.</p>
+<table cellspacing="0" style="border-collapse:collapse;"><tr style="background:#f4f4f4;"><th style="${td}" align="left">Date</th><th style="${td}" align="left">Company</th><th style="${td}" align="left">Contact</th><th style="${td}" align="left">Source</th><th style="${td}" align="left">Status</th><th style="${td}">Quote</th><th style="${td}">Closed</th><th style="${td}" align="left">Notes</th></tr>${lrows.replace(/<td/g, `<td style="${td}"`)}</table>
+<p style="color:#666;font-size:12px;margin-top:14px;">Quote and revenue figures appear where Godzilla holds the quote or a paid invoice for that company; until Godzilla is live for all jobs, C&D fills the rest by hand. Spam, duplicates and "not a quote" inquiries are left out. Source is tracked across the whole visit from December 17, 2026; before that, "Not recorded" can include ad clicks.</p>
 <p style="color:#aaa;font-size:11px;margin-top:20px;">Automated from Godzilla on the 1st of each month.</p></div>`;
 }
 function escapeHtml(s: string) { return s.replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c] as string)); }

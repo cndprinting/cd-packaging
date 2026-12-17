@@ -320,7 +320,7 @@ export async function POST(req: NextRequest) {
   // Smart layer (Claude, gated on ANTHROPIC_API_KEY) — classify + assert house
   // defaults + a Mary-ready recap. Falls back to the rule-based spec map.
   let claude: import("@/lib/agent/claude").IntakeEnrichment | null = null;
-  try { const { enrichIntake } = await import("@/lib/agent/claude"); claude = await enrichIntake(flat); } catch { /* fall back */ }
+  try { const { enrichIntake } = await import("@/lib/agent/claude"); claude = await enrichIntake(Object.fromEntries(entries.filter(([k]) => !k.startsWith("Arrived ")))); } catch { /* fall back */ }
   if (claude?.productCategory) productCategory = claude.productCategory;
 
   // Rule-based assertion (used when Claude isn't enabled).

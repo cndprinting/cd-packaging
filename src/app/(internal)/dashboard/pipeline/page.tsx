@@ -62,10 +62,13 @@ const MODE_CHIP: Record<Exclude<LeadMode, "idle">, { label: string; cls: string;
   human:     { label: "👤",              cls: "bg-gray-100 text-gray-600 border-gray-200", title: "A person owns this lead; the agent is not driving it." },
 };
 
-const INBOUND_TYPES = new Set<LeadType>(["google_ad", "facebook", "website", "mailercity"]);
+const INBOUND_TYPES = new Set<LeadType>(["google_ad", "google_search", "ai_chat", "facebook", "other_site", "website", "mailercity"]);
 const TYPE_BADGE: Record<LeadType, string> = {
   google_ad:  "bg-emerald-50 text-emerald-700 border-emerald-200",
+  google_search: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  ai_chat:    "bg-emerald-50 text-emerald-700 border-emerald-200",
   facebook:   "bg-emerald-50 text-emerald-700 border-emerald-200",
+  other_site: "bg-emerald-50 text-emerald-700 border-emerald-200",
   website:    "bg-emerald-50 text-emerald-700 border-emerald-200",
   mailercity: "bg-emerald-50 text-emerald-700 border-emerald-200",
   referral:   "bg-violet-50 text-violet-700 border-violet-200",
@@ -109,7 +112,7 @@ const MODE_FILTERS: { key: LeadMode | "stalled" | "tocall"; label: string }[] = 
   { key: "stalled", label: "⚠ Stalled" },
   { key: "tocall", label: "☎ To call (cold, no sequence)" },
 ];
-const TYPE_FILTERS: LeadType[] = ["google_ad", "facebook", "website", "mailercity", "cold", "referral", "tradeshow", "linkedin", "customer", "manual"];
+const TYPE_FILTERS: LeadType[] = ["google_ad", "google_search", "ai_chat", "facebook", "other_site", "website", "mailercity", "cold", "referral", "tradeshow", "linkedin", "customer", "manual"];
 
 // Multi-select filter chip — an obvious button, not a dropdown (Benjy couldn't
 // find things behind menus).

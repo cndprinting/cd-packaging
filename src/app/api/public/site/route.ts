@@ -91,6 +91,14 @@ export async function POST(req: NextRequest) {
     "Page URL": page || origin,
     "Website Reference": ref,
   };
+  // How they reached the site (12/17/26), so an ad gets the credit even when the form was sent from
+  // another page. It comes from the visitor's browser, so only an address path, a site name and nothing else.
+  const on = clean(b.arrived?.on, 900), from = clean(b.arrived?.from, 120).toLowerCase();
+  if (/^\/[\w\-./?=&%~+*]*$/.test(on)) {
+    payload["Arrived On"] = on;
+    payload["Arrived From"] = !from ? "direct" : from === "not seen" || /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(from) ? from : "not seen";
+    if (/^\d{4}-\d\d-\d\d$/.test(String(b.arrived?.at))) payload["Arrived Date"] = b.arrived.at;
+  }
   // Only when a real file came with it. Without this field Jessica asks the customer for artwork.
   if (fileUrl) payload.Artwork = fileUrl;
   try {
