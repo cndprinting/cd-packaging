@@ -25,9 +25,10 @@ export const ROUTE_PRESSES: [string, string][] = [
 export const ROUTE_TASKS: [string, string][] = [
   ["letterpress", "Letterpress"], ["folding", "Folding"], ["stitching", "Stitching"],
   ["inserter", "Inserter"], ["secap", "SeCap (inkjet)"], ["handBindery", "Hand Bindery"],
+  ["score", "Score"], ["perf", "Perf"], ["wrap", "Wrap"], // Darrin 12/17/26
 ];
 /** Finishing a job needs, for the Jobs list (Darrin 12/14/26): from routing tasks and the ticket's bindery boxes. */
-export function finishingTags(j: { routeTasks?: string | null; binderyFold?: boolean; binderyScore?: boolean; binderyPerf?: boolean; binderyStitch?: boolean; binderyValues?: any }): string[] {
+export function finishingTags(j: { routeTasks?: string | null; binderyFold?: boolean; binderyScore?: boolean; binderyPerf?: boolean; binderyStitch?: boolean; binderyWrap?: boolean; binderyValues?: any }): string[] {
   const t = taskList(j.routeTasks);
   const v = (j.binderyValues && typeof j.binderyValues === "object") ? j.binderyValues : {};
   const on = (flag: boolean | undefined, key: string) => !!flag || !!String(v[key] ?? "").trim();
@@ -36,9 +37,10 @@ export function finishingTags(j: { routeTasks?: string | null; binderyFold?: boo
   if (t.includes("inserter")) out.push("Inserter");
   if (t.includes("secap")) out.push("SeCap");
   if (t.includes("folding") || on(j.binderyFold, "fold")) out.push("Fold");
-  if (on(j.binderyScore, "score")) out.push("Score");
-  if (on(j.binderyPerf, "perf")) out.push("Perf");
+  if (t.includes("score") || on(j.binderyScore, "score")) out.push("Score");
+  if (t.includes("perf") || on(j.binderyPerf, "perf")) out.push("Perf");
   if (t.includes("stitching") || on(j.binderyStitch, "stitch")) out.push("Stitch");
+  if (t.includes("wrap") || on(j.binderyWrap, "wrap")) out.push("Wrap");
   return out;
 }
 export const taskList = (raw: string | null | undefined): string[] => { try { const v = JSON.parse(raw || "[]"); return Array.isArray(v) ? v.filter((x) => ROUTE_TASKS.some(([k]) => k === x)) : []; } catch { return []; } };
