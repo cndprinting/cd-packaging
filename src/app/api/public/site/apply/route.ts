@@ -10,6 +10,12 @@ import { sendEmail } from "@/lib/email/graph-client";
  * in the database or in file storage: the application is emailed to the people below with the
  * resume attached, and that is all. The applicant gets no email from us, only the message on the page.
  *
+ * Careers pages (Benjy 12/18/26: a Careers section with three senior sales roles; "Allow candidates to apply
+ * confidentially. Confirm where applications should be routed before activating the form."). Those pages send
+ * kind "sales" with two more answers, the applicant's location and LinkedIn profile, and a resume OR a LinkedIn
+ * profile is enough. A sales application goes to SALES_NOTIFY below, not to the whole list above, and the email
+ * says it is confidential: the page promises we do not contact a current employer or references without permission.
+ *
  * Same guards as the other website forms: our own site addresses only, the hidden bot field, the
  * "are you a person" check when it is switched on, a per-address throttle, and a test flag so the
  * review site can prove the connection without sending anything.
@@ -18,6 +24,10 @@ export const maxDuration = 30;
 
 // Benjy, Albert, Simon and Nitay (Benjy 12/14/26: "add Nitay too"). JOB_APPLY_NOTIFY (comma separated) replaces the list without a code change.
 const NOTIFY = (process.env.JOB_APPLY_NOTIFY || "bwaxman@cndprinting.com,awaxman@cndprinting.com,sjacoby@cndprinting.com,nlaor@cndprinting.com")
+  .split(",").map((e) => e.trim().toLowerCase()).filter((e) => /@cndprinting\.com$/.test(e));
+
+// Sales applications from the Careers pages (see the note above). SALES_APPLY_NOTIFY (comma separated) replaces the list.
+const SALES_NOTIFY = (process.env.SALES_APPLY_NOTIFY || "bwaxman@cndprinting.com")
   .split(",").map((e) => e.trim().toLowerCase()).filter((e) => /@cndprinting\.com$/.test(e));
 
 const tooMany = throttle(4);
@@ -47,6 +57,12 @@ export async function POST(req: NextRequest) {
   if (!name) return reply(req, { error: "Please add your name" }, 400);
   if (!validEmail(email)) return reply(req, { error: "Please add a valid email address" }, 400);
   if (!position) return reply(req, { error: "Please add the position you are interested in" }, 400);
+  const sales = clean(b.kind, 20) === "sales", location = clean(b.location, 120);
+  let linkedin = clean(b.linkedin, 200);
+  if (linkedin && !/^(https?:\/\/)?([a-z0-9-]+\.)?linkedin\.com\/[^\s<>"'`]+$/i.test(linkedin)) return reply(req, { error: "Please add the link to your LinkedIn profile, for example linkedin.com/in/yourname" }, 400);
+  if (linkedin && !/^https?:\/\//i.test(linkedin)) linkedin = "https://" + linkedin;
+  if (sales && phone.replace(/\D/g, "").length < 7) return reply(req, { error: "Please add a phone number we can reach you at" }, 400);
+  if (sales && !location) return reply(req, { error: "Please add the city and state you work from" }, 400);
 
   // The resume, when there is one: PDF or Word, 2 MB, and it has to be what its name says it is.
   let resume: { name: string; contentType: string; base64Content: string; bytes: number } | null = null;
@@ -62,6 +78,8 @@ export async function POST(req: NextRequest) {
     resume = { name: `${safe}.${ext}`, contentType: kind.type, base64Content: buf.toString("base64"), bytes: buf.length };
   }
 
+  if (sales && !resume && !linkedin) return reply(req, { error: "Please add your LinkedIn profile or attach a resume" }, 400);
+
   const ref = newRef();
   // A filled hidden field means a bot. Answer as if it worked and drop it.
   if (clean(b.hp, 50)) return reply(req, { ok: true, ref });
@@ -72,17 +90,22 @@ export async function POST(req: NextRequest) {
   // The review site sends test:true, which proves the connection end to end and sends nothing.
   if (b.test === true) return reply(req, { ok: true, ref: "TEST-" + ref.slice(2), test: true });
   if (tooMany(clientIp(req))) return reply(req, { error: "Too many requests. Please call 727-572-9999." }, 429);
-  if (!NOTIFY.length) { console.error("[Godzilla SITE] job application: nobody to send it to"); return reply(req, { error: "We could not take that just now. Please call 727-572-9999." }, 502); }
+  const list = sales ? SALES_NOTIFY : NOTIFY;
+  if (!list.length) { console.error("[Godzilla SITE] job application: nobody to send it to"); return reply(req, { error: "We could not take that just now. Please call 727-572-9999." }, 502); }
 
   const row = (k: string, v: string) => `<tr><td style="padding:6px 14px 6px 0;color:#666;vertical-align:top;white-space:nowrap;">${k}</td><td style="padding:6px 0;color:#111;">${v}</td></tr>`;
   const body = `<div style="font-family:Arial,sans-serif;max-width:640px;font-size:15px;color:#111;">
-    <h2 style="margin:0 0 6px;">Job application from the website</h2>
-    <p style="margin:0 0 16px;color:#444;">Sent from the About page of cndprinting.com. This is not a sales lead and is not in Godzilla.</p>
+    <h2 style="margin:0 0 6px;">${sales ? "Sales application from the website" : "Job application from the website"}</h2>
+    <p style="margin:0 0 16px;color:#444;">${sales
+      ? "Sent from the Careers pages of cndprinting.com. <b>Confidential:</b> the applicant was told we do not contact a current employer or references without their permission. Please do not forward this outside the people who are hiring. This is not a sales lead and is not in Godzilla."
+      : "Sent from the About page of cndprinting.com. This is not a sales lead and is not in Godzilla."}</p>
     <table style="border-collapse:collapse;font-size:15px;">
       ${row("Position", esc(position))}
       ${row("Name", esc(name))}
       ${row("Email", `<a href="mailto:${esc(email)}">${esc(email)}</a>`)}
       ${phone ? row("Phone", esc(phone)) : ""}
+      ${location ? row("Location", esc(location)) : ""}
+      ${linkedin ? row("LinkedIn", `<a href="${esc(linkedin)}">${esc(linkedin)}</a>`) : sales ? row("LinkedIn", "Not given") : ""}
       ${row("Resume", resume ? `Attached (${esc(resume.name)}, ${Math.max(1, Math.round(resume.bytes / 1024))} KB)` : "Not attached")}
       ${message ? row("Message", esc(message).replace(/\r?\n/g, "<br>")) : ""}
       ${row("Reference", esc(ref))}
@@ -95,13 +118,13 @@ export async function POST(req: NextRequest) {
   // position starts with TEST goes to the first person on the list only, marked [TEST].
   const isTest = /^test\b/i.test(position);
   const sent = await sendEmail({
-    from: NOTIFY[0], to: isTest ? [NOTIFY[0]] : NOTIFY,
-    subject: `${isTest ? "[TEST] " : ""}Job application: ${position.slice(0, 80)} (${name.slice(0, 60)})`,
+    from: list[0], to: isTest ? [list[0]] : list,
+    subject: `${isTest ? "[TEST] " : ""}${sales ? "Sales application" : "Job application"}: ${position.slice(0, 80)} (${name.slice(0, 60)})`,
     body,
     attachments: resume ? [{ name: resume.name, contentType: resume.contentType, base64Content: resume.base64Content }] : undefined,
   });
   if (!sent.success) {
-    console.error("[Godzilla SITE] job application could not be emailed:", sent.error, JSON.stringify({ ref, name, email, position, resume: !!resume }));
+    console.error("[Godzilla SITE] job application could not be emailed:", sent.error, JSON.stringify({ ref, name, email, position, sales, resume: !!resume }));
     return reply(req, { error: "We could not take that just now. Please call 727-572-9999." }, 502);
   }
   return reply(req, { ok: true, ref });
