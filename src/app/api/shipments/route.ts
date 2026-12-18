@@ -54,7 +54,7 @@ export async function GET(request: NextRequest) {
   const lq = (sp.get("leads") || "").trim();
   if (lq) {
     if (lq.length < 2) return NextResponse.json({ leads: [] });
-    const leads = await (prisma as any).lead.findMany({ where: { companyName: { contains: lq, mode: "insensitive" }, ...(sc ? { id: { in: sc.leadIds } } : {}) }, select: { id: true, companyName: true, contactName: true, contactEmail: true, city: true, state: true, companyId: true }, orderBy: { companyName: "asc" }, take: 8 });
+    const leads = await (prisma as any).lead.findMany({ where: { OR: [{ companyName: { contains: lq, mode: "insensitive" } }, { contactName: { contains: lq, mode: "insensitive" } }, { contactEmail: { contains: lq, mode: "insensitive" } }], ...(sc ? { id: { in: sc.leadIds } } : {}) }, select: { id: true, companyName: true, contactName: true, contactEmail: true, city: true, state: true, companyId: true }, orderBy: { companyName: "asc" }, take: 8 });
     return NextResponse.json({ leads });
   }
   const invoicesFor = sp.get("invoicesFor");

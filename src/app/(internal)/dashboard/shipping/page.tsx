@@ -313,11 +313,12 @@ function ShipmentForm({ form, setForm, editId, onClose, onSaved, onError }: { fo
   const isJob = form.kind === "job", hasJob = form.kind === "job" || form.kind === "proof";
   const [leadHits, setLeadHits] = useState<any[]>([]);
   useEffect(() => {
-    if (hasJob || form.companyId || form.leadId || q.trim().length < 2) { setLeadHits([]); return; }
+    if (form.companyId || form.leadId || q.trim().length < 2) { setLeadHits([]); return; }
     const t = setTimeout(() => { fetch(`/api/shipments?leads=${encodeURIComponent(q.trim())}`).then((r) => r.json()).then((d) => setLeadHits(d.leads || [])).catch(() => {}); }, 250);
     return () => clearTimeout(t);
   }, [q, hasJob, form.companyId, form.leadId]);
-  const pickLead = (l: any) => setForm({ ...form, leadId: l.id, companyId: l.companyId || "", customerName: l.companyName, contactName: form.contactName || l.contactName || "", contactEmail: form.contactEmail || l.contactEmail || "" } as typeof blank);
+  // A prospect has no job ticket, so picking one from Job / Hard proof makes it a Samples shipment (Shayla 12/18/26).
+  const pickLead = (l: any) => setForm({ ...form, kind: hasJob ? "samples" : form.kind, leadId: l.id, companyId: l.companyId || "", customerName: l.companyName, contactName: form.contactName || l.contactName || "", contactEmail: form.contactEmail || l.contactEmail || "" } as typeof blank);
   const set = (k: keyof typeof blank, v: unknown) => setForm({ ...form, [k]: v } as typeof blank);
 
   useEffect(() => {
@@ -376,14 +377,14 @@ function ShipmentForm({ form, setForm, editId, onClose, onSaved, onError }: { fo
         )}
         {!form.companyId && !form.leadId && !form.prototypeId ? (
           <div className="mt-3">
-            <label className="text-sm text-gray-600">{hasJob ? "Customer" : "Customer or prospect"} <span className="text-gray-400">({hasJob ? "from the Customers list" : "Customers or Leads"})</span></label>
+            <label className="text-sm text-gray-600">Customer or prospect <span className="text-gray-400">(Customers or Leads)</span></label>
             <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Start typing the customer name" />
-            {!hasJob && leadHits.length > 0 && <div className="mt-2 rounded-md border border-violet-200"><div className="px-3 pt-2 text-[11px] font-medium uppercase text-violet-700">Prospects in Leads</div>{leadHits.map((l) => <button key={l.id} type="button" onClick={() => pickLead(l)} className="flex w-full justify-between border-b border-gray-100 px-3 py-2 text-left text-sm hover:bg-gray-50"><span className="font-medium">{l.companyName}{(l.city || l.state) && <span className="font-normal text-gray-400"> · {[l.city, l.state].filter(Boolean).join(", ")}</span>}</span><span className="text-xs text-gray-400">{l.contactName || ""}</span></button>)}</div>}
+            {leadHits.length > 0 && <div className="mt-2 rounded-md border border-violet-200"><div className="px-3 pt-2 text-[11px] font-medium uppercase text-violet-700">Prospects in Leads</div>{leadHits.map((l) => <button key={l.id} type="button" onClick={() => pickLead(l)} className="flex w-full justify-between border-b border-gray-100 px-3 py-2 text-left text-sm hover:bg-gray-50"><span className="font-medium">{l.companyName}{(l.city || l.state) && <span className="font-normal text-gray-400"> · {[l.city, l.state].filter(Boolean).join(", ")}</span>}</span><span className="text-xs text-gray-400">{[l.contactName, l.contactEmail].filter(Boolean).join(" · ")}</span></button>)}</div>}
             {hasJob && <div className="mt-3"><label className="text-sm text-gray-600">Or find the job ticket <span className="text-gray-400">(job #, customer or job name)</span></label><Input value={jobQ} onChange={(e) => setJobQ(e.target.value)} placeholder="e.g. 263627" autoComplete="off" />{JobHits()}</div>}
             <div className="mt-1 text-[11px] text-gray-400">{total > list.length ? `Showing ${list.length} of ${total.toLocaleString()} customers. Keep typing to narrow it down.` : `${total.toLocaleString()} match${total === 1 ? "" : "es"}`}</div>
             <div className="mt-2 max-h-56 overflow-auto rounded-md border border-gray-200">
               {list.map((c) => <button key={c.id} type="button" onClick={() => pick(c)} className="flex w-full justify-between border-b border-gray-100 px-3 py-2 text-left text-sm hover:bg-gray-50"><span className="font-medium">{c.name}{c.where && <span className="font-normal text-gray-400"> · {c.where}</span>}</span><span className="text-xs text-gray-400">{c.email || ""}</span></button>)}
-              {list.length === 0 && !leadHits.length && <div className="p-3 text-sm text-gray-500">No match. If the customer isn't set up yet, ask a CSR to add them in Customers.</div>}
+              {list.length === 0 && !leadHits.length && <div className="p-3 text-sm text-gray-500">No match. Try part of the name, the contact's name or their email. If they are still not here, ask the sales rep to add them in Leads.</div>}
             </div>
           </div>
         ) : (
