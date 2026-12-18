@@ -53,7 +53,11 @@ export async function GET(req: NextRequest) {
       where: { isActive: true, isTest: false, type: { not: "internal" }, name: { contains: cq, mode: "insensitive" } }, orderBy: { name: "asc" }, take: 12,
       select: { id: true, name: true, city: true, state: true, phone: true, contacts: { orderBy: { isPrimary: "desc" }, select: { name: true, email: true } } },
     });
-    return NextResponse.json({ customers: await withContact(prisma, found) });
+    // New accounts are usually still prospects, so Leads are searched too (Benjy 12/18/26).
+    const leads = await prisma.lead.findMany({ where: { companyId: null, companyName: { contains: cq, mode: "insensitive" } }, orderBy: { companyName: "asc" }, take: 8, select: { id: true, companyName: true, city: true, state: true, contactName: true, contactEmail: true } }).catch(() => []);
+    const customers = await withContact(prisma, found);
+    const have = new Set(customers.map((c: any) => String(c.name).toLowerCase()));
+    return NextResponse.json({ customers: [...customers, ...leads.filter((l: any) => !have.has(String(l.companyName).toLowerCase())).map((l: any) => ({ id: `lead-${l.id}`, lead: true, name: l.companyName, city: l.city, state: l.state, contactName: l.contactName || "", contactEmail: l.contactEmail || "" }))] });
   }
 
   const id = sp.get("id");

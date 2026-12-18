@@ -24,6 +24,8 @@ export function CreditAppsPanel({ openId, onClose }: { openId?: string | null; o
   const [msg, setMsg] = useState<string | null>(null);
   const [send, setSend] = useState<{ q: string; companyId: string | null; customerName: string; contactName: string; email: string } | null>(null);
   const [found, setFound] = useState<any[]>([]);
+  const [picked, setPicked] = useState("");   // a prospect picked from the list: do not search its name again
+  const [noHit, setNoHit] = useState("");     // the last search that found nobody
   const [busy, setBusy] = useState<string | null>(null);
   const [view, setView] = useState<any | null>(null);
 
@@ -33,9 +35,9 @@ export function CreditAppsPanel({ openId, onClose }: { openId?: string | null; o
 
   useEffect(() => {
     const q = send?.q.trim() || "";
-    if (!send || q.length < 2 || send.companyId) { setFound([]); return; }
+    if (!send || q.length < 2 || send.companyId || q === picked) { setFound([]); setNoHit(""); return; }
     let on = true;
-    const t = setTimeout(async () => { try { const r = await fetch(`/api/credit-apps?customers=${encodeURIComponent(q)}`); const x = await r.json(); if (on) setFound(x.customers || []); } catch { if (on) setFound([]); } }, 250);
+    const t = setTimeout(async () => { try { const r = await fetch(`/api/credit-apps?customers=${encodeURIComponent(q)}`); const x = await r.json(); if (on) { setFound(x.customers || []); setNoHit(r.ok && !(x.customers || []).length ? q : ""); if (!r.ok) setMsg(x.error || "The customer search failed. Try again."); } } catch { if (on) { setFound([]); setMsg("The customer search failed. Try again."); } } }, 250);
     return () => { on = false; clearTimeout(t); };
   }, [send?.q, send?.companyId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -79,11 +81,12 @@ export function CreditAppsPanel({ openId, onClose }: { openId?: string | null; o
               <label className="mb-1 block text-xs font-medium text-gray-700" htmlFor="ca-cust">Customer</label>
               <Input id="ca-cust" value={send.companyId ? send.customerName : send.q} onChange={(e) => setSend({ ...send, q: e.target.value, customerName: e.target.value, companyId: null })} placeholder="Type to search, or a new name" autoComplete="off" />
               {send.companyId && <div className="mt-1 text-[11px] text-emerald-700">Linked to the customer record <button type="button" className="ml-1 underline" onClick={() => setSend({ ...send, companyId: null })}>change</button></div>}
+              {!send.companyId && noHit && noHit === send.q.trim() && <div className="mt-1 text-[11px] text-gray-500">Not in Customers or Leads. It will go out under the name you typed.</div>}
               {found.length > 0 && !send.companyId && (
                 <div className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-gray-200 bg-white shadow-lg">
                   {found.map((c) => (
-                    <button key={c.id} type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-gray-50" onClick={() => { setSend({ ...send, companyId: c.id, customerName: c.name, q: c.name, contactName: send.contactName || c.contactName || "", email: send.email || c.contactEmail || "" }); setFound([]); }}>
-                      <div className="text-gray-900">{c.name}</div><div className="text-[11px] text-gray-500">{[c.city, c.state].filter(Boolean).join(", ")}{c.contactEmail ? ` · ${c.contactEmail}` : ""}</div>
+                    <button key={c.id} type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-gray-50" onClick={() => { setPicked(c.lead ? c.name : ""); setSend({ ...send, companyId: c.lead ? null : c.id, customerName: c.name, q: c.name, contactName: send.contactName || c.contactName || "", email: send.email || c.contactEmail || "" }); setFound([]); }}>
+                      <div className="text-gray-900">{c.name}{c.lead && <span className="ml-2 rounded bg-violet-100 px-1.5 text-[11px] text-violet-800">prospect</span>}</div><div className="text-[11px] text-gray-500">{[c.city, c.state].filter(Boolean).join(", ")}{c.contactEmail ? ` · ${c.contactEmail}` : ""}</div>
                     </button>
                   ))}
                 </div>
