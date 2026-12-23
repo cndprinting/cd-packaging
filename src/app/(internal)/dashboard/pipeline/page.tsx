@@ -32,6 +32,7 @@ type Lead = {
   lastInteraction: string | null; priority: number | null; stage: string | null; pipelineStage: string;
   ownerName: string | null; volume: string | null; numbers: string | null; companyId: string | null; agentHold: boolean;
   flex?: boolean; // pouch/label/bag lead (server-side)
+  flexQuoted?: boolean; // a rep already priced it on FlexPack: show Requote
   followUpAt: string | null; followUpNote: string | null; followUpDoneAt: string | null;
   outreachStatus: string | null; outreachNextAt: string | null; outreachTo: string | null; outreachEmailed: string | null; outreachLog: string | null;
   agentStatus: string | null;
@@ -603,6 +604,7 @@ export default function PipelinePage() {
   // "Price it on FlexPack and email me" (Benjy 12/13/26): prices a pouch/label/bag lead and
   // emails it to whoever clicked. Nothing goes to the customer.
   const [pricing, setPricing] = useState<string | null>(null);
+  const [requote, setRequote] = useState<Lead | null>(null); // paste the customer's email, reprice (Benjy 12/23/26)
   // Ticks once a minute so the inbound wait clocks run (Simon 12/14/26).
   const [nowTick, setNowTick] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNowTick(Date.now()), 60000); return () => clearInterval(t); }, []);
@@ -725,6 +727,7 @@ The lead stays open in the pipeline — you're just telling Godzilla a human has
 
   return (
     <div className="space-y-5">
+      {requote && <RequoteModal lead={requote} onClose={() => setRequote(null)} onDone={() => { setRequote(null); load(); }} />}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-3">
           <TrendingUp className="h-6 w-6 text-brand-600" />
@@ -1082,6 +1085,10 @@ The lead stays open in the pipeline — you're just telling Godzilla a human has
                           className="w-fit rounded-md bg-emerald-700 px-2 py-1 text-[11px] font-medium text-white hover:bg-emerald-800 disabled:opacity-60">
                           {pricing === l.id ? "Pricing..." : "Price it on FlexPack and email me"}</button>
                       )}
+                      {l.flex && l.flexQuoted && l.pipelineStage !== "CUSTOMER" && (
+                        <button type="button" onClick={() => setRequote(l)}
+                          className="w-fit rounded-md border border-emerald-700 px-2 py-1 text-[11px] font-medium text-emerald-800 hover:bg-emerald-50">Requote</button>
+                      )}
                       {/* Mark as spam (Benjy 12/7/26): Lost + Jessica blocked, for every lead from this email, and future forms from it. */}
                       {l.pipelineStage !== "CUSTOMER" && (l.stage === "Spam"
                         ? <button type="button" onClick={() => setSpam(l, false)}
@@ -1278,6 +1285,69 @@ The lead stays open in the pipeline — you're just telling Godzilla a human has
       {showImport && <ImportLeads owners={OWNERS} defaultOwner={me ? me.charAt(0).toUpperCase() + me.slice(1) : "TBD"} onClose={() => setShowImport(false)} onDone={() => { setActive("PROSPECTING"); load(); }} />}
       {showAdd && <AddLeadModal initialTab={active} onClose={() => setShowAdd(false)} onSaved={(tab) => { setShowAdd(false); setActive(tab); load(); }} />}
     </div>
+  );
+}
+
+// Requote (Benjy 12/23/26): paste the customer's email, see what the AI understood, then price it.
+// The price is emailed to the salesperson. Nothing goes to the customer from here.
+function RequoteModal({ lead, onClose, onDone }: { lead: Lead; onClose: () => void; onDone: () => void }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState<"" | "read" | "price">("");
+  const [err, setErr] = useState("");
+  const [got, setGot] = useState<any | null>(null);
+  const [done, setDone] = useState("");
+  const call = async (step: "read" | "price") => {
+    setBusy(step); setErr("");
+    try {
+      const r = await fetch("/api/leads/flex-requote", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: lead.id, text, step, ...(step === "price" ? got : {}) }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) setErr(j.error || "Something went wrong. Try again.");
+      else if (step === "read") setGot(j);
+      else setDone(j.message || "Sent.");
+    } catch { setErr("Something went wrong. Try again."); } finally { setBusy(""); }
+  };
+  const List = ({ title, items, tone }: { title: string; items?: string[]; tone?: string }) => (items && items.length ? (
+    <div><div className={`text-xs font-semibold ${tone || "text-gray-700"}`}>{title}</div><ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-gray-800">{items.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
+  ) : null);
+  return (
+    <>
+      <div className="fixed inset-0 z-50 bg-black/50" onClick={onClose} />
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={onClose}>
+        <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-lg bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+          <div className="flex items-start justify-between gap-3">
+            <div><h2 className="font-semibold text-gray-900">Requote: {lead.companyName}</h2><p className="text-xs text-gray-500">Paste what the customer sent. The new price is emailed to you. Nothing goes to the customer.</p></div>
+            <button type="button" onClick={onClose} className="text-sm text-gray-400 hover:text-gray-600" aria-label="Close">Close</button>
+          </div>
+          {done ? (
+            <div className="mt-4 space-y-3"><p className="rounded-md bg-emerald-50 p-3 text-sm text-emerald-800">{done}</p><button type="button" onClick={onDone} className="rounded-md bg-gray-900 px-3 py-1.5 text-sm font-medium text-white">Done</button></div>
+          ) : !got ? (
+            <div className="mt-4 space-y-3">
+              <label className="block text-sm font-medium text-gray-700" htmlFor="rq-text">The customer&apos;s email</label>
+              <textarea id="rq-text" autoFocus value={text} onChange={(e) => setText(e.target.value)} rows={9} placeholder="Paste the customer's email here" className="w-full rounded-md border border-gray-300 p-2 text-sm focus:border-emerald-600 focus:outline-none" />
+              {err && <p className="text-sm text-red-600" role="alert">{err}</p>}
+              <button type="button" disabled={!!busy || text.trim().length < 15} onClick={() => call("read")} className="rounded-md bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50">{busy === "read" ? "Reading..." : "Read it"}</button>
+            </div>
+          ) : (
+            <div className="mt-4 space-y-3">
+              <p className="text-sm font-medium text-gray-900">Here is what I understood</p>
+              <List title="What changed" items={got.changes} />
+              <List title="Will price" items={got.lines} tone="text-emerald-800" />
+              {!got.lines?.length && <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">Can&apos;t price it yet. {got.cannot}</p>}
+              <List title="Still needed from the customer" items={got.missing} tone="text-amber-800" />
+              <List title="I assumed" items={got.assumptions} />
+              <List title="Asked for, not in the price" items={got.notInPrice} />
+              <List title="Couldn't price" items={got.lines?.length ? got.errors : []} tone="text-red-700" />
+              <List title="They also asked (not a price, answer these yourself)" items={got.questions} />
+              {err && <p className="text-sm text-red-600" role="alert">{err}</p>}
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button type="button" disabled={!!busy || !got.lines?.length} onClick={() => call("price")} className="rounded-md bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50">{busy === "price" ? "Pricing..." : "Price it and email me"}</button>
+                <button type="button" disabled={!!busy} onClick={() => { setGot(null); setErr(""); }} className="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50">That&apos;s not right, go back</button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </>
   );
 }
 

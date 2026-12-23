@@ -56,7 +56,7 @@ export async function GET(request: NextRequest) {
       priority: true, stage: true, pipelineStage: true, ownerName: true, volume: true, numbers: true,
       companyId: true, agentHold: true, followUpAt: true, followUpNote: true, followUpDoneAt: true,
       outreachStatus: true, outreachNextAt: true, outreachTo: true, outreachEmailed: true, outreachLog: true,
-      agentStatus: true, agentNextAt: true, leadTypeOverride: true, originOverride: true,
+      agentStatus: true, agentNextAt: true, agentLog: true, leadTypeOverride: true, originOverride: true,
       source: true, intakeRaw: true, updatedAt: true, createdAt: true, tier: true, tags: true,
       nextTask: true, nextTaskKind: true, nextTaskBasis: true, nextTaskAt: true,
       summary: true, summaryAt: true, summaryNotes: true,
@@ -79,6 +79,8 @@ export async function GET(request: NextRequest) {
     asi: !!l.companyId && asiIds.has(l.companyId),
     notes: undefined,
     flex: isFlexFamily(l),        // pouch/label/bag lead: "Price it on FlexPack" button (Benjy 12/13/26)
+    flexQuoted: /Priced on FlexPack and emailed to|Requote priced|Flexible quote approved and sent|Flexible quote sent automatically/.test(l.agentLog || ""), // a rep already priced it: "Requote" button (Benjy 12/23/26)
+    agentLog: undefined, // only used for the flag above
     intakeRaw: undefined, // used above for type derivation; never sent to the client
     lastNote: l.notes?.[0]
       ? { body: (l.notes[0].body || "").slice(0, 280), authorName: l.notes[0].authorName, createdAt: l.notes[0].createdAt }

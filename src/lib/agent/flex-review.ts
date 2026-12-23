@@ -101,9 +101,9 @@ export type FlexRead = {
 export type FlexPriced = { spec: FlexSpec; price: number; unit: number; cost: number; margin: number; notes: string[] };
 
 /** Price every option on Nitay's engine. An option that can't be priced lands in errors. */
-export function priceOptions(options: Partial<FlexSpec>[]): { priced: FlexPriced[]; errors: string[] } {
+export function priceOptions(options: Partial<FlexSpec>[], max = 4): { priced: FlexPriced[]; errors: string[] } {
   const priced: FlexPriced[] = [], errors: string[] = [];
-  for (const o of options.slice(0, 4)) {
+  for (const o of options.slice(0, max)) {
     const { spec } = cleanSpec(o);
     const r = priceFlexJob(spec, { mode: "margin", pct: FLEX_MARGIN });
     if (!r.ok) { errors.push(r.error || `Missing: ${r.missing.join(", ")}`); continue; }
@@ -142,16 +142,23 @@ export function customerLine(s: FlexSpec): string {
   return bits.filter(Boolean).join(", ");
 }
 
+/** Job lines for a set of options. When some are 1 design and some are more, the 1-design lines say so. */
+export function jobLines(specs: FlexSpec[]): string[] {
+  const mixed = new Set(specs.map((s) => s.skus)).size > 1;
+  return specs.map((s) => customerLine(s) + (mixed && s.skus === 1 ? ", 1 design" : ""));
+}
+
 export const PRICE_BLANK = "$____";
 
 /** The email Nitay approves. A fixed template, never AI wording. With nothing priced it has a blank for his price. */
-export function flexDraft(o: { first: string; sender: string; product: string; priced: FlexPriced[]; others: boolean }): string {
+export function flexDraft(o: { first: string; sender: string; product: string; priced: FlexPriced[]; others: boolean; requote?: boolean }): string {
+  const names = jobLines(o.priced.map((p) => p.spec));
   const lines = o.priced.length
-    ? o.priced.map((p) => `${customerLine(p.spec)}: ${usd(p.price)} (${usdUnit(p.unit)} each)`).join("\n\n")
+    ? o.priced.map((p, i) => `${names[i]}: ${usd(p.price)} (${usdUnit(p.unit)} each)`).join("\n\n")
     : `${o.product}: ${PRICE_BLANK}`;
   return [
     `Hi ${o.first},`,
-    "Thank you for reaching out. Here is your quote:",
+    o.requote ? "Thank you for the details. Here is your updated quote:" : "Thank you for reaching out. Here is your quote:",
     lines,
     "Shipping and any sales tax are extra.",
     flexLeadTime(),

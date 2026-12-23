@@ -143,7 +143,7 @@ export async function claimHold(prisma: any, leadId: string, owner: string): Pro
 }
 
 /** Statuses where Jessica is mid-conversation with the customer, Mary or Nitay. */
-const JESSICA_LIVE = ["awaiting_mary", "flex_review", "decline_pending", "quote_received", "awaiting_customer_info", "info_nudge_1", "sent", "followup_1", "followup_2", "followup_3", "mailercity_qualifying", "awaiting_customer_file"];
+export const JESSICA_LIVE = ["awaiting_mary", "flex_review", "decline_pending", "quote_received", "awaiting_customer_info", "info_nudge_1", "sent", "followup_1", "followup_2", "followup_3", "mailercity_qualifying", "awaiting_customer_file"];
 
 /** Leads tab: who the logged-in person is, as a CLAIMERS key. */
 export const claimerForEmail = (email?: string | null) =>
