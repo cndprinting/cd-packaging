@@ -2,6 +2,7 @@
 // flexible packaging are priced on Nitay's FlexPack engine and go to NITAY to approve, not to Mary.
 // Pure functions only; the sending lives in flex-quote.ts.
 import { priceFlexJob, cleanSpec, ZIPPER_LABELS, FINISH_LABELS, type FlexSpec } from "@/lib/flex-staff-quote";
+import { STRUCTURES } from "@/lib/flex-online-estimator";
 
 export const NITAY = "nlaor@cndprinting.com";
 export const FLEX_MARGIN = 40; // same margin as the website price
@@ -99,6 +100,43 @@ export type FlexRead = {
   size_given?: boolean;           // the customer stated an exact size and quantity themselves (needed to send without Nitay)
 };
 export type FlexPriced = { spec: FlexSpec; price: number; unit: number; cost: number; margin: number; notes: string[] };
+
+// MAPPING RULES IN CODE (Nitay 12/24/26, "Site Mapping.md"). The AI reads the customer's words; these
+// three rules are then applied here so they hold no matter what the AI picked.
+//   1. A color count ("6 colors") is never expanded gamut. Only these words ask for it.
+//   2. White is ON for metallized and clear films, OFF for white film and labels unless they asked for white.
+//   3. "Matte" decides the structure when it appears with "metallized" (and nobody said gloss).
+const GAMUT_WORDS = /pantone|\bpms\b|spot[- ]colou?rs?|expanded[- ]gamut|\b7[- ]?colou?rs?\b|seven[- ]colou?rs?|cmykovg|\bovg\b|exact (brand )?colou?rs?|brand colou?rs? (is |are |must be )?(exact|critical)|colou?r[- ](match|critical)/i;
+const WHITE_WORDS = /white ink|plus white|with white|\+ ?white|white under|under-?print|white (layer|base|backing)/i;
+
+/** What the customer (and our own reps) actually wrote: the conversation without the system's own price lines,
+ *  which repeat words like "expanded-gamut" and would let a wrong read confirm itself. */
+export function customerWords(...parts: (string | null | undefined)[]): string {
+  return parts.map((p) => String(p || "")).join("\n").split(/\r?\n/)
+    .filter((l) => !/^\s*\[(Agent|FlexPack[^\]]*|Follow-up)\]/i.test(l)).join("\n");
+}
+
+/** Apply the three rules to what the AI read. Returns the corrected options and a plain note for each change. */
+export function applyMappingRules<T extends Partial<FlexSpec>>(options: T[], words: string): { options: T[]; notes: string[] } {
+  const notes = new Set<string>();
+  const out = options.map((o) => {
+    const s: any = { ...o }, label = s.product === "roll_label";
+    if (!label && s.structure === "gloss_barrier" && /\bmatte?\b/i.test(words) && !/gloss|shiny|soft[- ]?touch|velvet/i.test(words)) {
+      s.structure = "matte_barrier"; notes.add("They said matte, so this is priced on the matte film.");
+    }
+    if (s.colors === "cmyk_ovg_w" && !GAMUT_WORDS.test(words)) {
+      s.colors = label ? "cmyk" : "cmyk_w"; notes.add("Priced as full color. A color count is not expanded gamut; only Pantone, spot or exact brand color is.");
+    }
+    const needsWhite = !label && !!STRUCTURES[s.structure || "matte_barrier"]?.needs_white;
+    if (needsWhite && (s.colors === "cmyk" || !s.colors)) s.colors = "cmyk_w";
+    if (!needsWhite && (s.colors === "cmyk_w" || (!label && !s.colors)) && !WHITE_WORDS.test(words)) {
+      if (s.colors === "cmyk_w") notes.add("No white ink on this material, since they did not ask for it.");
+      s.colors = "cmyk";
+    }
+    return s as T;
+  });
+  return { options: out, notes: [...notes] };
+}
 
 /** Price every option on Nitay's engine. An option that can't be priced lands in errors. */
 export function priceOptions(options: Partial<FlexSpec>[], max = 4): { priced: FlexPriced[]; errors: string[] } {

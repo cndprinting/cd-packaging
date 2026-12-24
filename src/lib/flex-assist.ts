@@ -26,26 +26,37 @@ const list = (keys: readonly string[]) => keys.map((k) => `  - ${k}: ${STRUCTURE
 /** What the engine can price and how to read a job for it. Shared with the lead agent (src/lib/agent/flex-quote.ts). */
 export function flexGuide(): string {
   return `PRODUCTS (product key)
-- stand_up_pouch: bottom-gusset stand-up pouch (SUP, doypack). Needs width, height, bottom gusset. Across the web it uses 2 x height + gusset, which must fit ${MAX_USABLE_WIDTH_IN.toFixed(1)}". Typical gusset 3" for a 5-6" wide bag, 3.5-4" for 7-9" wide.
-- flat_pouch: 3-side-seal flat pouch, sachet, pillow pack. Needs width and height (2 x height must fit ${MAX_USABLE_WIDTH_IN.toFixed(1)}").
-- rollstock: printed laminated rollstock for the customer's own form-fill-seal machine. Needs slit width and cutoff (repeat) length; quantity = number of packs/impressions.
-- roll_label: pressure-sensitive roll labels. Needs label width and height; quantity = total labels across all designs.
+- stand_up_pouch: bottom-gusset stand-up pouch (SUP, doypack). If they give a gusset dimension it is a stand-up pouch even if they did not say so. Needs width, height, bottom gusset (forms usually read W x H x G; "L" means height). Across the web it uses 2 x height + gusset, which must fit ${MAX_USABLE_WIDTH_IN.toFixed(1)}". Typical gusset 3" for a 5-6" wide bag, 3.5-4" for 7-9" wide.
+- flat_pouch: 3-side-seal flat pouch, sachet, pillow pouch, blind bag. Needs width and height (2 x height must fit ${MAX_USABLE_WIDTH_IN.toFixed(1)}").
+- rollstock: printed laminated rollstock, film roll, flow wrap or stick pack film for the customer's own machine. Needs slit width and cutoff (repeat) length; quantity = number of packs/impressions.
+- roll_label: pressure-sensitive roll labels, stickers on a roll. Needs label width and height; quantity = total labels across all designs.
 Press limits: ${MAX_USABLE_WIDTH_IN.toFixed(1)}" usable width, ${MAX_REPEAT_IN}" max repeat.
+Sizes are inches. When they give millimeters, divide by 25.4 and keep two decimals (160 mm = 6.30), even if they also wrote a rounder inch figure.
 
 POUCH / ROLLSTOCK STRUCTURES (structure key)
 ${list(POUCH_STRUCTURES)}
-Default matte_barrier. "Gloss" = gloss_barrier; "soft touch" = soft_touch_barrier; "clear", "window" or "see-through" = clear_pe; "white" or "kraft look"/paper look without barrier = white_pe (tell them kraft paper itself is not offered).
+Default matte_barrier.
+- "Matte", "matte finish", "soft matte" = matte_barrier. MATTE ALWAYS WINS: "metallized, matte finish" is matte_barrier, never gloss_barrier.
+- "Metallized", "VMPET", "foil look", "high barrier", "mylar" with no finish given = gloss_barrier. "Gloss", "glossy", "shiny" = gloss_barrier.
+- "Soft touch", "velvet" = soft_touch_barrier.
+- "Clear", "window", "see-through", "transparent", "show the product" = clear_pe. A window forces clear_pe; a window on metallized film is under NOT PRICED HERE.
+- "White film", "plain white", "no barrier", "budget" = white_pe.
+- Food, supplements, powder, protein, creatine, coffee, jerky, nuts or pet food with no film stated: a barrier film (matte_barrier or gloss_barrier by finish). Never clear_pe or white_pe for these unless they ask for clear.
 
 LABEL STOCKS (structure key for roll_label)
 ${list(LABEL_STRUCTURES)}
-Default label_white_bopp. Label finish (finish key): ${LABEL_FINISHES.map((f) => `${f} = ${FINISH_LABELS[f]}`).join(", ")}. Default none.
+Default label_white_bopp. "Paper", "uncoated", "eco" or "kraft label" = label_uncoated_paper; paper that must survive a fridge, wet or cold = label_wetstrength_paper. Label finish (finish key): ${LABEL_FINISHES.map((f) => `${f} = ${FINISH_LABELS[f]}`).join(", ")}. Default none.
 
-INKS (colors key): ${Object.entries(COLOR_LABELS).map(([k, v]) => `${k} = ${v}`).join("; ")}. Default cmyk_w for pouches and rollstock (white is laid under the art on metallized and clear films), cmyk for labels. Pantone or brand-critical color = cmyk_ovg_w.
-ZIPPER (stand-up pouch: none, ptc, slider; flat pouch: none, ptc). Default ptc for stand-up pouches, none for flat pouches. "Zipper" or "resealable" = ptc.
+INKS (colors key): ${Object.entries(COLOR_LABELS).map(([k, v]) => `${k} = ${v}`).join("; ")}. 
+- "Full color", "4 color", "CMYK", "4/0", ANY color count ("6 colors"), Photoshop or raster art = plain full color. A COLOR COUNT IS NEVER EXPANDED GAMUT.
+- White: metallized and clear films (matte_barrier, gloss_barrier, soft_touch_barrier, clear_pe) always get white, so use cmyk_w even when they only said "full color". White film (white_pe) and labels use cmyk unless they ask for white ink.
+- cmyk_ovg_w ONLY when they write Pantone, PMS, spot color, exact or critical brand color, expanded gamut, 7 color or CMYKOVG.
+- "Black only", "1 color black" = k.
+ZIPPER (stand-up pouch: none, ptc, slider; flat pouch: none, ptc). Default ptc for stand-up pouches, none for flat pouches. "Zipper", "resealable", "reclosable", "press-to-close", "ziplock" = ptc. "Slider" or "pocket zipper" = slider.
 TURNAROUND (rush key): ${Object.entries(RUSH_PREMIUMS).map(([k, v]) => `${k} = ${RUSH_LABELS[k as keyof typeof RUSH_LABELS]} (+$${v})`).join("; ")}. Default standard_15_day; pick the nearest rush that meets a stated date or day count.
 DESIGNS (skus): number of different artworks. Quantity is the TOTAL across all designs: "3 flavors, 5,000 each" = quantity 15000, skus 3. Each extra pouch/rollstock design adds a $75 changeover; label designs gang for free.
 
-NOT PRICED HERE (say so plainly and suggest a manual quote): flat-bottom / box pouches, spouts, valves, child-resistant zippers, kraft paper, foil, shrink sleeves, sheet labels.`;
+NOT PRICED HERE (say so plainly and suggest a manual quote): flat-bottom / box pouches, spouts, valves, child-resistant zippers, kraft or paper pouches, compostable, recyclable mono-PE or PCR film, a window on metallized film, shaped or contour die cuts, foil, hot stamp, embossing, shrink sleeves, sheet labels.`;
 }
 
 function systemPrompt(): string {

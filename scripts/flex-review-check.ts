@@ -14,12 +14,12 @@ assert(!isFlexLead({ productCategory: null, intakeRaw: "not json" }));
 // Racquet Rage, same prices as the FlexPack page
 const one = { product: "flat_pouch", quantity: 2000, skus: 1, width_in: 3, height_in: 5, structure: "matte_barrier", zipper: "ptc", colors: "cmyk_w" } as any;
 const r = priceOptions([one]);
-assert.equal(r.priced[0].price, 943.92);
+assert.equal(r.priced[0].price, 933.92);
 const d = flexDraft({ first: "Jennifer", sender: "Jessica", product: "Your pouches", priced: r.priced, others: true });
 console.log(d, "\n---");
 assert.equal(draftProblem(d), "");
 const q = quoteFromEmail(d);
-assert(!/Jennifer|Best regards/.test(q) && q.includes("$943.92"), q);
+assert(!/Jennifer|Best regards/.test(q) && q.includes("$933.92"), q);
 // Two quantities, a small one at the floor, one the press can't run, missing size
 assert.equal(priceOptions([one, { ...one, quantity: 5000 }]).priced.length, 2);
 const tiny = priceOptions([{ product: "roll_label", quantity: 100, width_in: 1, height_in: 1 } as any]).priced[0];

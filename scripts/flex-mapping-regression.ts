@@ -1,0 +1,51 @@
+// Nitay's mapping doc, section 9 (12/24/26): run after ANY change to the flexible mapping or the engine.
+// No database, no email, no AI: npx tsx scripts/flex-mapping-regression.ts
+//
+// Prices are the engine's with ZIPPER_COST_PER_INCH_WIDTH = 0.0055 (his doc listed the three zipper
+// pouches at the old 0.0065: $2,070 / $4,602 / $26,162; the other four are unchanged). When the zipper
+// number changes again, re-baseline cases 1-3 from his Python and change them here in the same commit.
+import assert from "node:assert";
+import { quote, checkOnline, FlexQuoteError, PER_SKU_CHARGE_LABEL } from "../src/lib/flex-online-estimator";
+import { applyMappingRules, customerWords, priceOptions } from "../src/lib/agent/flex-review";
+
+const near = (got: number, want: number, what: string) => { assert(Math.abs(got - want) <= 5, `${what}: got ${got}, expected ${want}`); console.log("ok ", what, got); };
+const sup = (w: number, h: number, g: number, quantity: number) => ({ width_in: w, height_in: h, gusset_in: g, quantity, skus: 1, structure: "matte_barrier", zipper: "ptc", colors: "cmyk_w" });
+
+// ---- The seven price cases ----
+near(quote("stand_up_pouch", sup(4.75, 8, 3, 5000)).price_total, 2029.98, "1 SUP 4.75 x 8 x 3, 5,000");
+near(quote("stand_up_pouch", sup(6.30, 8.86, 3.15, 10000)).price_total, 4497.08, "2 SUP 6.30 x 8.86 x 3.15, 10,000 (Ipanema)");
+near(quote("stand_up_pouch", sup(7.5, 11, 4, 50000)).price_total, 25536.68, "3 SUP 7.5 x 11 x 4, 50,000");
+assert.throws(() => checkOnline("stand_up_pouch", sup(7.5, 11, 4, 50000)), FlexQuoteError, "3: over 25,000 per design must go to a person online");
+console.log("ok  3 website sends 50,000 to a person");
+const roll = { slit_width_in: 8, cutoff_in: 8, quantity: 40000, structure: "clear_pe" };
+const r4 = quote("rollstock", { ...roll, colors: "cmyk_w" });
+near(r4.price_total, 5042.47, "4 Rollstock 8 x 8 clear, full color plus white, 40,000"); near(r4.cost_total, 3025.48, "4 cost");
+const r5 = quote("rollstock", { ...roll, colors: "cmyk_ovg_w" });
+near(r5.price_total, 6245.40, "5 Rollstock 8 x 8 clear, expanded gamut, 40,000"); near(r5.cost_total, 3747.24, "5 cost");
+near(quote("flat_pouch", { width_in: 3.5, height_in: 4.5, quantity: 2500, structure: "soft_touch_barrier", colors: "cmyk_w", zipper: "none" }).price_total, 1129.27, "6 Flat pouch 3.5 x 4.5 soft touch, 2,500");
+assert.equal(PER_SKU_CHARGE_LABEL, 0, "labels must not carry a per-design charge");
+near(quote("roll_label", { width_in: 2.5, height_in: 2.5, quantity: 16000, skus: 16, structure: "label_uncoated_paper", colors: "cmyk", finish: "none" }).price_total, 502.30, "7 Label 2.5 x 2.5 paper, 16,000 in 16 designs");
+
+// ---- The three rules, on the real requests ----
+const wondervan = customerWords(`Inbound web lead. Film width approx 8 inches. Printed, 6 colors. Artwork supplied as a Photoshop file.
+[Customer's reply, verbatim] File is Photoshop file so a window in the design can still be seen.  Design has 6 colors if that is important to you.
+[Agent] Priced on FlexPack for Nitay to approve: 40,000 rollstock impressions, 8" wide with a 8" repeat, clear film, expanded-gamut color plus white = $6,245.40`);
+const w = applyMappingRules([{ product: "rollstock", quantity: 40000, slit_width_in: 8, cutoff_in: 8, structure: "clear_pe", colors: "cmyk_ovg_w" } as any], wondervan);
+assert.equal(w.options[0].colors, "cmyk_w", "Wondervan: 6 colors is not expanded gamut");
+near(priceOptions(w.options).priced[0].price, 5042.47, "Wondervan '6 colors' now prices as full color plus white");
+assert.equal(applyMappingRules([{ product: "rollstock", structure: "clear_pe", colors: "cmyk_ovg_w" } as any], "Our red must be an exact Pantone 186 match").options[0].colors, "cmyk_ovg_w", "Pantone keeps expanded gamut");
+assert.equal(applyMappingRules([{ product: "stand_up_pouch", structure: "matte_barrier", colors: "cmyk_ovg_w" } as any], "7 color process please").options[0].colors, "cmyk_ovg_w", "7 color keeps expanded gamut");
+
+const ipanema = "Size: 160 x 225 x 80 mm. Metallized film, matte finish, full color plus white, press-to-close zipper, tear notch";
+const ip = applyMappingRules([{ product: "stand_up_pouch", quantity: 10000, skus: 1, width_in: 6.30, height_in: 8.86, gusset_in: 3.15, structure: "gloss_barrier", zipper: "ptc", colors: "cmyk" } as any], ipanema);
+assert.equal(ip.options[0].structure, "matte_barrier", "matte wins over metallized");
+assert.equal(ip.options[0].colors, "cmyk_w", "white is on for metallized film");
+near(priceOptions(ip.options).priced[0].price, 4497.08, "Ipanema read wrong on purpose (gloss, no white) still prices as matte plus white");
+assert.equal(applyMappingRules([{ product: "stand_up_pouch", structure: "gloss_barrier" } as any], "matte or gloss, price both").options[0].structure, "gloss_barrier", "when they also said gloss, the read stands");
+
+assert.equal(applyMappingRules([{ product: "stand_up_pouch", structure: "clear_pe", colors: "cmyk" } as any], "full color").options[0].colors, "cmyk_w", "clear film gets white");
+assert.equal(applyMappingRules([{ product: "stand_up_pouch", structure: "white_pe", colors: "cmyk_w" } as any], "plain white film, full color").options[0].colors, "cmyk", "white film: no white ink unless asked");
+assert.equal(applyMappingRules([{ product: "stand_up_pouch", structure: "white_pe", colors: "cmyk_w" } as any], "white film with white ink under the logo").options[0].colors, "cmyk_w", "white film: white ink when asked");
+assert.equal(applyMappingRules([{ product: "roll_label", structure: "label_white_bopp", colors: "cmyk_w" } as any], "full color labels").options[0].colors, "cmyk", "labels: no white unless asked");
+assert.equal(applyMappingRules([{ product: "roll_label", structure: "label_white_bopp", colors: "cmyk_ovg_w" } as any], "6 color labels").options[0].colors, "cmyk", "labels: a color count is full color");
+console.log("ok  mapping rules\nAll flexible mapping checks passed.");

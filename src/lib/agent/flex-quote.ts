@@ -16,7 +16,7 @@ import {
   addBusinessDays, logLine, noEmDash, quoteAmount, SMALL_QUOTE_LOST,
 } from "@/lib/agent/agent";
 import {
-  NITAY, FLEX_LOG, FLEX_TO_MARY_LOG, FLEX_SENT_LOG, FLEX_AUTO_LOG, FLEX_AUTO_CAP, autoSendBlock, priceOptions, customerLine, jobLines, flexDraft, draftProblem, quoteFromEmail, usd, usdUnit, type FlexRead,
+  NITAY, FLEX_LOG, FLEX_TO_MARY_LOG, FLEX_SENT_LOG, FLEX_AUTO_LOG, FLEX_AUTO_CAP, autoSendBlock, priceOptions, applyMappingRules, customerWords, customerLine, jobLines, flexDraft, draftProblem, quoteFromEmail, usd, usdUnit, type FlexRead,
 } from "@/lib/agent/flex-review";
 
 const MODEL = "claude-opus-4-8";
@@ -85,8 +85,9 @@ RULES
     if (!b) return null;
     const i = b.input || {};
     const arr = (v: any): string[] => (Array.isArray(v) ? v : v ? [v] : []).map((x: any) => String(x).slice(0, 200)).slice(0, 10);
+    const ruled = applyMappingRules(Array.isArray(i.options) ? i.options : [], customerWords(lead.commentary, lead.intakeRaw));
     return {
-      options: Array.isArray(i.options) ? i.options : [], assumptions: arr(i.assumptions), not_in_price: arr(i.not_in_price),
+      options: ruled.options, assumptions: [...ruled.notes, ...arr(i.assumptions)].slice(0, 10), not_in_price: arr(i.not_in_price),
       cannot_price_reason: String(i.cannot_price_reason || "").slice(0, 400), other_items: String(i.other_items || "").trim().slice(0, 300),
       size_given: i.size_given === true,
     };
@@ -367,9 +368,10 @@ RULES
     if (!b) return null;
     const i = b.input || {};
     const arr = (v: any): string[] => (Array.isArray(v) ? v : v ? [v] : []).map((x: any) => String(x).slice(0, 240)).slice(0, 12);
+    const ruled = applyMappingRules(Array.isArray(i.options) ? i.options.slice(0, REQUOTE_MAX_OPTIONS) : [], customerWords(lead.commentary, lead.intakeRaw, text));
     return {
-      options: Array.isArray(i.options) ? i.options.slice(0, REQUOTE_MAX_OPTIONS) : [], changes: arr(i.changes), missing: arr(i.missing), questions: arr(i.questions),
-      assumptions: arr(i.assumptions), not_in_price: arr(i.not_in_price), cannot_price_reason: String(i.cannot_price_reason || "").slice(0, 400),
+      options: ruled.options, changes: arr(i.changes), missing: arr(i.missing), questions: arr(i.questions),
+      assumptions: [...ruled.notes, ...arr(i.assumptions)].slice(0, 12), not_in_price: arr(i.not_in_price), cannot_price_reason: String(i.cannot_price_reason || "").slice(0, 400),
       other_items: String(i.other_items || "").trim().slice(0, 300),
     };
   } catch (e) {
