@@ -11,6 +11,7 @@ import { textToHtml } from "@/lib/agent/decline";
 import { leadUploads, uploadsHtml } from "@/lib/agent/lead-files";
 import { leadAgentFirst, leadAgentName } from "@/lib/agent/identity";
 import { acceptLine } from "@/lib/quote-accept";
+import { TECH_REP_NOTE } from "@/lib/flex-tech-specs";
 import {
   OWNERS, agentSend, agentMarySend, agentCustomerSend, kickoffAgent, firstName, wrap, btn, link, newToken,
   addBusinessDays, logLine, noEmDash, quoteAmount, SMALL_QUOTE_LOST,
@@ -21,6 +22,9 @@ import {
 
 const MODEL = "claude-opus-4-8";
 const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+// Rollstock: tell the reader the film details are in the draft, plus the gauge option (ours, not the customer's).
+const rollNote = (priced: { spec: { product: string } }[]) => priced.some((p) => p.spec.product === "rollstock")
+  ? `<p style="color:#555;">The quote below includes the standard film details (structure, barrier, seal range, core, FDA). The barrier numbers are typical values, not measured on our laminate. ${esc(TECH_REP_NOTE)}</p>` : "";
 type Att = { name: string; contentType: string; base64Content: string };
 
 const READ_TOOL = {
@@ -121,7 +125,7 @@ export async function kickoffFlex(prisma: any, lead: any, opts: { update?: strin
   const why = priced.length ? "" : (errors[0] || read?.cannot_price_reason || "I couldn't read the job well enough to price it.");
   // "none", "N/A" and the like are not another item.
   const others = /^(none|no|n\/?a|nothing)?\W*$/i.test(read?.other_items || "") ? "" : (read?.other_items || "");
-  const draft = flexDraft({ first: firstName(lead.contactName), sender: leadAgentName(lead), product: "Your pouches", priced, others: !!others });
+  const draft = flexDraft({ first: firstName(lead.contactName), sender: leadAgentName(lead), product: "Your pouches", priced, others: !!others, words: customerWords(lead.commentary, lead.intakeRaw) });
 
   // The part that isn't flexible (a carton, a display) is still Mary's. Asked once.
   const askedMary = /Asked Mary for the part that isn't flexible/.test(lead.agentLog || "");
@@ -170,6 +174,7 @@ export async function kickoffFlex(prisma: any, lead: any, opts: { update?: strin
     ${read?.target_price ? `<p><strong>Their target:</strong> ${esc(read.target_price)}</p>` : ""}
     ${table}
     ${tiered ? `<p style="color:#555;">${esc(TIER_NOTE)}</p>` : ""}
+    ${rollNote(priced)}
     ${priced.length && read?.assumptions.length ? `<p style="margin:0;"><strong>I assumed:</strong></p>${li(read.assumptions)}` : ""}
     ${read?.not_in_price.length ? `<p style="margin:0;"><strong>They asked for, not in the price:</strong></p>${li(read.not_in_price)}` : ""}
     ${warnings.length ? `<p style="margin:0;"><strong>Check:</strong></p>${li(warnings)}` : ""}
@@ -288,7 +293,7 @@ export async function priceForRep(prisma: any, lead: any, owner: string, o: { re
   const why = priced.length ? "" : (errors[0] || read?.cannot_price_reason || (read ? "The request doesn't have enough to price it (size or quantity)." : "The AI reader is unavailable right now, so I couldn't read the job. Try again later or price it by hand."))
     + (priced.length || !read ? "" : " If you have the details from the customer, add them as a note on the lead (quantity, size, stand-up or flat, finish, zipper) and click the button again.");
   const others = /^(none|no|n\/?a|nothing)?\W*$/i.test(read?.other_items || "") ? "" : (read?.other_items || "");
-  const draft = flexDraft({ first: firstName(lead.contactName), sender: rep.name, product: "Your pouches", priced, others: !!others });
+  const draft = flexDraft({ first: firstName(lead.contactName), sender: rep.name, product: "Your pouches", priced, others: !!others, words: customerWords(forRead.commentary, lead.intakeRaw) });
   const li = (items: string[]) => `<ul style="margin:4px 0 12px;padding-left:20px;">${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
   const warnings = [...new Set([...priced.flatMap((p) => p.notes), ...(priced.length ? errors : [])])];
   const cell = "padding:4px 12px 4px 0;vertical-align:top;";
@@ -301,6 +306,7 @@ export async function priceForRep(prisma: any, lead: any, owner: string, o: { re
     ${priced.length && read?.target_price ? `<p><strong>They gave a target: ${esc(read.target_price)}</strong> This is our standard price. Check with Nitay before you send it; with a stated target the price is his call.</p>` : ""}
     ${table}
     ${tiered ? `<p style="color:#555;">The larger quantities include our quantity discount.</p>` : ""}
+    ${rollNote(priced)}
     ${priced.length && read?.assumptions.length ? `<p style="margin:0;"><strong>I assumed:</strong></p>${li(read.assumptions)}` : ""}
     ${read?.not_in_price.length ? `<p style="margin:0;"><strong>They asked for, not in the price:</strong></p>${li(read.not_in_price)}` : ""}
     ${warnings.length ? `<p style="margin:0;"><strong>Check:</strong></p>${li(warnings)}` : ""}
@@ -420,7 +426,7 @@ export function requoteEmail(lead: any, owner: string, text: string, read: FlexR
   const { priced, errors, tiered } = priceOptions(read.options, REQUOTE_MAX_OPTIONS);
   if (!priced.length) return { problem: errors[0] || "Nothing here could be priced." };
   const overCap = priced.some((p) => p.price > FLEX_AUTO_CAP) && owner !== "Nitay" && owner !== "Benjy";
-  const draft = flexDraft({ first: firstName(lead.contactName), sender: rep.name, product: "Your pouches", priced, others: false, requote: true });
+  const draft = flexDraft({ first: firstName(lead.contactName), sender: rep.name, product: "Your pouches", priced, others: false, requote: true, words: customerWords(lead.commentary, lead.intakeRaw, text) });
   const li = (items: string[]) => `<ul style="margin:4px 0 12px;padding-left:20px;">${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
   const sec = (title: string, items: string[]) => (items.length ? `<p style="margin:0;"><strong>${title}</strong></p>${li(items)}` : "");
   const names = jobLines(priced.map((p) => p.spec));
@@ -439,6 +445,7 @@ export function requoteEmail(lead: any, owner: string, text: string, read: FlexR
     ${read.target_price ? `<p><strong>They gave a target: ${esc(read.target_price)}</strong> These are our standard prices. Check with Nitay before you send them; with a stated target the price is his call.</p>` : ""}
     ${table}
     ${tiered ? `<p style="color:#555;">The larger quantities include our quantity discount.</p>` : ""}
+    ${rollNote(priced)}
     ${sec("I assumed:", read.assumptions)}
     ${sec("They asked for, not in the price:", read.not_in_price)}
     ${sec("Check:", warnings)}

@@ -3,6 +3,7 @@
 // Pure functions only; the sending lives in flex-quote.ts.
 import { priceFlexJob, cleanSpec, ZIPPER_LABELS, FINISH_LABELS, type FlexSpec } from "@/lib/flex-staff-quote";
 import { STRUCTURES } from "@/lib/flex-online-estimator";
+import { rollstockTech } from "@/lib/flex-tech-specs";
 
 export const NITAY = "nlaor@cndprinting.com";
 export const FLEX_MARGIN = 40; // same margin as the website price
@@ -229,7 +230,7 @@ export function jobLines(specs: FlexSpec[]): string[] {
 export const PRICE_BLANK = "$____";
 
 /** The email Nitay approves. A fixed template, never AI wording. With nothing priced it has a blank for his price. */
-export function flexDraft(o: { first: string; sender: string; product: string; priced: FlexPriced[]; others: boolean; requote?: boolean }): string {
+export function flexDraft(o: { first: string; sender: string; product: string; priced: FlexPriced[]; others: boolean; requote?: boolean; words?: string }): string {
   const names = jobLines(o.priced.map((p) => p.spec));
   const lines = o.priced.length
     ? o.priced.map((p, i) => `${names[i]}: ${usd(p.price)} (${usdUnit(p.unit)} each)`).join("\n\n")
@@ -240,6 +241,8 @@ export function flexDraft(o: { first: string; sender: string; product: string; p
     lines,
     "Shipping and any sales tax are extra.",
     flexLeadTime(),
+    // Rollstock: the standard technical answers go with the quote (Nitay 12/28/26).
+    ...rollstockTech(o.priced.map((p) => p.spec), o.words),
     o.others ? "We are pricing the rest of your request and will send that separately." : "",
     "Happy to adjust the quantity or specs, just reply.",
     `Best regards,\n${o.sender}`,

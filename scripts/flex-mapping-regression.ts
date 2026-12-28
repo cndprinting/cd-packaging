@@ -7,7 +7,10 @@
 import assert from "node:assert";
 import { quote, checkOnline, FlexQuoteError, PER_SKU_CHARGE_LABEL } from "../src/lib/flex-online-estimator";
 import { parseFlexSpec } from "../src/lib/flex-web-order";
-import { applyMappingRules, customerWords, priceOptions, statedTarget, autoSendBlock, tierMargins } from "../src/lib/agent/flex-review";
+import { applyMappingRules, customerWords, priceOptions, statedTarget, autoSendBlock, tierMargins, flexDraft, draftProblem, quoteFromEmail } from "../src/lib/agent/flex-review";
+import { FLEX_TECH, FDA_WORDING, statedRollKg, impressionsPerRoll, rollstockTech } from "../src/lib/flex-tech-specs";
+import { quoteAmount } from "../src/lib/agent/agent";
+import { POUCH_STRUCTURES } from "../src/lib/flex-online-estimator";
 
 const near = (got: number, want: number, what: string) => { assert(Math.abs(got - want) <= 5, `${what}: got ${got}, expected ${want}`); console.log("ok ", what, got); };
 const sup = (w: number, h: number, g: number, quantity: number) => ({ width_in: w, height_in: h, gusset_in: g, quantity, skus: 1, structure: "matte_barrier", zipper: "ptc", colors: "cmyk_w" });
@@ -90,4 +93,27 @@ const six = tiers([25000, 1000, 2500, 5000, 10000, 15000, 20000]);
 assert.deepEqual(six.priced.map((p) => p.margin), [28, 40, 38, 35, 32, 30, 28], "3+ quantities slide 40 / 38 / 35 / 32 / 30 / 28 from the smallest up");
 assert.equal(six.tiered, true);
 assert.deepEqual(tierMargins([{ ...sup(5, 8, 3, 5000), product: "stand_up_pouch" }, { ...sup(5, 8, 3, 10000), product: "stand_up_pouch" }, { ...sup(6, 9, 3, 5000), product: "stand_up_pouch" }] as any), [40, 40, 40], "three options that are not the same job do not slide");
-console.log("ok  clear barrier film, window rules, target price, quantity tiers\nAll flexible mapping checks passed.");
+console.log("ok  clear barrier film, window rules, target price, quantity tiers");
+
+// Rollstock technical answers (Nitay 12/28/26, rollstock_tech_specs.md).
+for (const k of POUCH_STRUCTURES) assert.ok(FLEX_TECH[k], `technical sheet has ${k}`);
+assert.equal(statedRollKg("printed film, 25 kg rolls"), 25);
+assert.equal(Math.round(statedRollKg("rolls of 40 lb each") * 10) / 10, 18.1);
+assert.equal(statedRollKg("12 rolls, 500 kg total"), 0, "a total weight is not a roll weight");
+assert.equal(statedRollKg("no weight given"), 0);
+assert.equal(Math.round(impressionsPerRoll(25, 8, 8, 115)), 5265, "Nitay's formula: 25 kg, 8 x 8, 115 gsm");
+const rollJob = priceOptions([{ product: "rollstock", quantity: 40000, slit_width_in: 8, cutoff_in: 8, structure: "matte_barrier", colors: "cmyk_w", skus: 1 } as any]).priced;
+const rollDraft = flexDraft({ first: "Ana", sender: "Jessica", product: "Your pouches", priced: rollJob, others: false, words: "film for our VFFS machine, 25 kg rolls" });
+assert.ok(rollDraft.includes("12 µ matte PET / 12 µ metallized PET / 89 µ (3.5 mil) LLDPE"), "layers and microns");
+assert.ok(rollDraft.includes("Typical values for this structure are OTR 0.05 cc/100 in²/day and WVTR 0.04 g/100 in²/day. The film manufacturer's certified data sheet ships with your samples."), "barrier always says typical");
+assert.ok(rollDraft.includes("initiates at about 110 °C and seals cleanly through 160 °C"), "seal range");
+assert.ok(rollDraft.includes('76 mm (3") standard'), "core");
+assert.ok(rollDraft.includes("about 5,300 impressions per 25 kg roll"), "roll yield at their weight");
+assert.ok(rollDraft.includes(FDA_WORDING), "FDA wording word for word");
+assert.ok(!flexDraft({ first: "Ana", sender: "Jessica", product: "Your pouches", priced: rollJob, others: false, words: "no weight" }).includes("Roll yield"), "no yield without a stated roll weight");
+assert.equal(draftProblem(rollDraft), "", "the draft can still send");
+assert.equal(quoteAmount(quoteFromEmail(rollDraft)), rollJob[0].price, "the technical text adds no dollar figure");
+const pouchJob = priceOptions([{ product: "stand_up_pouch", quantity: 10000, width_in: 6, height_in: 9, gusset_in: 3.25, structure: "matte_barrier", colors: "cmyk_w", skus: 3, zipper: "ptc" } as any]).priced;
+assert.ok(!flexDraft({ first: "Ana", sender: "Jessica", product: "Your pouches", priced: pouchJob, others: false }).includes("Film details"), "pouch quotes are unchanged");
+assert.equal(rollstockTech([...rollJob, ...rollJob].map((p) => p.spec)).length, 1, "one block per film");
+console.log("ok  rollstock technical answers\nAll flexible mapping checks passed.");
