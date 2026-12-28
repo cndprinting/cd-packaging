@@ -129,6 +129,7 @@ export const MATERIALS: Record<string, number> = {
   gloss_packready_eva: 0.118,
   matte_pet_eva_1_2mil: 0.32,
   gloss_pet_eva_1_2mil: 0.17,
+  alox_pet_12u: 0.06,                  // transparent AlOx PET (Nitay 12/28/26): PLACEHOLDER, replace with the Flex Films quote
   pe_shrink_film: 0.20,
   // --- coatings / adhesives ---
   opv_std: 0.04,
@@ -173,6 +174,16 @@ export const STRUCTURES: Record<string, Structure> = {
     layers: [["gloss_pet_eva_1_2mil", false], ["ldpe_clear_3_5mil", true]],
     lam_passes: 1, needs_white: true,
   },
+  clear_barrier_matte: {
+    label: "Matte PET / transparent AlOx barrier PET / PE sealant (approx. 4.7 mil, window-capable high barrier)",
+    layers: [["matte_pet_eva_1_2mil", false], ["adhesive_std", false], ["alox_pet_12u", true], ["adhesive_std", false], ["ldpe_clear_3_5mil", true]],
+    lam_passes: 2, needs_white: true,
+  },
+  clear_barrier_gloss: {
+    label: "Gloss PET / transparent AlOx barrier PET / PE sealant (approx. 4.7 mil, window-capable high barrier)",
+    layers: [["gloss_pet_eva_1_2mil", false], ["adhesive_std", false], ["alox_pet_12u", true], ["adhesive_std", false], ["ldpe_clear_3_5mil", true]],
+    lam_passes: 2, needs_white: true,
+  },
   white_pe: {
     label: "48g PET / 3 mil white LLDPE (pre-laminated)",
     layers: [["white_film_48pet_3ll", false]],
@@ -191,7 +202,9 @@ export const STRUCTURES: Record<string, Structure> = {
     layers: [["ps_uncoated_wetstrength", false]], lam_passes: 0, needs_white: false,
   },
 };
-export const POUCH_STRUCTURES = ["matte_barrier", "gloss_barrier", "soft_touch_barrier", "clear_pe", "white_pe"] as const;
+export const POUCH_STRUCTURES = ["matte_barrier", "gloss_barrier", "soft_touch_barrier", "clear_pe", "clear_barrier_matte", "clear_barrier_gloss", "white_pe"] as const;
+// What cndprinting.com may sell with pay-now checkout. The two clear barrier films stay off it until the AlOx film cost is a real quote.
+export const WEB_POUCH_STRUCTURES = ["matte_barrier", "gloss_barrier", "soft_touch_barrier", "clear_pe", "white_pe"] as const;
 export const LABEL_STRUCTURES = ["label_white_bopp", "label_uncoated_paper", "label_wetstrength_paper"] as const;
 export const LABEL_FINISHES = ["none", "gloss_opv", "matte_opv", "gloss_lam", "matte_lam"] as const;
 

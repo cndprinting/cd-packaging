@@ -70,6 +70,7 @@ export function autoSendBlock(o: {
   if (!o.priced.length) return "It couldn't be priced.";
   if (o.errors.length) return "One of the options couldn't be priced.";
   if (o.read?.size_given !== true) return "They didn't give an exact size and quantity, so I filled some in.";
+  if (o.read?.target_price) return "They gave a target price or budget, so a person sets the margin.";
   if (o.read?.not_in_price.length) return "They asked for something the estimator doesn't price.";
   if (o.others) return "It comes with items that aren't flexible packaging.";
   if (o.priced.some((p) => p.notes.length)) return "There are notes to check.";
@@ -98,6 +99,7 @@ export type FlexRead = {
   cannot_price_reason: string;    // why the flexible part can't be priced; empty when it can
   other_items: string;            // anything that isn't flexible packaging, for Mary ("100 to 150 counter display boxes")
   size_given?: boolean;           // the customer stated an exact size and quantity themselves (needed to send without Nitay)
+  target_price?: string;          // a target price or budget they stated, in their words; holds the quote for a person (Nitay 12/28/26)
 };
 export type FlexPriced = { spec: FlexSpec; price: number; unit: number; cost: number; margin: number; notes: string[] };
 
@@ -107,6 +109,17 @@ export type FlexPriced = { spec: FlexSpec; price: number; unit: number; cost: nu
 //   2. White is ON for metallized and clear films, OFF for white film and labels unless they asked for white.
 //   3. "Matte" decides the structure when it appears with "metallized" (and nobody said gloss).
 const GAMUT_WORDS = /pantone|\bpms\b|spot[- ]colou?rs?|expanded[- ]gamut|\b7[- ]?colou?rs?\b|seven[- ]colou?rs?|cmykovg|\bovg\b|exact (brand )?colou?rs?|brand colou?rs? (is |are |must be )?(exact|critical)|colou?r[- ](match|critical)/i;
+// Nitay 12/28/26: a window never goes on metallized film. With a barrier asked for, or on any food or
+// supplement, it is the clear (AlOx) barrier film; plain clear film is only for non-food.
+const WINDOW_WORDS = /\bwindow(s|ed)?\b/i;
+const NO_WINDOW = /\b(no|without( a| any)?|(don'?t|do not|doesn'?t) (need|want)( a| any)?)\s+(clear\s+)?windows?\b|\bwindow\W{0,4}(no|none|n\/a)\b/i;
+const FOOD_WORDS = /food|edible|supplement|vitamin|gumm|cand(y|ies)|chocolate|protein|powder|creatine|collagen|coffee|\btea\b|jerky|\bnuts?\b|snack|granola|cookie|spice|seasoning|treats?\b|capsule|tablet/i;
+const TARGET_WORDS = /[^\n]*\b(target (cost|price)|budget|price (target|range|point))\b[^\n]*\$\s?\d[^\n]*/i;
+/** A target price or budget the customer wrote, or "". A stated range is for a person to price against. */
+export function statedTarget(words: string): string {
+  const m = words.match(TARGET_WORDS);
+  return m ? m[0].replace(/\*+/g, "").trim().slice(0, 160) : "";
+}
 const WHITE_WORDS = /white ink|plus white|with white|\+ ?white|white under|under-?print|white (layer|base|backing)/i;
 
 /** What the customer (and our own reps) actually wrote: the conversation without the system's own price lines,
@@ -121,8 +134,17 @@ export function applyMappingRules<T extends Partial<FlexSpec>>(options: T[], wor
   const notes = new Set<string>();
   const out = options.map((o) => {
     const s: any = { ...o }, label = s.product === "roll_label";
-    if (!label && s.structure === "gloss_barrier" && /\bmatte?\b/i.test(words) && !/gloss|shiny|soft[- ]?touch|velvet/i.test(words)) {
-      s.structure = "matte_barrier"; notes.add("They said matte, so this is priced on the matte film.");
+    const matte = /\bmatte?\b/i.test(words) && !/gloss|shiny|soft[- ]?touch|velvet/i.test(words);
+    if (!label && WINDOW_WORDS.test(words) && !NO_WINDOW.test(words)) {
+      const clearBarrier = matte || s.structure === "matte_barrier" ? "clear_barrier_matte" : "clear_barrier_gloss";
+      if (s.structure === "matte_barrier" || s.structure === "gloss_barrier") {
+        s.structure = clearBarrier; notes.add("They asked for a window, so this is priced on the clear barrier film. Metallized film can't have a window.");
+      } else if (s.structure === "clear_pe" && FOOD_WORDS.test(words) && !/non[- ]?food/i.test(words)) {
+        s.structure = clearBarrier; notes.add("A window on food or supplements is priced on the clear barrier film, not plain clear film.");
+      }
+    }
+    if (!label && matte && (s.structure === "gloss_barrier" || s.structure === "clear_barrier_gloss")) {
+      s.structure = s.structure.replace("gloss", "matte"); notes.add("They said matte, so this is priced on the matte film.");
     }
     if (s.colors === "cmyk_ovg_w" && !GAMUT_WORDS.test(words)) {
       s.colors = label ? "cmyk" : "cmyk_w"; notes.add("Priced as full color. A color count is not expanded gamut; only Pantone, spot or exact brand color is.");
@@ -138,12 +160,30 @@ export function applyMappingRules<T extends Partial<FlexSpec>>(options: T[], wor
   return { options: out, notes: [...notes] };
 }
 
+// Nitay 12/28/26: when they ask for three or more quantities of the same job, the margin slides
+// down from the smallest quantity. One or two quantities stay at 40%.
+export const TIER_MARGINS = [40, 38, 35, 32, 30, 28];
+export const TIER_NOTE = `Three or more quantities, so the margin slides ${TIER_MARGINS.join(" / ")}% from the smallest up.`;
+export function tierMargins(specs: FlexSpec[]): number[] {
+  const key = (s: FlexSpec) => JSON.stringify({ ...s, quantity: 0 });
+  const qtys = new Map<string, number[]>();
+  for (const s of specs) {
+    const q = qtys.get(key(s)) || [];
+    if (!q.includes(s.quantity)) q.push(s.quantity);
+    qtys.set(key(s), q.sort((a, b) => a - b));
+  }
+  return specs.map((s) => {
+    const q = qtys.get(key(s))!;
+    return q.length < 3 ? FLEX_MARGIN : TIER_MARGINS[Math.min(q.indexOf(s.quantity), TIER_MARGINS.length - 1)];
+  });
+}
+
 /** Price every option on Nitay's engine. An option that can't be priced lands in errors. */
-export function priceOptions(options: Partial<FlexSpec>[], max = 4): { priced: FlexPriced[]; errors: string[] } {
+export function priceOptions(options: Partial<FlexSpec>[], max = 4): { priced: FlexPriced[]; errors: string[]; tiered: boolean } {
   const priced: FlexPriced[] = [], errors: string[] = [];
-  for (const o of options.slice(0, max)) {
-    const { spec } = cleanSpec(o);
-    const r = priceFlexJob(spec, { mode: "margin", pct: FLEX_MARGIN });
+  const specs = options.slice(0, max).map((o) => cleanSpec(o).spec), margins = tierMargins(specs);
+  for (const [n, spec] of specs.entries()) {
+    const r = priceFlexJob(spec, { mode: "margin", pct: margins[n] });
     if (!r.ok) { errors.push(r.error || `Missing: ${r.missing.join(", ")}`); continue; }
     const price = Math.max(r.priceTotal, 250);
     const notes = r.notes.filter((n) => !/order minimum/.test(n));
@@ -155,7 +195,7 @@ export function priceOptions(options: Partial<FlexSpec>[], max = 4): { priced: F
     if (spec.product === "roll_label" && per < 250) notes.push("Under our 250 per design label minimum.");
     priced.push({ spec, price, unit: price / spec.quantity, cost: r.costTotal, margin: Math.round(((price - r.costTotal) / price) * 1000) / 10, notes });
   }
-  return { priced, errors };
+  return { priced, errors, tiered: margins.some((m) => m !== FLEX_MARGIN) };
 }
 
 export const usd = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -163,7 +203,7 @@ export const usdUnit = (n: number) => (n < 1 ? `$${n.toFixed(3)}` : usd(n));
 
 const NAMES = { stand_up_pouch: "stand-up pouches", flat_pouch: "flat pouches", rollstock: "rollstock impressions", roll_label: "roll labels" } as const;
 const LOOK: Record<string, string> = {
-  matte_barrier: "matte barrier film", gloss_barrier: "gloss barrier film", soft_touch_barrier: "soft-touch barrier film", clear_pe: "clear film", white_pe: "white film",
+  matte_barrier: "matte barrier film", gloss_barrier: "gloss barrier film", soft_touch_barrier: "soft-touch barrier film", clear_pe: "clear film", clear_barrier_matte: "matte clear barrier film", clear_barrier_gloss: "gloss clear barrier film", white_pe: "white film",
   label_white_bopp: "white BOPP", label_uncoated_paper: "uncoated paper", label_wetstrength_paper: "wet-strength paper",
 };
 const INK: Record<string, string> = { cmyk_w: "full color plus white", cmyk: "full color", cmy_w: "full color plus white", cmyk_ovg_w: "expanded-gamut color plus white", k: "black only" };

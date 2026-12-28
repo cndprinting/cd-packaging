@@ -127,6 +127,7 @@ MATERIALS: Dict[str, float] = {
     "gloss_packready_eva":     0.118,
     "matte_pet_eva_1_2mil":    0.32,
     "gloss_pet_eva_1_2mil":    0.17,
+    "alox_pet_12u":            0.06,    # transparent AlOx PET, placeholder; verify with Flex Films
     "pe_shrink_film":          0.20,
     # --- coatings / adhesives ---
     "opv_std":                 0.04,
@@ -170,6 +171,18 @@ STRUCTURES: Dict[str, dict] = {
         "label": "Clear PET / clear PE (window-capable, no metallized barrier)",
         "layers": [("gloss_pet_eva_1_2mil", False), ("ldpe_clear_3_5mil", True)],
         "lam_passes": 1, "needs_white": True,
+    },
+    "clear_barrier_matte": {
+        "label": "Matte PET / transparent AlOx barrier PET / PE sealant (approx. 4.7 mil, window-capable high barrier)",
+        "layers": [("matte_pet_eva_1_2mil", False), ("adhesive_std", False), ("alox_pet_12u", True),
+                   ("adhesive_std", False), ("ldpe_clear_3_5mil", True)],
+        "lam_passes": 2, "needs_white": True,
+    },
+    "clear_barrier_gloss": {
+        "label": "Gloss PET / transparent AlOx barrier PET / PE sealant (approx. 4.7 mil, window-capable high barrier)",
+        "layers": [("gloss_pet_eva_1_2mil", False), ("adhesive_std", False), ("alox_pet_12u", True),
+                   ("adhesive_std", False), ("ldpe_clear_3_5mil", True)],
+        "lam_passes": 2, "needs_white": True,
     },
     "white_pe": {
         "label": "48g PET / 3 mil white LLDPE (pre-laminated)",

@@ -6,7 +6,8 @@
 // number changes again, re-baseline cases 1-3 from his Python and change them here in the same commit.
 import assert from "node:assert";
 import { quote, checkOnline, FlexQuoteError, PER_SKU_CHARGE_LABEL } from "../src/lib/flex-online-estimator";
-import { applyMappingRules, customerWords, priceOptions } from "../src/lib/agent/flex-review";
+import { parseFlexSpec } from "../src/lib/flex-web-order";
+import { applyMappingRules, customerWords, priceOptions, statedTarget, autoSendBlock, tierMargins } from "../src/lib/agent/flex-review";
 
 const near = (got: number, want: number, what: string) => { assert(Math.abs(got - want) <= 5, `${what}: got ${got}, expected ${want}`); console.log("ok ", what, got); };
 const sup = (w: number, h: number, g: number, quantity: number) => ({ width_in: w, height_in: h, gusset_in: g, quantity, skus: 1, structure: "matte_barrier", zipper: "ptc", colors: "cmyk_w" });
@@ -48,4 +49,45 @@ assert.equal(applyMappingRules([{ product: "stand_up_pouch", structure: "white_p
 assert.equal(applyMappingRules([{ product: "stand_up_pouch", structure: "white_pe", colors: "cmyk_w" } as any], "white film with white ink under the logo").options[0].colors, "cmyk_w", "white film: white ink when asked");
 assert.equal(applyMappingRules([{ product: "roll_label", structure: "label_white_bopp", colors: "cmyk_w" } as any], "full color labels").options[0].colors, "cmyk", "labels: no white unless asked");
 assert.equal(applyMappingRules([{ product: "roll_label", structure: "label_white_bopp", colors: "cmyk_ovg_w" } as any], "6 color labels").options[0].colors, "cmyk", "labels: a color count is full color");
-console.log("ok  mapping rules\nAll flexible mapping checks passed.");
+console.log("ok  mapping rules");
+
+// ---- Nitay 12/28/26 ("Changes to the estimator"): clear barrier film, window rules, target price, quantity tiers ----
+const bc = (structure: string) => ({ width_in: 6, height_in: 9, gusset_in: 3.25, quantity: 10000, skus: 3, structure, zipper: "ptc", colors: "cmyk_w" });
+near(quote("stand_up_pouch", bc("matte_barrier")).price_total, 4484, "8 SUP 6 x 9 x 3.25, 10,000, 3 designs, matte_barrier");
+near(quote("stand_up_pouch", bc("clear_pe")).price_total, 3955, "9 same, clear_pe");
+near(quote("stand_up_pouch", bc("clear_barrier_matte")).price_total, 4946, "10 same, clear_barrier_matte");
+near(quote("stand_up_pouch", bc("clear_barrier_gloss")).price_total, 4507, "11 same, clear_barrier_gloss");
+assert.throws(() => parseFlexSpec({ product: "stand_up_pouch", quantity: 10000, width_in: 6, height_in: 9, gusset_in: 3.25, structure: "clear_barrier_matte" }), FlexQuoteError, "the website must not sell the placeholder-cost film");
+
+const brainCandy = customerWords(`**Size:** 6 x 9 x 3.25 inches, holding 90 gummies (270 g).
+**Stock:** Food-grade, high-barrier laminate with clear window and resealable zipper.
+**Finish:** Premium matte white, full-color printing, front and back.
+**Quantity:** 10,000 pouches across 3 flavors.
+**Target Cost:** $0.40-$0.62 per pouch.
+[FlexPack for Shimmie] not priced (A clear window on metallized/high-barrier film is not priced here and needs a manual quote.)`);
+const pick = (structure: string, words: string, product = "stand_up_pouch") => applyMappingRules([{ ...bc(structure), product } as any], words).options[0].structure;
+assert.equal(pick("matte_barrier", brainCandy), "clear_barrier_matte", "Brain Candy: window plus barrier, matte");
+assert.equal(pick("gloss_barrier", brainCandy), "clear_barrier_matte", "Brain Candy read as gloss: matte still wins");
+assert.equal(pick("clear_pe", brainCandy), "clear_barrier_matte", "Brain Candy read as plain clear: gummies get the barrier film");
+near(priceOptions(applyMappingRules([{ ...bc("matte_barrier"), product: "stand_up_pouch" } as any], brainCandy).options).priced[0].price, 4946.40, "Brain Candy now prices on the clear barrier film");
+assert.equal(pick("gloss_barrier", "Metallized mylar bag with a clear window for coffee"), "clear_barrier_gloss", "window plus metallized, no finish: gloss clear barrier");
+assert.equal(pick("clear_pe", "Clear pouch with a window for protein powder"), "clear_barrier_gloss", "window on a supplement, no film stated");
+assert.equal(pick("clear_pe", "Poly bag with a window for kids socks"), "clear_pe", "window on apparel stays plain clear film");
+assert.equal(pick("clear_pe", "Window pouch for dog toys, non-food"), "clear_pe", "non-food stays plain clear film");
+assert.equal(pick("matte_barrier", "Matte barrier pouch for gummies, no window needed"), "matte_barrier", "no window: metallized barrier stands");
+assert.equal(pick("soft_touch_barrier", "soft touch pouch with a window"), "soft_touch_barrier", "soft touch with a window is left for a person");
+
+assert.match(statedTarget(brainCandy), /Target Cost: \$0\.40/, "the stated target is picked up");
+assert.equal(statedTarget("5,000 pouches 5 x 8 x 3 matte"), "", "no target, nothing flagged");
+const auto = (target_price: string) => autoSendBlock({ read: { options: [], assumptions: [], not_in_price: [], cannot_price_reason: "", other_items: "", size_given: true, target_price }, priced: priceOptions([{ ...bc("matte_barrier"), product: "stand_up_pouch" } as any]).priced, errors: [], others: "", update: false, knownCustomer: false, hasEmail: true, nitayApprovedOne: true });
+assert.equal(auto(""), "", "clean job with no target still sends on its own");
+assert.match(auto("$0.40 to $0.62 per pouch"), /target price/, "a stated target holds the quote for a person");
+
+const tiers = (qs: number[]) => priceOptions(qs.map((quantity) => ({ product: "stand_up_pouch", ...sup(5, 8, 3, quantity) } as any)), 12);
+assert.deepEqual(tiers([5000, 10000]).priced.map((p) => p.margin), [40, 40], "two quantities stay at 40%");
+assert.equal(tiers([5000, 10000]).tiered, false);
+const six = tiers([25000, 1000, 2500, 5000, 10000, 15000, 20000]);
+assert.deepEqual(six.priced.map((p) => p.margin), [28, 40, 38, 35, 32, 30, 28], "3+ quantities slide 40 / 38 / 35 / 32 / 30 / 28 from the smallest up");
+assert.equal(six.tiered, true);
+assert.deepEqual(tierMargins([{ ...sup(5, 8, 3, 5000), product: "stand_up_pouch" }, { ...sup(5, 8, 3, 10000), product: "stand_up_pouch" }, { ...sup(6, 9, 3, 5000), product: "stand_up_pouch" }] as any), [40, 40, 40], "three options that are not the same job do not slide");
+console.log("ok  clear barrier film, window rules, target price, quantity tiers\nAll flexible mapping checks passed.");

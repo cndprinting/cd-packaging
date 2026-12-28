@@ -14,7 +14,7 @@
 // browser is only used to notice that the price changed while the customer was typing.
 
 import {
-  FlexQuoteError, PRODUCTS, POUCH_STRUCTURES, LABEL_STRUCTURES, LABEL_FINISHES, RUSH_PREMIUMS, STRUCTURES,
+  FlexQuoteError, PRODUCTS, WEB_POUCH_STRUCTURES, LABEL_STRUCTURES, LABEL_FINISHES, RUSH_PREMIUMS, STRUCTURES,
   LEAD_TIME_BUSINESS_DAYS, checkOnline, customerView, quote,
   type CustomerFlexQuote, type Product, type Rush,
 } from "@/lib/flex-online-estimator";
@@ -80,7 +80,7 @@ export function parseFlexSpec(b: any): FlexSpec {
     args.finish = oneOf(b.finish, LABEL_FINISHES, "none", "label finish");
     args.colors = oneOf(b.colors, ["cmyk", "cmyk_w"] as const, "cmyk", "print option");
   } else {
-    args.structure = oneOf(b.structure, POUCH_STRUCTURES, "matte_barrier", "film structure");
+    args.structure = oneOf(b.structure, WEB_POUCH_STRUCTURES, "matte_barrier", "film structure");
     args.colors = oneOf(b.colors, ["cmyk", "cmyk_w"] as const, "cmyk_w", "print option");
     // Nitay's README: a window only works on the clear structure.
     if (b.window && args.structure !== "clear_pe") throw bad("A clear window needs the clear film structure.");

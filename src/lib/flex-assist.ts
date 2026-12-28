@@ -39,9 +39,13 @@ Default matte_barrier.
 - "Matte", "matte finish", "soft matte" = matte_barrier. MATTE ALWAYS WINS: "metallized, matte finish" is matte_barrier, never gloss_barrier.
 - "Metallized", "VMPET", "foil look", "high barrier", "mylar" with no finish given = gloss_barrier. "Gloss", "glossy", "shiny" = gloss_barrier.
 - "Soft touch", "velvet" = soft_touch_barrier.
-- "Clear", "window", "see-through", "transparent", "show the product" = clear_pe. A window forces clear_pe; a window on metallized film is under NOT PRICED HERE.
+- "Clear", "see-through", "transparent", "show the product" with no window and no barrier asked for = clear_pe.
+- WINDOW (a clear window in the pouch). Metallized film is opaque, so a window never goes on matte_barrier, gloss_barrier or soft_touch_barrier.
+  - Window plus barrier, high barrier, metallized or mylar = clear_barrier_matte when they said matte, otherwise clear_barrier_gloss.
+  - Window on any food or supplement with no film stated = the same clear barrier film, by the same finish rule. Never clear_pe for food or supplements.
+  - Window on a non-food item (apparel, hardware, toys) = clear_pe.
 - "White film", "plain white", "no barrier", "budget" = white_pe.
-- Food, supplements, powder, protein, creatine, coffee, jerky, nuts or pet food with no film stated: a barrier film (matte_barrier or gloss_barrier by finish). Never clear_pe or white_pe for these unless they ask for clear.
+- Food, supplements, powder, protein, creatine, coffee, jerky, nuts or pet food with no film stated: a barrier film (matte_barrier or gloss_barrier by finish). Never clear_pe or white_pe for these unless they ask for clear. With a window, see WINDOW.
 
 LABEL STOCKS (structure key for roll_label)
 ${list(LABEL_STRUCTURES)}
@@ -49,14 +53,14 @@ Default label_white_bopp. "Paper", "uncoated", "eco" or "kraft label" = label_un
 
 INKS (colors key): ${Object.entries(COLOR_LABELS).map(([k, v]) => `${k} = ${v}`).join("; ")}. 
 - "Full color", "4 color", "CMYK", "4/0", ANY color count ("6 colors"), Photoshop or raster art = plain full color. A COLOR COUNT IS NEVER EXPANDED GAMUT.
-- White: metallized and clear films (matte_barrier, gloss_barrier, soft_touch_barrier, clear_pe) always get white, so use cmyk_w even when they only said "full color". White film (white_pe) and labels use cmyk unless they ask for white ink.
+- White: metallized and clear films (matte_barrier, gloss_barrier, soft_touch_barrier, clear_pe, clear_barrier_matte, clear_barrier_gloss) always get white, so use cmyk_w even when they only said "full color". White film (white_pe) and labels use cmyk unless they ask for white ink.
 - cmyk_ovg_w ONLY when they write Pantone, PMS, spot color, exact or critical brand color, expanded gamut, 7 color or CMYKOVG.
 - "Black only", "1 color black" = k.
 ZIPPER (stand-up pouch: none, ptc, slider; flat pouch: none, ptc). Default ptc for stand-up pouches, none for flat pouches. "Zipper", "resealable", "reclosable", "press-to-close", "ziplock" = ptc. "Slider" or "pocket zipper" = slider.
 TURNAROUND (rush key): ${Object.entries(RUSH_PREMIUMS).map(([k, v]) => `${k} = ${RUSH_LABELS[k as keyof typeof RUSH_LABELS]} (+$${v})`).join("; ")}. Default standard_15_day; pick the nearest rush that meets a stated date or day count.
 DESIGNS (skus): number of different artworks. Quantity is the TOTAL across all designs: "3 flavors, 5,000 each" = quantity 15000, skus 3. Each extra pouch/rollstock design adds a $75 changeover; label designs gang for free.
 
-NOT PRICED HERE (say so plainly and suggest a manual quote): flat-bottom / box pouches, spouts, valves, child-resistant zippers, kraft or paper pouches, compostable, recyclable mono-PE or PCR film, a window on metallized film, shaped or contour die cuts, foil, hot stamp, embossing, shrink sleeves, sheet labels.`;
+NOT PRICED HERE (say so plainly and suggest a manual quote): flat-bottom / box pouches, spouts, valves, child-resistant zippers, kraft or paper pouches, compostable, recyclable mono-PE or PCR film, retort pouches, a window on soft-touch film, shaped or contour die cuts, foil, hot stamp, embossing, shrink sleeves, sheet labels.`;
 }
 
 function systemPrompt(): string {
