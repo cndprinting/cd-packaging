@@ -12,6 +12,8 @@ export async function GET(request: NextRequest) {
   const session = await getSession();
   if (!session || session.role === "CUSTOMER") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const q = (new URL(request.url).searchParams.get("q") || "").trim();
+  // Shipping asks for contact matches too (Shayla 12/29/26: "Dawn Granese" must find Granese Graphics).
+  const byContact = new URL(request.url).searchParams.get("contacts") === "1";
   const prisma = (await import("@/lib/prisma")).default;
   if (!prisma) return NextResponse.json({ customers: [] });
   // December test mode: customers a tester set up never show up for the live team.
@@ -23,17 +25,20 @@ export async function GET(request: NextRequest) {
     const rows: { id: string }[] = await (prisma as any).$queryRaw`SELECT id FROM "Company" WHERE type = 'customer' AND "isActive" = true AND regexp_replace(lower(name), '[^a-z0-9]', '', 'g') LIKE ${"%" + squashed + "%"} LIMIT 200`.catch(() => []);
     looseIds = rows.map((r) => r.id);
   }
-  const nameWhere = q ? { OR: [{ name: { contains: q, mode: "insensitive" as const } }, ...(looseIds.length ? [{ id: { in: looseIds } }] : [])] } : {};
+  const sc = await currentRepScope();
+  // A sales rep sees contacts only on their own accounts, so contact search is off for them.
+  const contactHit = byContact && !sc && q.length >= 2 && !q.startsWith("##")
+    ? [{ contacts: { some: { OR: [{ name: { contains: q, mode: "insensitive" as const } }, { email: { contains: q, mode: "insensitive" as const } }] } } }] : [];
+  const nameWhere = q ? { OR: [{ name: { contains: q, mode: "insensitive" as const } }, ...(looseIds.length ? [{ id: { in: looseIds } }] : []), ...contactHit] } : {};
   const companies = await prisma.company.findMany({
     where: { type: "customer", isActive: true, ...hideTest, ...nameWhere },
-    select: { id: true, name: true, address: true, city: true, state: true, zip: true, paymentTerms: true, paymentTermsBy: true, paymentTermsAt: true, hardProofDefault: true, contacts: { select: { name: true, email: true, isPrimary: true }, orderBy: { isPrimary: "desc" }, take: 3 } },
+    select: { id: true, name: true, address: true, city: true, state: true, zip: true, paymentTerms: true, paymentTermsBy: true, paymentTermsAt: true, hardProofDefault: true, contacts: { select: { name: true, email: true, isPrimary: true }, orderBy: { isPrimary: "desc" }, take: byContact ? 50 : 3 } },
     orderBy: { name: "asc" }, take: 25,
   });
   // How many match, so the picker can say "showing 25 of 2,462, keep typing" (Benjy 11/17).
   const total = await prisma.company.count({ where: { type: "customer", isActive: true, ...hideTest, ...nameWhere } });
   // Sales reps (11/24/26): any customer can still be picked by name for a new hand-off,
   // but contacts, terms and jobs show only on the rep's own accounts.
-  const sc = await currentRepScope();
   const ids = companies.map((c) => c.id).filter((id) => !sc || sc.companyIds.includes(id));
   const jobs = ids.length ? await prisma.job.findMany({
     where: { order: { companyId: { in: ids } }, isTest: false, archivedAt: null, status: { notIn: ["CANCELLED"] as any }, ...(AR_STANDALONE ? { createdAt: { gte: JOBS_LIVE_SINCE } } : {}) },
@@ -45,6 +50,8 @@ export async function GET(request: NextRequest) {
     // Full mailing address for the shipping form (Benjy 11/17).
     address: [c.address, [c.city, [c.state, c.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ")].filter(Boolean).join("\n") || null,
     email: c.contacts.find((x) => x.email)?.email || null, contact: c.contacts[0]?.name || null,
+    // The contact the search matched, when the company name itself did not.
+    matched: byContact && q && !c.name.toLowerCase().includes(q.toLowerCase()) ? (c.contacts.find((x) => (x.name || "").toLowerCase().includes(q.toLowerCase()) || (x.email || "").toLowerCase().includes(q.toLowerCase()))?.name || null) : null,
     terms: (c as any).paymentTerms || null, termsBy: (c as any).paymentTermsBy || null, termsAt: (c as any).paymentTermsAt || null, proof: (c as any).hardProofDefault || null,
     jobs: jobs.filter((j: any) => j.order?.companyId === c.id).slice(0, 10).map((j: any) => ({ id: j.id, jobNumber: j.jobNumber, name: j.name, quotedPrice: j.quotedPrice, status: j.status, rep: j.salesRep?.name || null })),
   }));
