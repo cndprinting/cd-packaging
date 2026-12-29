@@ -50,6 +50,7 @@ export async function POST(request: NextRequest) {
   if (!body.name) return NextResponse.json({ error: "Name required" }, { status: 400 });
   const data: any = { createdBy: g.session.id };
   for (const k of FIELDS) if (k in body) data[k] = body[k] || null;
+  data.track = body.track === "press" ? "press" : "sales";
   if ("rating" in body) data.rating = body.rating ? Number(body.rating) : null;
   if ("nextStepAt" in body) data.nextStepAt = body.nextStepAt ? new Date(body.nextStepAt) : null;
   const t = await g.prisma.talent.create({ data });
@@ -63,6 +64,7 @@ export async function PUT(request: NextRequest) {
   if (!body.id) return NextResponse.json({ error: "ID required" }, { status: 400 });
   const data: any = {};
   for (const k of FIELDS) if (k in body) data[k] = body[k] || null;
+  if ("track" in body) data.track = body.track === "press" ? "press" : "sales";
   if ("rating" in body) data.rating = body.rating ? Number(body.rating) : null;
   if ("nextStepAt" in body) data.nextStepAt = body.nextStepAt ? new Date(body.nextStepAt) : null;
   const t = await g.prisma.talent.update({ where: { id: body.id }, data });

@@ -13,7 +13,7 @@ type Talent = {
   id: string; name: string; company: string | null; title: string | null;
   city: string | null; state: string | null; email: string | null; phone: string | null;
   linkedinUrl: string | null; background: string | null; source: string | null;
-  status: string; rating: number | null; ownerName: string | null; notes: string | null;
+  status: string; track: string; rating: number | null; ownerName: string | null; notes: string | null;
   nextStepAt: string | null; updatedAt: string;
 };
 
@@ -28,6 +28,8 @@ const STATUSES = [
   { key: "PASSED", label: "Passed", cls: "bg-gray-200 text-gray-500 border-gray-300" },
 ] as const;
 const OWNERS = ["Benjy", "Albert", "Nitay", "TBD"];
+// Which hire the candidate is for (Benjy 12/29/26).
+const TRACKS = [{ key: "sales", label: "Sales" }, { key: "press", label: "Pressman" }] as const;
 const selCls = "h-8 w-full rounded-md border border-gray-300 bg-white px-1.5 text-xs text-gray-800 focus:border-brand-500 focus:outline-none";
 
 export default function TalentPage() {
@@ -36,6 +38,7 @@ export default function TalentPage() {
   const [forbidden, setForbidden] = useState(false);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("");
+  const [track, setTrack] = useState<string>("sales");
   const [showAdd, setShowAdd] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
@@ -68,22 +71,23 @@ export default function TalentPage() {
   };
   const add = async () => {
     if (!form.name?.trim()) return;
-    const res = await fetch("/api/talent", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
+    const res = await fetch("/api/talent", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...form, track }) });
     if (res.ok) { setForm({}); setShowAdd(false); load(); }
   };
 
-  const filtered = useMemo(() => rows.filter((r) => {
+  const inTrack = useMemo(() => rows.filter((r) => (r.track || "sales") === track), [rows, track]);
+  const filtered = useMemo(() => inTrack.filter((r) => {
     if (statusFilter && r.status !== statusFilter) return false;
     if (!search.trim()) return true;
     const q = search.toLowerCase();
     return [r.name, r.company, r.title, r.city, r.background, r.notes].some((v) => (v || "").toLowerCase().includes(q));
-  }), [rows, search, statusFilter]);
+  }), [inTrack, search, statusFilter]);
 
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
-    rows.forEach((r) => { c[r.status] = (c[r.status] || 0) + 1; });
+    inTrack.forEach((r) => { c[r.status] = (c[r.status] || 0) + 1; });
     return c;
-  }, [rows]);
+  }, [inTrack]);
 
   const chip = (s: string) => STATUSES.find((x) => x.key === s) || STATUSES[0];
 
@@ -101,7 +105,13 @@ export default function TalentPage() {
         <div className="flex items-center gap-2">
           <UserSearch className="h-6 w-6 text-brand-600" />
           <h1 className="text-xl font-bold text-gray-900">Talent</h1>
-          <span className="text-sm text-gray-500">{rows.length} candidates</span>
+          <div className="ml-2 inline-flex overflow-hidden rounded-md border border-gray-300 text-sm">
+            {TRACKS.map((t) => (
+              <button key={t.key} onClick={() => { setTrack(t.key); setStatusFilter(""); setExpanded(null); }} className={`px-3 py-1 font-medium ${track === t.key ? "bg-gray-900 text-white" : "bg-white text-gray-700 hover:bg-gray-50"}`}>
+                {t.label} ({rows.filter((r) => (r.track || "sales") === t.key).length})
+              </button>
+            ))}
+          </div>
         </div>
         <Button onClick={() => setShowAdd(true)} size="sm"><Plus className="h-4 w-4 mr-1" />Add candidate</Button>
       </div>
@@ -119,14 +129,14 @@ export default function TalentPage() {
       {showAdd && (
         <Card className="p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="font-semibold text-gray-900">New candidate</h2>
+            <h2 className="font-semibold text-gray-900">New {track === "press" ? "pressman" : "sales"} candidate</h2>
             <button onClick={() => setShowAdd(false)}><X className="h-4 w-4 text-gray-400" /></button>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
             {[["name", "Name *"], ["company", "Current company"], ["title", "Title"], ["city", "City"], ["email", "Email"], ["phone", "Phone"], ["linkedinUrl", "LinkedIn URL"], ["source", "Source"]].map(([k, ph]) => (
               <Input key={k} placeholder={ph} value={form[k] || ""} onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))} className="h-8 text-xs" />
             ))}
-            <Input placeholder="Background (what they sell)" value={form.background || ""} onChange={(e) => setForm((f) => ({ ...f, background: e.target.value }))} className="h-8 text-xs col-span-2 md:col-span-4" />
+            <Input placeholder={track === "press" ? "Background (presses run, years, shifts)" : "Background (what they sell)"} value={form.background || ""} onChange={(e) => setForm((f) => ({ ...f, background: e.target.value }))} className="h-8 text-xs col-span-2 md:col-span-4" />
           </div>
           <Button size="sm" onClick={add} disabled={!form.name?.trim()}>Save</Button>
         </Card>
@@ -182,6 +192,11 @@ export default function TalentPage() {
                           {r.background && <p><span className="font-semibold">Background:</span> {r.background}</p>}
                           {r.email && <p><span className="font-semibold">Email:</span> {r.email}</p>}
                           {r.phone && <p><span className="font-semibold">Phone:</span> {r.phone}</p>}
+                          <p><span className="font-semibold">List:</span>{" "}
+                            <select className="rounded border border-gray-300 bg-white px-1 py-0.5 text-xs" value={r.track || "sales"} onChange={(e) => update(r.id, { track: e.target.value })}>
+                              {TRACKS.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+                            </select>
+                          </p>
                           {r.source && <p className="break-all"><span className="font-semibold">Source:</span> {/^https?:/.test(r.source) ? <a href={r.source} target="_blank" rel="noreferrer" className="text-brand-600 underline">{r.source}</a> : r.source}</p>}
                         </div>
                         <div>
