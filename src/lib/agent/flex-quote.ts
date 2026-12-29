@@ -12,6 +12,7 @@ import { leadUploads, uploadsHtml } from "@/lib/agent/lead-files";
 import { leadAgentFirst, leadAgentName } from "@/lib/agent/identity";
 import { acceptLine } from "@/lib/quote-accept";
 import { TECH_REP_NOTE } from "@/lib/flex-tech-specs";
+import { estimateShipping, statedZip } from "@/lib/flex-shipping";
 import {
   OWNERS, agentSend, agentMarySend, agentCustomerSend, kickoffAgent, firstName, wrap, btn, link, newToken,
   addBusinessDays, logLine, noEmDash, quoteAmount, SMALL_QUOTE_LOST,
@@ -25,6 +26,14 @@ const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g,
 // Rollstock: tell the reader the film details are in the draft, plus the gauge option (ours, not the customer's).
 const rollNote = (priced: { spec: { product: string } }[]) => priced.some((p) => p.spec.product === "rollstock")
   ? `<p style="color:#555;">The quote below includes the standard film details (structure, barrier, seal range, core, FDA). The barrier numbers are typical values, not measured on our laminate. ${esc(TECH_REP_NOTE)}</p>` : "";
+// Shipping estimate for the salesperson (Benjy 12/29/26): shown when the customer gave one delivery zip.
+function shipNote(priced: { spec: any }[], words: string): string {
+  if (!priced.length) return "";
+  const zip = statedZip(words);
+  if (!zip) return `<p style="color:#555;"><strong>Shipping estimate:</strong> the customer gave no delivery zip. Add it in a note on the lead ("ship to zip 12345") and price it again, or ask Benjy or Nitay to run it on FlexPack.</p>`;
+  const rows = priced.map((p) => { const e = estimateShipping(p.spec, zip); return `<li>${esc(p.spec.quantity.toLocaleString("en-US"))}: ${esc(e.ok ? e.line : e.reason)}</li>`; });
+  return `<p style="margin:0;"><strong>Shipping estimate</strong> (rough, not in the quote; Shayla confirms the real freight):</p><ul style="margin:4px 0 12px;padding-left:20px;">${rows.join("")}</ul>`;
+}
 type Att = { name: string; contentType: string; base64Content: string };
 
 const READ_TOOL = {
@@ -307,6 +316,7 @@ export async function priceForRep(prisma: any, lead: any, owner: string, o: { re
     ${table}
     ${tiered ? `<p style="color:#555;">The larger quantities include our quantity discount.</p>` : ""}
     ${rollNote(priced)}
+    ${shipNote(priced, customerWords(forRead.commentary, lead.intakeRaw))}
     ${priced.length && read?.assumptions.length ? `<p style="margin:0;"><strong>I assumed:</strong></p>${li(read.assumptions)}` : ""}
     ${read?.not_in_price.length ? `<p style="margin:0;"><strong>They asked for, not in the price:</strong></p>${li(read.not_in_price)}` : ""}
     ${warnings.length ? `<p style="margin:0;"><strong>Check:</strong></p>${li(warnings)}` : ""}
@@ -446,6 +456,7 @@ export function requoteEmail(lead: any, owner: string, text: string, read: FlexR
     ${table}
     ${tiered ? `<p style="color:#555;">The larger quantities include our quantity discount.</p>` : ""}
     ${rollNote(priced)}
+    ${shipNote(priced, customerWords(lead.commentary, lead.intakeRaw, text))}
     ${sec("I assumed:", read.assumptions)}
     ${sec("They asked for, not in the price:", read.not_in_price)}
     ${sec("Check:", warnings)}

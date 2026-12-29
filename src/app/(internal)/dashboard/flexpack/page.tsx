@@ -54,6 +54,8 @@ export default function FlexPackPage() {
   const [spec, setSpec] = useState<Any | null>(null);
   const [pricing, setPricing] = useState<Pricing>({ mode: "margin", pct: 40 });
   const [result, setResult] = useState<Any | null>(null);
+  const [zip, setZip] = useState("");
+  const [shipping, setShipping] = useState<Any | null>(null);
   const [customerName, setCustomerName] = useState("");
   const [jobTitle, setJobTitle] = useState("");
   const [notes, setNotes] = useState("");
@@ -101,11 +103,11 @@ export default function FlexPackPage() {
   useEffect(() => {
     if (!spec) return;
     const t = setTimeout(() => {
-      fetch("/api/flexpack/price", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ spec, pricing }) })
-        .then((r) => r.json()).then((d) => setResult(d.result || null)).catch(() => {});
+      fetch("/api/flexpack/price", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ spec, pricing, zip: /^\d{5}$/.test(zip.trim()) ? zip.trim() : "" }) })
+        .then((r) => r.json()).then((d) => { setResult(d.result || null); setShipping(d.shipping || null); }).catch(() => {});
     }, 250);
     return () => clearTimeout(t);
-  }, [spec, pricing]);
+  }, [spec, pricing, zip]);
 
   useEffect(() => { chatEnd.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, [chat, thinking]);
 
@@ -396,6 +398,24 @@ export default function FlexPackPage() {
                   </div>
                 </div>
               )}
+          </section>
+
+          <section className="rounded-lg border border-gray-200 bg-white p-4">
+            <h2 className="mb-1 text-sm font-semibold text-gray-900">Shipping estimate</h2>
+            <p className="mb-3 text-xs text-gray-500">A rough range to give a customer who asks. Ships from St. Petersburg by UPS Ground. Shayla confirms the real freight when the order ships.</p>
+            <div>
+              <div className="w-40"><Field label="Delivery zip"><input className={inp} inputMode="numeric" maxLength={5} placeholder="33716" value={zip} onChange={(e) => setZip(e.target.value.replace(/\D/g, ""))} /></Field></div>
+              <div className="mt-3 text-sm">
+                {zip.length < 5 ? <p className="text-gray-500">Type the customer&apos;s zip code.</p>
+                  : !shipping ? <p className="text-gray-500">Working it out…</p>
+                  : !shipping.ok ? <p className="rounded-md bg-amber-50 px-3 py-2 text-amber-900">{shipping.reason}</p>
+                  : (<>
+                    <p className="font-medium text-gray-900">{shipping.line}</p>
+                    <p className="mt-2 text-xs font-medium uppercase tracking-wide text-gray-500">To paste to the customer</p>
+                    <p className="mt-1 rounded-md bg-gray-50 px-3 py-2 text-gray-800">{shipping.customerLine}</p>
+                  </>)}
+              </div>
+            </div>
           </section>
 
           <section className="rounded-lg border border-gray-200 bg-white p-4">
