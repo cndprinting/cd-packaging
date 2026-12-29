@@ -22,6 +22,7 @@ export const PAGE_ACCESS: Record<string, AppRole[]> = {
   "/dashboard/production": [...FULL_ACCESS, "CSR", "DIGITAL_PRESS", "FINISHING_MANAGER"],
   "/dashboard/prototypes": [...FULL_ACCESS, "CSR", "SALES_REP", "SALES_MANAGER", "ESTIMATOR", "FINISHING_MANAGER", "PREPRESS_MANAGER"],
   "/dashboard/shipping":  [...FULL_ACCESS, "CSR", "SHIPPING", "DIGITAL_PRESS", "PREPRESS_MANAGER"],
+  "/dashboard/carton-shipping": [...FULL_ACCESS, "CSR", "SALES_REP", "SALES_MANAGER", "ESTIMATOR"], // sales shipping estimate for carton quotes (Nitay 12/29/26)
   "/dashboard/customers": [...FULL_ACCESS, "CSR", "SALES_REP", "SALES_MANAGER", "PREPRESS_MANAGER"],
   "/dashboard/vendors":   [...FULL_ACCESS, "CSR"],
   "/dashboard/purchase-orders": [...FULL_ACCESS, "CSR", "PREPRESS_MANAGER", "SALES_REP", "SALES_MANAGER"], // outside POs (Carrie 12/1); reps see their own jobs' only

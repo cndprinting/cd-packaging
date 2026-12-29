@@ -53,6 +53,8 @@ const internalNav = [
   // { label: "Production", href: "/dashboard/production", icon: Factory }, // hidden 11/18/26 (Benjy): demo-data overview, covered by Jobs + Schedule; page still reachable by URL
   // { label: "QA", href: "/dashboard/qa", icon: ShieldCheck }, // Archived — no QA process currently
   { label: "Shipping", href: "/dashboard/shipping", icon: Truck },
+  // Carton shipping estimate for sales (Nitay 12/29/26)
+  { label: "Shipping Estimate", href: "/dashboard/carton-shipping", icon: Calculator },
   { label: "Customers", href: "/dashboard/customers", icon: Users },
   { label: "Vendors", href: "/dashboard/vendors", icon: Warehouse },
   { label: "Purchase Orders", href: "/dashboard/purchase-orders", icon: ClipboardList }, // outside POs (Carrie 12/1/26)
@@ -168,6 +170,7 @@ export function Sidebar({ isCustomer = false, userRole, pipelineAccess = false, 
         { label: "Prototypes", href: "/dashboard/prototypes", icon: Box },
         { label: "Customers", href: "/dashboard/customers", icon: Users },
         { label: "Shipping", href: "/dashboard/shipping", icon: Truck },
+        { label: "Shipping Estimate", href: "/dashboard/carton-shipping", icon: Calculator }, // Nitay 12/29/26
         // Compliance library visible to sales — Lee Zerfass (SALES_REP) owns it
         { label: "Compliance", href: "/dashboard/compliance", icon: ShieldCheck },
         { label: "Security", href: "/dashboard/security", icon: Shield },
