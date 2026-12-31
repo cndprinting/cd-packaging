@@ -8,19 +8,19 @@ import { rollstockTech } from "@/lib/flex-tech-specs";
 export const NITAY = "nlaor@cndprinting.com";
 export const FLEX_MARGIN = 40; // same margin as the website price
 
-// Lead time for pouches, sachets, labels and printed bags (Benjy 12/13/26). Until Jan 15, 2027 every
+// Lead time for pouches, sachets, labels and printed bags (Benjy 12/13/26). Until Feb 1, 2027 (moved from Jan 15 on 12/31/26, Nitay + Benjy: equipment pushed back) every
 // one of these customers is told production starts then. Present it as more capacity for existing
-// demand, never as a new department. After Jan 15 it is just the normal one week.
-export const FLEX_CAPACITY_DATE = new Date("2027-01-15T05:00:00Z");
-export const FLEX_CAPACITY_NOTE = "Just a heads-up, our normal production lead time is approximately one week. Due to increased demand, we're bringing additional HP Indigo equipment online, with production availability beginning January 15. In the meantime, we're happy to coordinate samples, pricing, and artwork so everything is ready to go.";
+// demand, never as a new department. After Feb 1 it is just the normal one week.
+export const FLEX_CAPACITY_DATE = new Date("2027-02-01T05:00:00Z");
+export const FLEX_CAPACITY_NOTE = "Just a heads-up, our normal production lead time is approximately one week. Due to increased demand, we're bringing additional HP Indigo equipment online, with production availability beginning February 1. In the meantime, we're happy to coordinate samples, pricing, and artwork so everything is ready to go.";
 export const flexLeadTime = (now: Date = new Date()) =>
   now < FLEX_CAPACITY_DATE ? FLEX_CAPACITY_NOTE : "Our normal production lead time is approximately one week after payment and final approval.";
 
-/** Until Jan 15 every pouch/label/bag reply carries the capacity note (Benjy 12/14/26: a RENEX
+/** Until Feb 1 every pouch/label/bag reply carries the capacity note (Benjy 12/14/26: a RENEX
  *  reply draft offered to "release the order into production"). Inserts it before the sign-off
- *  when the draft doesn't already mention January 15. */
+ *  when the draft doesn't already mention February 1 or the first week of February. */
 export function withFlexNote(draft: string, now: Date = new Date()): string {
-  if (now >= FLEX_CAPACITY_DATE || /january 15/i.test(draft)) return draft;
+  if (now >= FLEX_CAPACITY_DATE || /february 1\b|first week of february/i.test(draft)) return draft;
   const note = `<p>${FLEX_CAPACITY_NOTE}</p>`;
   const paras = draft.match(/<p>[\s\S]*?<\/p>/g) || [];
   const last = paras[paras.length - 1];
@@ -30,9 +30,9 @@ export function withFlexNote(draft: string, now: Date = new Date()): string {
   }
   return draft + "\n" + note;
 }
-/** Prompt rule for anything drafted to a pouch/label/bag customer before Jan 15. */
+/** Prompt rule for anything drafted to a pouch/label/bag customer before Feb 1. */
 export const flexTimingRule = (now: Date = new Date()) => now < FLEX_CAPACITY_DATE
-  ? `IMPORTANT: production for this product does NOT start until January 15. Never say or imply the order can go into production, be released, ship, or be delivered sooner, and never quote any other lead time (any lead time in the earlier quote is out of date). Next steps before then are artwork, samples and payment, so everything is ready to go. Include this sentence word for word: "${FLEX_CAPACITY_NOTE}"`
+  ? `IMPORTANT: production for this product does NOT start until February 1. Never say or imply the order can go into production, be released, ship, or be delivered sooner, and never quote any other lead time (any lead time in the earlier quote is out of date). Next steps before then are artwork, samples and payment, so everything is ready to go. Include this sentence word for word: "${FLEX_CAPACITY_NOTE}" Anywhere else in the email that the date comes up, say "February 1" or "the first week of February", whichever reads more naturally. Never mention January 15 or any January date, even if an earlier email in the thread did; if the customer asks about a January date they were given, say production availability is now the first week of February.`
   : `If the customer asks about timing or is ready to order, use this word for word: "${flexLeadTime(now)}"`;
 
 /** Pouches, sachets, labels, printed bags, rollstock: gets the flexible lead time wording. */

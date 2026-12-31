@@ -93,8 +93,8 @@ async function main() {
   read = clean; l = await make("ZZ Flex Auto"); await agent.kickoffAgent(prisma, l); m = take(); l = await get(l.id);
   assert.equal(m.length, 1, m.map((x) => x.to + " " + x.subject).join(" | ")); assert.equal(customers(m).length, 1);
   for (const who of ["nlaor@", "bwaxman@", "awaxman@", "sjacoby@"]) assert(m[0].cc.includes(who), "cc " + who + ": " + m[0].cc);
-  assert(m[0].html.includes(P) && m[0].html.includes("January 15") && m[0].html.includes("HP Indigo")); assert(!/2 to 3 weeks|our cost|margin/i.test(m[0].html.replace(/<[^>]+>/g, " ")));
-  assert.equal(l.agentStatus, "sent"); assert(l.agentLog.includes("Flexible quote sent automatically")); assert(l.agentNextAt); step("clean job: sent by Jessica, team CC'd, Jan 15 note in it");
+  assert(m[0].html.includes(P) && m[0].html.includes("February 1") && m[0].html.includes("HP Indigo")); assert(!/2 to 3 weeks|our cost|margin/i.test(m[0].html.replace(/<[^>]+>/g, " ")));
+  assert.equal(l.agentStatus, "sent"); assert(l.agentLog.includes("Flexible quote sent automatically")); assert(l.agentNextAt); step("clean job: sent by Jessica, team CC'd, Feb 1 note in it");
   const held = async (name: string, why: RegExp, x: any = {}) => { const ld = await make(name, x); await agent.kickoffAgent(prisma, ld); const mm = take(); assert.equal(customers(mm).length, 0, name + " reached the customer"); assert(mm.some((e) => e.to === "nlaor@cndprinting.com" && why.test(e.html)), name + ": " + mm.map((e) => e.subject).join(" | ")); assert.equal((await get(ld.id)).agentStatus, "flex_review"); step(name + ": held for Nitay"); };
   read = { ...clean, size_given: false }; await held("ZZ Flex Guess", /exact size/);
   read = { ...clean, not_in_price: ["Hang hole"] }; await held("ZZ Flex Extra", /doesn.t price/);
@@ -102,7 +102,7 @@ async function main() {
   read = clean; await prisma.company.create({ data: { name: "ZZ Flex Known", slug: "zz-flex-known-" + Date.now(), type: "customer" } }); await held("ZZ Flex Known", /existing customer/);
   process.env.FLEX_AUTO = "off"; await held("ZZ Flex Switch", /switched off/); delete process.env.FLEX_AUTO;
   assert(/First real one/.test(fr.autoSendBlock({ read: clean as any, priced: fr.priceOptions([job as any]).priced, errors: [], others: "", update: false, knownCustomer: false, hasEmail: true, nitayApprovedOne: false }))); step("nothing goes out on its own before Nitay approves one");
-  assert(fr.flexLeadTime(new Date("2027-01-16T12:00:00Z")).startsWith("Our normal production lead time is approximately one week") && fr.flexLeadTime(new Date("2026-12-20")).includes("January 15")); step("Jan 15 note switches itself off");
+  assert(fr.flexLeadTime(new Date("2027-02-02T12:00:00Z")).startsWith("Our normal production lead time is approximately one week") && fr.flexLeadTime(new Date("2026-12-20")).includes("February 1")); step("Feb 1 note switches itself off");
   assert(fr.isFlexFamily({ productCategory: "Labels" }) && fr.isFlexFamily({ productName: "printed bags" }) && !fr.isFlexFamily({ productCategory: "Folding Carton" })); step("labels and bags get the note, cartons don't");
   await prisma.company.deleteMany({ where: { name: { startsWith: "ZZ Flex" } } });
   inbox = [];

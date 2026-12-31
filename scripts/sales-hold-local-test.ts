@@ -81,11 +81,11 @@ async function main() {
   fs.writeFileSync("hold-receipt.tmp.html", m[0].html);
   step("receipt email to the customer, team copied, lead on hold");
 
-  // 3. Pouch lead: receipt carries the Jan 15 note
+  // 3. Pouch lead: receipt carries the Feb 1 note
   let p = await make("ZZ Hold Pouch", { productCategory: "Flexible Packaging" });
   await hold.startSalesHold(prisma, p, { productName: "stand-up pouches" });
-  m = take(); assert.equal(m.length, 1); assert(/January 15/.test(text(m[0].html)) && /HP Indigo/.test(text(m[0].html))); p = await get(p.id); assert.equal(p.agentStatus, "sales_hold");
-  step("pouch receipt has the Jan 15 note, pouch lead held too");
+  m = take(); assert.equal(m.length, 1); assert(/February 1/.test(text(m[0].html)) && /HP Indigo/.test(text(m[0].html))); p = await get(p.id); assert.equal(p.agentStatus, "sales_hold");
+  step("pouch receipt has the Feb 1 note, pouch lead held too");
 
   // 4. Not due yet: the cron leaves it alone
   assert.equal(await hold.releaseDueHolds(prisma), 0); assert.equal(take().length, 0);
@@ -161,7 +161,7 @@ async function main() {
   assert(/Check your email, Simon/.test(html), html);
   assert.equal(m.length, 1, m.map((x) => x.to).join("|")); assert.equal(m[0].to, "sjacoby@cndprinting.com"); assert.equal(m[0].cc, "");
   const ft = text(m[0].html);
-  assert(ft.includes(P) && /Simon Jacoby/.test(ft) && /Nothing was sent to the customer/.test(ft) && /January 15/.test(ft), ft);
+  assert(ft.includes(P) && /Simon Jacoby/.test(ft) && /Nothing was sent to the customer/.test(ft) && /February 1/.test(ft), ft);
   assert(!/our cost|margin/i.test(ft), "no cost or margin: " + ft);
   assert.equal(f.ownerName, "Shimmie"); assert.equal(f.agentStatus, "owner_handling"); assert(f.agentLog.includes("Priced on FlexPack and emailed to Shimmie"));
   fs.writeFileSync("hold-flex-rep.tmp.html", m[0].html);
