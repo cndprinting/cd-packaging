@@ -125,10 +125,13 @@ const COMPANY_STOP = new Set([
   "solutions", "brands", "brand", "products", "cosmetics", "beauty", "health",
   "wellness", "global", "international", "usa", "manufacturing", "industries",
   "enterprises", "services", "incorporated",
+  // 1/1/27: "Alison's Organics" was filed onto "CS Organics" because "organics" was the only word compared.
+  "organics", "organic", "natural", "naturals", "foods", "food", "farms", "farm",
 ]);
 function coTokens(s: string): string[] {
-  return (s || "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim()
-    .split(/\s+/).filter((t) => t.length >= 3 && !COMPANY_STOP.has(t));
+  // Two-letter words count ("CS" is the whole name in "CS Organics"); apostrophes close up ("Alison's" -> "alisons").
+  return (s || "").toLowerCase().replace(/['\u2019]/g, "").replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim()
+    .split(/\s+/).filter((t) => t.length >= 2 && !COMPANY_STOP.has(t));
 }
 // Same company iff every distinctive token of the shorter name is in the other.
 function companySame(a: string, b: string): boolean {
@@ -152,7 +155,7 @@ async function findKnownAccount(prisma: any, company: string | null, email: stri
   const cands = await prisma.lead.findMany({
     where: { pipelineStage: { in: ["CUSTOMER", "QUALIFIED"] }, OR: or },
     select: { id: true, companyName: true, contactEmail: true, contactEmail2: true, pipelineStage: true, outreachStatus: true, commentary: true },
-    take: 5,
+    take: 25,
   });
   for (const c of cands) {
     const domainHit = !!usableDomain && [c.contactEmail, c.contactEmail2].some((e: string | null) => (e || "").toLowerCase().endsWith(`@${usableDomain}`));
